@@ -1,6 +1,7 @@
 package com.allenc.study;
 
 import android.content.Context;
+import android.util.Log;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -129,10 +130,11 @@ final class LocalServer {
                 out.flush();
                 client.close();
             }
-        } catch (Exception ignored) {
+        } catch (Exception err) {
+            Log.w("ALLEN", "request failed: " + err.getMessage());
             try {
                 client.close();
-            } catch (IOException ignoredToo) {
+            } catch (IOException ignored) {
                 /* already closed */
             }
         }
@@ -189,13 +191,11 @@ final class LocalServer {
             return;
         }
 
-        if (!path.startsWith("www/")) {
-            if (path.equals("favicon.ico")) {
-                path = "www/assets/img/icon-192.png";
-            } else {
-                writeText(out, 404, "Not found");
-                return;
-            }
+        if (path.equals("favicon.ico")) {
+            path = "www/assets/img/icon-192.png";
+        } else if (!path.startsWith("www/")) {
+            // everything else lives under assets/www (css, js, assets/*)
+            path = "www/" + path;
         }
 
         byte[] body;
