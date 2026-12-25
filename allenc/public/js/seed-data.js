@@ -24,7 +24,7 @@
     },
     {
       id: 'sub_maths',
-      name: 'Mathematics',
+      name: 'Maths',
       icon: 'maths',
       color: '#6C4BD8',
       description: 'Algebra, calculus, coordinate geometry and more.',
@@ -60,14 +60,14 @@
       id: 'lec_phy_1',
       subjectId: 'sub_physics',
       chapterId: 'chap_phy_1',
-      title: 'Units, Dimensions & Error Analysis — Full Chapter',
+      title: 'Units, Dimensions & Error Analysis',
       faculty: 'Dr. A. Sharma',
       description:
-        'A complete walkthrough of SI units, dimensional analysis, significant figures and error propagation, with solved examples from previous years.',
+        'Review the 42-minute class with this 42-second recap. The PDF covers SI units, dimensional checks, derived quantities and measurement uncertainty.',
       sourceType: 'mp4',
-      sourceUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-      thumbnail: '',
-      notesUrl: '',
+      sourceUrl: '/assets/lessons/units.mp4',
+      thumbnail: '/assets/lessons/units.png',
+      notesUrl: '/assets/lessons/units.pdf',
       durationMin: 42,
       free: true,
       published: true,
@@ -187,21 +187,27 @@
     },
   ];
 
-  var today = new Date();
-  var at = function (daysFromToday, hour, minute) {
-    var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + daysFromToday, hour, minute, 0, 0);
-    return d.toISOString();
-  };
-  var withSchedule = LECTURES.map(function (l) {
-    var copy = Object.assign({}, l);
-    if (l.id === 'lec_chem_1') copy.scheduledAt = at(0, 8, 0);
-    if (l.id === 'lec_math_1') copy.scheduledAt = at(0, 9, 40);
-    if (l.id === 'lec_phy_1') copy.scheduledAt = at(0, 11, 30);
-    if (l.id === 'lec_bio_1') copy.scheduledAt = at(1, 8, 0);
-    if (!copy.scheduledAt) copy.scheduledAt = '';
-    return copy;
-  });
-
+  // Generate local calendar times only when a new database is first seeded.
+  // Existing databases are never reset, or shifted to today's date on reload.
+  function onDay(days, time) {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    const pad = n => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${time}:00`;
+  }
+  LECTURES[1].scheduledAt = onDay(1, '10:00');
+  LECTURES[4].scheduledAt = onDay(1, '11:30');
+  LECTURES.push(
+    { id: 'lec_maths', subjectId: 'sub_maths', title: 'OFFLINE MATH CLASS',
+      faculty: 'Amit Sharma', durationMin: 100, scheduledAt: onDay(0, '09:40'),
+      thumbnail: '/assets/img/polynomial.svg', classType: 'live', order: 1 },
+    { id: 'lec_physics', subjectId: 'sub_physics', title: 'OFFLINE PHYSICS CLASS',
+      faculty: 'Neeraj Kumar', durationMin: 90, scheduledAt: onDay(0, '11:30'),
+      thumbnail: '/assets/img/motion.svg', classType: 'offline', order: 2 },
+    { id: 'lec_chemistry', subjectId: 'sub_chemistry', title: 'OFFLINE CHEMISTRY CLASS',
+      faculty: 'Sanjeev Kumar', durationMin: 90, scheduledAt: onDay(0, '08:00'),
+      classType: 'recorded', order: 3 }
+  );
   return {
     settings: {
       appName: 'ALLEN',
@@ -212,12 +218,15 @@
     },
     subjects: SUBJECTS,
     chapters: CHAPTERS,
-    lectures: withSchedule,
+    lectures: LECTURES.map(item => ({
+      chapterId: '', sourceType: 'none', sourceUrl: '', notesUrl: '', free: false, published: true,
+      description: '', classType: item.sourceType === 'mp4' ? 'recorded' : 'offline', thumbnail: '', ...item,
+    })),
     announcements: [
       {
         id: 'ann_welcome',
         title: 'Welcome to your study app',
-        body: 'New lectures are added every week. Everything you see here is managed from the admin panel.',
+        body: 'Open the calendar next to Schedule to see your week. Revision Notes and Topic Booster are now in Quick Actions.',
         active: true,
       },
     ],

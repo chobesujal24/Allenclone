@@ -13,3 +13,10 @@ data/*.tmp
 
 # CI build output (the published APK lives in apk/)
 build/
+
+# Local tooling and signing material
+__pycache__/
+*.pyc
+*.jks
+*.keystore
+.env*

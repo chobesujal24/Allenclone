@@ -1,6 +1,11 @@
 'use strict';
 /* AllenC — admin panel. Everything the student app shows is edited here. */
 
+try {
+  const preferred=window.__nativeKV ? window.__nativeKV.get('allenc.theme') : localStorage.getItem('allenc.theme');
+  document.documentElement.dataset.theme=preferred==='light' ? 'light' : 'dark';
+  if (window.AllenNative?.setChrome) window.AllenNative.setChrome(preferred==='light',false);
+} catch (_) { /* keep dark default */ }
 const root = document.getElementById('root');
 const toastEl = document.getElementById('toast');
 const modalHost = document.getElementById('modal-host');
@@ -75,7 +80,8 @@ async function api(path, options = {}) {
 }
 
 const maskIcon = (icon, extra = '') => {
-  const url = !icon ? '/assets/subjects/general.svg' : icon.startsWith('/') || icon.startsWith('http') ? icon : `/assets/subjects/${encodeURIComponent(icon)}.svg`;
+  if (/^(?:https?:\/\/|\/(?:uploads|assets)\/)/i.test(icon || '')) return `<img alt="" src="${esc(icon)}" class="custom-art" />`;
+  const url = !icon ? '/assets/subjects/general.svg' : `/assets/subjects/${encodeURIComponent(icon)}.svg`;
   return `<i class="mask-ico ${extra}" style="-webkit-mask-image:url('${esc(url)}');mask-image:url('${esc(url)}')"></i>`;
 };
 
@@ -121,6 +127,10 @@ async function boot() {
     state.icons = ['physics', 'chemistry', 'maths', 'biology', 'general'];
   }
   renderShell();
+  if (new URLSearchParams(location.search).has('backup')) {
+    history.replaceState(null, '', location.pathname);
+    viewBackup();
+  }
 }
 
 /* ---------------------------------------------------------------- login */
@@ -134,11 +144,11 @@ function renderLogin(message = '') {
             <span class="glyph" style="overflow:hidden;background:#fff"><img src="/assets/img/allen-round.png" alt="" style="width:100%;height:100%;object-fit:cover" /></span>
             <span>
               <span class="wordmark" style="height:17px;width:58px" role="img" aria-label="ALLEN"></span>
-              <small style="display:block;font-size:10px;opacity:.65;letter-spacing:.1em;margin-top:3px">CONTROL ROOM</small>
+              <small style="display:block;font-size:10px;opacity:.65;letter-spacing:.1em;margin-top:3px">ADMIN PANEL</small>
             </span>
           </div>
           <div>
-            <h2>Your lectures.<br />Your rules.</h2>
+            <h2>Manage your<br />study library</h2>
             <p>Sign in to add subjects, upload lectures and publish them to the app in seconds.</p>
             <ul>
               <li>${svgIcon('check', 'icon icon-sm')} Add lectures with YouTube, MP4 or PDF</li>
@@ -156,7 +166,7 @@ function renderLogin(message = '') {
           </div>
           <button class="btn btn-primary" type="submit" style="width:100%;height:42px;margin-top:16px">${svgIcon('lock', 'icon icon-sm')} Sign in</button>
           <div class="error" id="login-error">${esc(message)}</div>
-          <div class="login-hint">First run? The starter password is <b>allen2026</b> — change it in Settings once you're in. Reset by deleting the <span class="mono">admin</span> block in <span class="mono">data/db.json</span>.</div>
+          <div class="login-hint">Access is restricted to the course owner. Your student access code is separate from this password.</div>
         </form>
       </div>
     </div>`;
@@ -189,6 +199,7 @@ const TABS = [
   { id: 'chapters', label: 'Chapters', icon: 'layers' },
   { id: 'lectures', label: 'Lectures', icon: 'video' },
   { id: 'announcements', label: 'Announcements', icon: 'megaphone' },
+  { id: 'workspace', label: 'Student app', icon: 'spark' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
@@ -209,7 +220,7 @@ function renderShell() {
           <span>${esc(d.settings.appName)}<small>Admin panel</small></span>
         </div>
         <div class="nav-label">Manage</div>
-        ${TABS.map(
+        <nav class="admin-nav">${TABS.map(
           (t) => `<button class="side-btn ${state.tab === t.id ? 'active' : ''}" data-act="tab" data-tab="${t.id}">
             ${svgIcon(t.icon)}
             <span>${t.label}</span>
@@ -222,8 +233,8 @@ function renderShell() {
             }
           </button>`
         ).join('')}
-        <div class="sidebar-foot">
-          <a class="side-btn" href="/" target="_blank" rel="noopener">${svgIcon('eye')} View app</a>
+        </nav><div class="sidebar-foot">
+
           <button class="side-btn" data-act="logout">${svgIcon('logout')} Sign out</button>
         </div>
       </aside>
@@ -234,8 +245,8 @@ function renderShell() {
             <p id="page-sub">Manage everything students see.</p>
           </div>
           <div class="spacer"></div>
-          <a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener">${svgIcon('external', 'icon icon-sm')} Open student app</a>
-          <button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} New lecture</button>
+
+          ${state.tab==='lectures' ? `<button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} New lecture</button>` : ''}
         </header>
         <div class="content" id="content"></div>
       </div>
@@ -262,7 +273,7 @@ function renderContent() {
 
   if (state.tab === 'overview') content.innerHTML = viewOverview();
   else if (state.tab === 'subjects') {
-    setHeader('Subjects', 'The tiles students see first. Artwork comes from the app icon set.');
+    setHeader('Subjects', 'Manage visibility, order and artwork.');
     content.innerHTML = viewSubjects();
   } else if (state.tab === 'chapters') {
     setHeader('Chapters', 'Group lectures by chapter so the app stays organised.');
@@ -271,8 +282,14 @@ function renderContent() {
     setHeader('Lectures', 'Add, edit and publish the videos students watch.');
     content.innerHTML = viewLectures();
   } else if (state.tab === 'announcements') {
-    setHeader('Announcements', 'A short note shown on the app home screen.');
+    setHeader('Announcements', 'Post updates to What’s New, Notifications and Noticeboard.');
     content.innerHTML = viewAnnouncements();
+  } else if (state.tab === 'workspace') {
+    setHeader('Student app','Manage profiles, courses, shortcuts and practice.');
+    window.StudentEditor(content,d,async workspace=>{
+      await api('/api/admin/settings',{method:'POST', body:JSON.stringify({workspace})});
+      await reload();
+    },toast);
   } else if (state.tab === 'settings') {
     setHeader('Settings', 'App identity, access code and admin password.');
     content.innerHTML = viewSettings();
@@ -335,7 +352,8 @@ function viewOverview() {
         <button class="btn btn-ghost" data-act="add" data-kind="subject">${svgIcon('plus', 'icon icon-sm')} Add subject</button>
         <button class="btn btn-ghost" data-act="add" data-kind="chapter">${svgIcon('plus', 'icon icon-sm')} Add chapter</button>
         <button class="btn btn-ghost" data-act="add" data-kind="announcement">${svgIcon('plus', 'icon icon-sm')} Post announcement</button>
-        <a class="btn btn-ghost" href="/" target="_blank" rel="noopener">${svgIcon('eye', 'icon icon-sm')} Preview app</a>
+        <button class="btn btn-ghost" data-act="tab" data-tab="workspace">${svgIcon('spark','icon icon-sm')} Student app</button>
+        <a class="btn btn-ghost" href="/">${svgIcon('eye', 'icon icon-sm')} Preview app</a>
       </div>
     </div>
 
@@ -343,7 +361,7 @@ function viewOverview() {
       withoutVideo.length
         ? `<div class="notice" style="margin-top:20px;background:#f2f6ff;border-color:#cfdcff;color:#27407a">
             ${svgIcon('video')}
-            <div><strong>${withoutVideo.length} published lecture${withoutVideo.length === 1 ? '' : 's'} without a video.</strong> Students see a “video coming soon” card for these. Add a link when you're ready.</div>
+            <div><strong>${withoutVideo.length} published lecture${withoutVideo.length === 1 ? '' : 's'} without a video.</strong> Class information and any attached notes remain visible.</div>
             <button class="btn btn-sm btn-ghost" data-act="tab" data-tab="lectures">Fix</button>
           </div>`
         : ''
@@ -358,7 +376,7 @@ function viewOverview() {
       <div class="table-wrap">
         ${
           recent.length
-            ? `<table>
+            ? `<table class="recent-table">
                 <thead><tr><th>Lecture</th><th>Subject</th><th>Status</th><th>Added</th><th></th></tr></thead>
                 <tbody>
                   ${recent
@@ -510,7 +528,7 @@ function viewLectures() {
   });
 
   return `
-    <div class="toolbar">
+    <div class="toolbar lecture-filters">
       <div class="search-input">
         ${svgIcon('search', 'icon icon-sm')}
         <input class="input" id="lecture-search" placeholder="Search lectures, faculty…" value="${esc(f.q)}" />
@@ -526,20 +544,18 @@ function viewLectures() {
         <option value="upcoming" ${f.status === 'upcoming' ? 'selected' : ''}>Upcoming</option>
         <option value="novideo" ${f.status === 'novideo' ? 'selected' : ''}>Missing video</option>
       </select>
-      <div class="spacer"></div>
-      <button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} New lecture</button>
     </div>
 
     <div class="card">
       <div class="card-head">
         <h2>${filtered.length} lecture${filtered.length === 1 ? '' : 's'}</h2>
         <div class="spacer"></div>
-        <a class="btn btn-sm btn-ghost" href="/" target="_blank" rel="noopener">${svgIcon('eye', 'icon icon-sm')} Preview in app</a>
+        <a class="btn btn-sm btn-ghost" href="/">${svgIcon('eye', 'icon icon-sm')} Preview in app</a>
       </div>
       <div class="table-wrap">
         ${
           filtered.length
-            ? `<table>
+            ? `<table class="lecture-table">
                 <thead>
                   <tr><th style="width:52px"></th><th>Lecture</th><th>Subject / Chapter</th><th>Format</th><th>Status</th><th style="text-align:right">Actions</th></tr>
                 </thead>
@@ -613,7 +629,7 @@ function viewAnnouncements() {
                 </div>`
               )
               .join('')
-          : `<div class="empty-state">${svgIcon('megaphone')}<h3>No announcements</h3><p>Post a short note — it appears as a banner on the app home screen.</p><button class="btn btn-primary" data-act="add" data-kind="announcement">${svgIcon('plus', 'icon icon-sm')} New announcement</button></div>`
+          : `<div class="empty-state">${svgIcon('megaphone')}<h3>No announcements</h3><p>Post a note for the course noticeboard.</p><button class="btn btn-primary" data-act="add" data-kind="announcement">${svgIcon('plus', 'icon icon-sm')} New announcement</button></div>`
       }
     </div>`;
 }
@@ -632,8 +648,8 @@ function viewSettings() {
             <input class="input" id="set-name" value="${esc(s.appName)}" maxlength="40" required />
           </div>
           <div class="field">
-            <label for="set-order-note">Support note (shown on profile)</label>
-            <input class="input" id="set-support" value="${esc(s.support)}" maxlength="400" placeholder="Reach out to your mentor…" />
+            <label for="set-support">Support note (shown on profile)</label>
+            <textarea class="textarea" id="set-support" maxlength="400" placeholder="Reach out to your mentor…">${esc(s.support)}</textarea>
           </div>
         </div>
         <div class="field">
@@ -678,19 +694,39 @@ function viewSettings() {
       <div class="card-head"><h2>Your data</h2></div>
       <div class="card-body">
         <p class="small muted" style="margin:0 0 12px;line-height:1.6">
-          All content lives in <span class="mono">data/db.json</span> and uploads in <span class="mono">uploads/</span>.
-          Copy those two items to back up or move this app. Changes appear in the student app immediately — no reinstall needed.
+          ${window.ALLEN_NATIVE ? 'The library is stored in SQLite on this phone. Export saves a private backup and opens the file picker to save an additional copy. Keep it safe.' : 'Export your subjects, lectures, chapters, notices and settings. The JSON contains your access code; store it privately.'}
+          Uploaded files are not embedded in the JSON.
         </p>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <a class="btn btn-ghost btn-sm" href="/api/admin/data" target="_blank" rel="noopener">${svgIcon('external', 'icon icon-sm')} View JSON</a>
+          <button class="btn btn-primary btn-sm" data-act="export-json">${svgIcon('upload','icon icon-sm')} Export JSON</button>
+          <button class="btn btn-ghost btn-sm" data-act="view-json">${svgIcon('external', 'icon icon-sm')} View JSON</button>
           <button class="btn btn-ghost btn-sm" data-act="copy-code">${svgIcon('copy', 'icon icon-sm')} Copy access code</button>
-          <a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener">${svgIcon('eye', 'icon icon-sm')} Open student app</a>
+          <a class="btn btn-ghost btn-sm" href="/">${svgIcon('eye', 'icon icon-sm')} Open student app</a>
         </div>
       </div>
     </div>`;
 }
 
 /* ---------------------------------------------------------------- sheets */
+
+async function exportBackup() {
+  if (window.ALLEN_NATIVE) {
+    const saved=await api('/api/admin/backup',{method:'POST'});
+    toast('Private backup saved to '+saved.path);return;
+  }
+  const data=await api('/api/admin/data');
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const anchor=document.createElement('a');
+  anchor.href=url;anchor.download='allen-backup.json';document.body.append(anchor);
+  anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  toast('Backup downloaded');
+}
+
+function viewBackup() {
+  openSheet({title:'JSON backup',subtitle:'Private course data. Uploaded files are stored separately.',
+    body:`<pre class="backup-view">${esc(JSON.stringify(state.data,null,2))}</pre>`,
+    submitLabel:'Export JSON',onSubmit:exportBackup});
+}
 
 function closeSheet() {
   modalHost.innerHTML = '';
@@ -752,10 +788,13 @@ function wireNativePicker(scope) {
   button.addEventListener('click', async () => {
     const original = button.innerHTML;
     button.disabled = true;
-    button.textContent = 'Opening phone…';
+    button.textContent = 'Importing…';
+    const submit=document.getElementById('sheet-submit');
+    if(submit)submit.disabled=true;
     const data = await window.__pickNativeFile(button.dataset.nativePick, button.dataset.target);
     button.disabled = false;
     button.innerHTML = original;
+    if(submit)submit.disabled=false;
     if (data && data.url) {
       if (button.dataset.nativePick === 'video') {
         const type = scope.querySelector('#f-source-type');
@@ -790,6 +829,8 @@ function wireSheetUploads(scope) {
     const label = input.closest('.file-btn');
     const original = label ? label.innerHTML : '';
     if (label) label.textContent = 'Uploading…';
+    const submit=document.getElementById('sheet-submit');
+    if(submit)submit.disabled=true;
     try {
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -807,6 +848,7 @@ function wireSheetUploads(scope) {
       toast(err.message, 'error');
     } finally {
       if (label) label.innerHTML = original;
+      if(submit)submit.disabled=false;
       input.value = '';
     }
   });
@@ -844,7 +886,15 @@ function openSubjectForm(subject) {
           )
           .join('')}
       </div>
-      <div class="hint">These are the exact subject icons used by the original app build — no re-drawing needed.</div>
+      <div class="hint">Select a built-in icon or use your own artwork.</div>
+    </div>
+    <div class="field">
+      <label for="f-art-url">Custom artwork</label>
+      <div class="upload-row">
+        <input class="input" id="f-art-url" name="artwork" placeholder="/uploads/… or https://…" value="${esc(/^(?:https?:|\/)/.test(model.icon)?model.icon:'')}" maxlength="600"/>
+        ${window.ALLEN_NATIVE ? `<button class="file-btn" type="button" data-native-pick="image" data-target="f-art-url">${svgIcon('upload','icon icon-sm')} Pick image</button>` : `<label class="file-btn">${svgIcon('upload','icon icon-sm')} Upload<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-target="f-art-url" /></label>`}
+      </div>
+      <div id="art-preview" class="preview-box" hidden></div>
     </div>
     <div class="field">
       <label>Tile colour</label>
@@ -879,12 +929,14 @@ function openSubjectForm(subject) {
     onSubmit: async (data) => {
       const payload = {
         name: data.get('name'),
-        icon: data.get('icon'),
+        icon: data.get('artwork').trim() || data.get('icon'),
         color: data.get('color'),
         description: data.get('description'),
         order: Number(data.get('order') || 0),
         visible: document.getElementById('f-visible').checked,
       };
+      if (!payload.name.trim()) throw new Error('Subject name is required.');
+      if (data.get('artwork').trim() && !/^(?:https:\/\/[^\s"'`]+|\/(uploads|assets)\/[a-z0-9/_\.-]+)$/i.test(payload.icon)) throw new Error('Upload a picture or use an HTTPS image URL.');
       if (isEdit) await api(`/api/admin/subjects/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
       else await api('/api/admin/subjects', { method: 'POST', body: JSON.stringify(payload) });
       await reload();
@@ -892,10 +944,21 @@ function openSubjectForm(subject) {
     },
   });
 
+  const artwork=form.querySelector('#f-art-url');
+  const showArt = () => {
+    const url=artwork.value.trim();
+    const box=form.querySelector('#art-preview');
+    box.hidden=!/^(https:\/\/|\/uploads\/|\/assets\/)/i.test(url);
+    box.innerHTML=box.hidden?'':`<img src="${esc(url)}" alt="Subject artwork" /> Custom image`;
+    if (url) form.querySelectorAll('#icon-picker button').forEach(b=>b.classList.remove('selected'));
+  };
+  artwork.addEventListener('input',showArt);showArt();
+  if(artwork.value)form.querySelector('#f-icon').value='general';
   form.querySelector('#icon-picker').addEventListener('click', (event) => {
     const btn = event.target.closest('button[data-icon]');
     if (!btn) return;
     form.querySelector('#f-icon').value = btn.dataset.icon;
+    artwork.value='';showArt();
     form.querySelectorAll('#icon-picker button').forEach((b) => b.classList.toggle('selected', b === btn));
   });
   form.querySelector('#color-row').addEventListener('click', (event) => {
@@ -1010,6 +1073,12 @@ function openLectureForm(lecture) {
     </div>
 
     <div class="field">
+      <label for="f-class-type">Class type in planner</label>
+      <select class="select" name="classType" id="f-class-type">
+        ${[['offline','Offline class'],['recorded','Recorded class'],['live','Live class']].map(([type,label])=>`<option value="${type}" ${model.classType===type?'selected':''}>${label}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
       <label for="f-source-type">Lecture format</label>
       <select class="select" id="f-source-type" name="sourceType">
         ${['youtube', 'mp4', 'hls', 'pdf', 'link', 'none']
@@ -1093,6 +1162,7 @@ function openLectureForm(lecture) {
         faculty: data.get('faculty'),
         durationMin: Number(data.get('durationMin') || 0),
         sourceType: data.get('sourceType'),
+        classType: data.get('classType'),
         sourceUrl: data.get('sourceUrl'),
         thumbnail: data.get('thumbnail'),
         notesUrl: data.get('notesUrl'),
@@ -1132,7 +1202,7 @@ function openLectureForm(lecture) {
 function sourceHint(type) {
   switch (type) {
     case 'youtube':
-      return 'Paste any YouTube link — watch, youtu.be or shorts. It plays inside the app.';
+      return 'Paste a watch, youtu.be or Shorts URL. On Android, videos open in the YouTube app or browser.';
     case 'mp4':
       return 'Direct video file link ending in .mp4 (or an uploaded file URL).';
     case 'hls':
@@ -1142,7 +1212,7 @@ function sourceHint(type) {
     case 'link':
       return 'Any external page (Zoom, Drive, website). Opens in a new tab.';
     default:
-      return 'Leave empty to publish a placeholder lecture — students see “video coming soon”.';
+      return 'Publish an offline class with its date, faculty and any attached notes.';
   }
 }
 
@@ -1209,6 +1279,16 @@ document.addEventListener('click', async (event) => {
   if (act === 'logout') {
     await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
     renderLogin('Signed out.');
+    return;
+  }
+
+  if (act === 'view-json') {
+    try {state.data=await api('/api/admin/data');viewBackup();}
+    catch(err){toast(err.message,'error');}
+    return;
+  }
+  if (act === 'export-json') {
+    try {await exportBackup();} catch(err) {toast(err.message,'error');}
     return;
   }
 

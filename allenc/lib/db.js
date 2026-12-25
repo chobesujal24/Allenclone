@@ -37,7 +37,23 @@ function openDb(file = DB_FILE) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA synchronous = NORMAL;');
-  db.exec(fs.readFileSync(SCHEMA_FILE, 'utf8'));
+  const schema = fs.readFileSync(SCHEMA_FILE, 'utf8');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(schema);
+    if (!db.prepare('PRAGMA table_info(lectures)').all().some(c => c.name === 'class_type')) {
+      db.exec("ALTER TABLE lectures ADD COLUMN class_type TEXT NOT NULL DEFAULT 'offline'");
+    }
+    if (!db.prepare('PRAGMA table_info(progress)').all().some(c => c.name === 'student')) {
+      db.exec('ALTER TABLE progress RENAME TO progress_v1');
+      db.exec(schema);
+      db.exec('INSERT INTO progress(id, lecture_id, percent, updated_at) SELECT id, lecture_id, percent, updated_at FROM progress_v1; DROP TABLE progress_v1');
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
   return db;
 }
 
@@ -108,6 +124,7 @@ function readState(db) {
         thumbnail: r.thumbnail,
         notesUrl: r.notes_url,
         sourceType: r.source_type,
+        classType: r.class_type,
         sourceUrl: r.source_url,
         free: bool(r.free),
         published: bool(r.published),
@@ -134,14 +151,14 @@ function writeState(db, state) {
   const a = state.admin || {};
   db.exec('BEGIN');
   try {
-    db.exec('DELETE FROM settings');
-    const setSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
+    const setSetting = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
     for (const [key, value] of Object.entries({
       appName: s.appName || 'ALLEN',
       tagline: s.tagline || '',
       requireCode: s.requireCode ? '1' : '0',
       accessCode: s.accessCode || '',
       support: s.support || '',
+      workspace: s.workspace || '',
     })) {
       setSetting.run(key, String(value));
     }
@@ -193,8 +210,8 @@ function writeState(db, state) {
     const addLecture = db.prepare(
       `INSERT INTO lectures
         (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail,
-         notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const x of state.lectures || []) {
       addLecture.run(
@@ -214,7 +231,8 @@ function writeState(db, state) {
         x.scheduledAt || '',
         Number(x.order) || 0,
         x.createdAt || null,
-        x.updatedAt || null
+        x.updatedAt || null,
+        x.classType || 'offline'
       );
     }
 

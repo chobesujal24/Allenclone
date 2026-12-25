@@ -7,6 +7,9 @@ plugins {
  * Both are copied into the APK at build time so the phone edition always ships
  * exactly what `npm start` serves.
  */
+// -PsideBySide=true is opt-in. Keep the installed study database and app
+// completely separate when testing with a different debug certificate.
+def sideBySide = providers.gradleProperty('sideBySide').map { it.toBoolean() }.getOrElse(false)
 def webAppDir = rootProject.file('../public')
 def schemaFile = rootProject.file('../lib/schema.sql')
 def generatedAssets = layout.buildDirectory.dir('generatedAssets')
@@ -31,7 +34,7 @@ android {
         minSdk 23
         targetSdk 34
         versionCode 3
-        versionName "1.1.1"
+        versionName "1.2.0"
         resourceConfigurations += ['en']
     }
 
@@ -43,9 +46,14 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix ""
+            if (sideBySide) {
+                applicationIdSuffix ".preview"
+                versionNameSuffix "-preview"
+            }
+            manifestPlaceholders = [displayName: sideBySide ? "ALLEN Preview" : "@string/app_name"]
         }
         release {
+            manifestPlaceholders = [displayName: "@string/app_name"]
             minifyEnabled false
             // installable with the debug key so the APK can be sideloaded directly
             signingConfig signingConfigs.debug

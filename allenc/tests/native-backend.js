@@ -83,6 +83,7 @@ const dom = new JSDOM('<!doctype html><html><head><meta name="allen-icons" conte
   { url: 'http://127.0.0.1:4545/', runScripts: 'outside-only' });
 const win = dom.window;
 win.AllenNative = bridge;
+win.eval(fs.readFileSync(path.join(APP, 'public/js/catalog.js'), 'utf8'));
 win.eval(fs.readFileSync(path.join(APP, 'public/js/seed-data.js'), 'utf8'));
 win.eval(fs.readFileSync(path.join(APP, 'public/js/native.js'), 'utf8'));
 
@@ -110,10 +111,37 @@ const call = async (p, method = 'GET', body) =>
   session = await call('/api/session');
   check('correct code unlocks the app (case-insensitive)', session.unlocked === true && session.student.name === 'Aarav');
 
+  // A new WebView has no browser storage from port 4545. Both the session
+  // and the exact seek point must survive using only the same SQLite bridge.
+  const entry = {lectureId:'lec_phy_1',percent:54,seconds:23};
+  await call('/api/progress','POST',{entries:[entry]});
+  win.__nativeKV.set('allenc.theme','light');
+  win.__nativeKV.set('allenc.progress.Aarav',JSON.stringify({__last:entry.lectureId}));
+  win.localStorage.clear();
+  const nextView = new JSDOM('<body/>',{url:'http://127.0.0.1:48126/',runScripts:'outside-only'}).window;
+  nextView.AllenNative=bridge;
+  Object.defineProperty(nextView,'localStorage',{get(){throw new Error('Web Storage blocked');}});
+  for (const script of ['catalog','seed-data','native']) nextView.eval(fs.readFileSync(path.join(APP,`public/js/${script}.js`),'utf8'));
+  const second = (path,method='GET',body) => nextView.__nativeRequest(path,{method,body});
+  const cold=await second('/api/session');
+  check('new origin restores the SQLite session even without localStorage', cold.unlocked && cold.student.name==='Aarav');
+  check('new origin restores theme and last lecture from SQLite', nextView.__nativeKV.get('allenc.theme')==='light' && JSON.parse(nextView.__nativeKV.get('allenc.progress.Aarav')).__last===entry.lectureId);
+  const position=(await second('/api/progress')).progress[0];
+  check('new origin restores watch percentage and seek position', position.percent===54 && position.seconds===23);
+  await second('/api/session','DELETE');
+  check('logout propagates to both origins', !(await call('/api/session')).unlocked);
+  await second('/api/session','POST',{name:'Mina',code:'ALNC-2026'});
+  check('watch history is scoped to a student', !(await second('/api/progress')).progress.length);
+  await second('/api/progress','PUT',{entries:[{...entry,percent:20,seconds:8}]});
+  await call('/api/session','POST',{name:'Aarav',code:'ALNC-2026'});
+  check('a second student cannot overwrite the original progress', (await call('/api/progress')).progress[0].percent===54);
+  nextView.close();
+
   const content = await call('/api/content');
   check('content: 4 subjects', content.subjects.length === 4);
   check('content: 12 chapters', content.chapters.length === 12, content.chapters.length);
-  check('content: 7 published lectures', content.lectures.length === 7, content.lectures.length);
+  check('content: all 7 published library lessons retained', content.lectures.filter(l => !l.title.startsWith('OFFLINE ')).length === 7);
+  check('content: 3 scheduled reference classes', content.lectures.filter(l => l.title.startsWith('OFFLINE ') && l.scheduledAt).length === 3);
   check('content: announcement visible', content.announcements.length === 1);
   check('content: lecture keeps durationMin', content.lectures.some((l) => l.durationMin === 42));
   check('content: no admin secrets leak', content.subjects.every((s) => !('passwordHash' in s)));
@@ -130,7 +158,7 @@ const call = async (p, method = 'GET', body) =>
   check('admin login works', login.ok === true && login.mustChange === true);
 
   const adminData = await call('/api/admin/data');
-  check('admin payload counts lectures', adminData.lectures.length === 8, adminData.lectures.length);
+  check('admin payload counts lectures', adminData.lectures.length === 11, adminData.lectures.length);
   check('admin payload exposes sqlite storage', adminData.meta.storage === 'sqlite');
   check('admin payload has no password hash', !('passwordHash' in adminData.settings));
 
@@ -139,6 +167,21 @@ const call = async (p, method = 'GET', body) =>
   const sid = createdSubject.subject.id;
   const renamed = await call('/api/admin/subjects/' + sid, 'PUT', { name: 'Zoology (Hons)' });
   check('subject renamed', renamed.subject.name === 'Zoology (Hons)');
+
+  for (const icon of ['/uploads/custom-art.png','https://images.example.com/tile.png?size=128']) {
+    await call('/api/admin/subjects/'+sid,'PUT',{icon});
+    const toggle=await call('/api/admin/subjects/'+sid,'PUT',{visible:false});
+    check('partial visibility update preserves artwork: '+icon,toggle.subject.icon===icon && toggle.subject.name==='Zoology (Hons)');
+    await call('/api/admin/subjects/'+sid,'PUT',{visible:true});
+    check('artwork reaches the student catalog', (await call('/api/content')).subjects.some(s=>s.id===sid&&s.icon===icon));
+  }
+  const custom=win.AllenCatalog.read(adminData.settings.workspace);
+  custom.courses[0].grade='12th';custom.tools[2].visible=false;custom.goal=45;
+  await call('/api/admin/settings','POST',{workspace:custom});
+  const appView=JSON.parse((await call('/api/content')).settings.workspace);
+  check('course, action visibility and weekly target persist in settings',appView.courses[0].grade==='12th' && appView.tools[2].visible===false && appView.goal===45);
+  const backedUp=await call('/api/admin/backup','POST');
+  check('native export calls the backup bridge',backedUp.ok && backedUp.path.endsWith('allen-backup.json'));
 
   const createdChapter = await call('/api/admin/chapters', 'POST', { title: 'Animal Kingdom', subjectId: sid });
   check('chapter created with title', createdChapter.chapter.title === 'Animal Kingdom');
@@ -215,6 +258,8 @@ const call = async (p, method = 'GET', body) =>
   check('content lives in a real SQLite file',
     onDisk.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table'").get().n >= 8);
   onDisk.close();
+
+  await require('./partial-put')(check);
 
   console.log('\n' + pass + ' passed, ' + fails.length + ' failed');
   if (fails.length) { console.log('failed: ' + fails.join(', ')); process.exit(1); }

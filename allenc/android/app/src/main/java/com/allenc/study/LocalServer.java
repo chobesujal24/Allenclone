@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.HashMap;
@@ -51,6 +52,8 @@ final class LocalServer {
         MIME.put("woff", "font/woff");
         MIME.put("woff2", "font/woff2");
         MIME.put("mp4", "video/mp4");
+        MIME.put("mov", "video/quicktime");
+        MIME.put("m4v", "video/mp4");
         MIME.put("webm", "video/webm");
         MIME.put("m4a", "audio/mp4");
         MIME.put("mp3", "audio/mpeg");
@@ -59,7 +62,11 @@ final class LocalServer {
         MIME.put("map", "application/json");
     }
 
+    private static final int BASE_PORT = 47111;
+    private static final String PORT_KEY = "localPort";
+
     private final Context context;
+    private final Db db;
     private final File uploadDir;
 
     private ServerSocket socket;
@@ -67,15 +74,60 @@ final class LocalServer {
     private Thread thread;
     private int port;
 
-    LocalServer(Context context) {
+    LocalServer(Context context, Db db) {
         this.context = context.getApplicationContext();
+        this.db = db;
         this.uploadDir = new File(this.context.getFilesDir(), "uploads");
+    }
+
+    /** The origin must not change between launches, or WebView localStorage is wiped. */
+    private int savedPort() {
+        try {
+            org.json.JSONObject res = new org.json.JSONObject(
+                    db.query("SELECT value FROM meta WHERE key = ?",
+                            new org.json.JSONArray().put(PORT_KEY).toString()));
+            org.json.JSONArray rows = res.optJSONArray("rows");
+            if (rows != null && rows.length() > 0) {
+                int p = rows.getJSONObject(0).optInt("value", 0);
+                if (p > 1024 && p < 65536) return p;
+            }
+        } catch (Exception ignored) { /* fall through to the default */ }
+        return BASE_PORT;
+    }
+
+    private void savePort(int value) {
+        try {
+            org.json.JSONArray args = new org.json.JSONArray().put(PORT_KEY).put(String.valueOf(value));
+            db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", args.toString());
+        } catch (Exception err) {
+            Log.w("ALLEN", "could not persist local port: " + err.getMessage());
+        }
     }
 
     String start() throws IOException {
         if (!uploadDir.exists()) uploadDir.mkdirs();
-        socket = new ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"));
+        int preferred = savedPort();
+        IOException last = null;
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        // Reuse the last known origin. On collision try a bounded set of local
+        // ports. Profile, theme and playback never rely on that origin.
+        for (int attempt = 0; attempt <= 32; attempt++) {
+            int candidate = attempt == 0 ? preferred : BASE_PORT + attempt - 1;
+            if (attempt != 0 && candidate == preferred) continue;
+            ServerSocket next = new ServerSocket();
+            try {
+                next.setReuseAddress(true);
+                next.bind(new InetSocketAddress(loopback, candidate), 32);
+                socket = next;
+                break;
+            } catch (IOException err) {
+                next.close();
+                last = err;
+            }
+        }
+        if (socket == null) throw last != null ? last : new IOException("Cannot bind local port");
         port = socket.getLocalPort();
+        savePort(port);
         pool = Executors.newFixedThreadPool(4);
         thread = new Thread(new Runnable() {
             @Override
@@ -83,12 +135,12 @@ final class LocalServer {
                 while (!socket.isClosed()) {
                     try {
                         final Socket client = socket.accept();
-                        pool.execute(new Runnable() {
-                            @Override
-                            public void run() {
-                                handle(client);
-                            }
-                        });
+                        try {
+                            pool.execute(() -> handle(client));
+                        } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                            client.close();
+                            break;
+                        }
                     } catch (IOException err) {
                         break;
                     }
@@ -293,7 +345,7 @@ final class LocalServer {
                     .append("script-src 'self'; ")
                     .append("font-src 'self' data:; ")
                     .append("connect-src 'self' https:; ")
-                    .append("frame-src *; ")
+                    .append("frame-src 'none'; worker-src 'self' blob:; object-src 'none'; ")
                     .append("base-uri 'none'; form-action 'none'\r\n");
         }
         if (status == 206 && span != null) {

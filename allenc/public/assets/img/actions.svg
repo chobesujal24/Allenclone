@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 672 96" fill="none">
+  <defs>
+    <path id="page" d="M12 13Q12 0 25 0H53Q59 0 63 4L80 21Q84 25 84 31V83Q84 96 71 96H25Q12 96 12 83Z"/>
+    <path id="corner" d="M60 2Q61 2 64 5L79 20Q82 23 82 24H73Q60 24 60 11Z"/>
+  </defs>
+  <g>
+    <use href="#page" fill="#958bf3"/><use href="#corner" fill="#745fef"/>
+    <path stroke="#745fef" stroke-width="6" stroke-linecap="round" d="M27 65H69M27 77H56"/>
+    <path stroke="white" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" d="M49 27a12 12 0 0 1 12 17l-3 6m-2-8 2 9 9-3M47 51a12 12 0 0 1-12-17l3-6m2 8-2-9-9 3"/>
+  </g>
+  <g transform="translate(96)">
+    <rect x="11" width="72" height="84" rx="12" fill="#c38af4"/>
+    <path stroke="#ab4aee" stroke-width="5.5" stroke-linecap="round" d="M8 24H15M8 42H15M8 60H15"/>
+    <circle cx="47" cy="41" r="18" stroke="#fff" stroke-width="5.5"/><circle cx="47" cy="41" r="6" stroke="#fff" stroke-width="5.5"/>
+    <path fill="#a748f0" d="M38 87 80 45A5.7 5.7 0 0 1 88 53L46 95 39 96Q36 96 37 92Z"/>
+  </g>
+  <g transform="translate(192)">
+    <path fill="#00a779" d="M5 20Q5 12 17 12H76Q88 12 88 25V71Q88 96 63 96H11Q5 96 5 90Z"/>
+    <path fill="#53cfad" d="M5 13Q5 0 18 0H64Q77 0 77 13V71Q77 84 64 84H11Q5 84 5 90Z"/>
+    <path d="m23 52 12-12 7 8 16-16m-11 0h12v11" stroke="#fff" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(288)">
+    <rect x="24" y="12" width="60" height="84" rx="12" fill="#cd6b03"/><rect x="12" width="60" height="84" rx="12" fill="#eca760"/>
+    <path d="M37.5 26Q38.3 24 41 24H52Q56 24 54 28L45.7 41H51Q55.5 41 53 45L39 59Q35 62 34.8 57L38 47H32Q28 47 30 43Z" fill="white"/>
+  </g>
+  <g transform="translate(384)">
+    <circle cx="48" cy="48" r="47.7" fill="#38c3e6"/>
+    <path d="M41 27a7 7 0 0 1 14 0v13h6.5q6 1 2 6L51 58Q48 60 45 58L32.5 46Q28 40 35 40H41Z" fill="#fff"/>
+    <rect x="28" y="65" width="40" height="10" rx="5" fill="#fff"/>
+  </g>
+  <g transform="translate(480)">
+    <rect x="19" y="10" width="75" height="84" rx="12" fill="#cf6900"/><rect x="6" y="-2" width="75" height="84" rx="12" fill="#efa75e"/>
+    <g fill="white"><circle cx="25" cy="34" r="3.3"/><circle cx="43.5" cy="29.5" r="3.3"/><circle cx="62" cy="34" r="3.3"/>
+    <path d="M21.5 42Q22 36 27 40L33.5 49 41 36Q43.5 33 46 36L53.5 49 60 40Q65 36 65.5 42V55Q65.5 63 43.5 63T21.5 55Z"/></g>
+  </g>
+  <g transform="translate(576)">
+    <use href="#page" fill="#729ef2"/><use href="#corner" fill="#457eee"/>
+    <g stroke="white" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"><path d="M24 60V39H29Q35 39 35 46T29 53H24M42 39 48 49 54 39M48 49V60"/><rect x="61" y="39" width="11" height="21" rx="5.5"/><path d="m68 53 6 7"/></g>
+  </g>
+</svg>

@@ -26,7 +26,7 @@ const bridge = {
   isNative: () => '1',
   appInfo: () => JSON.stringify({ versionName: '1.1.0', versionCode: 2 }),
   dbInfo: () => JSON.stringify({ file: dbFile, sizeBytes: fs.statSync(dbFile).size }),
-  exportBackup: () => JSON.stringify({ ok: true, path: '/tmp/b.json' }),
+  exportBackup: () => {bridge.didExport=true;return JSON.stringify({ ok: true, path: '/tmp/b.json' });},
   sqlQuery: (sql, argsJson) => {
     try { return JSON.stringify({ rows: db.prepare(sql).all(...bind(JSON.parse(argsJson || '[]'))) }); }
     catch (err) { return JSON.stringify({ error: err.message }); }
@@ -154,6 +154,30 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   check('saved as published', saved && Number(saved.published) === 1);
 
   check('admin panel shows the new lecture', doc.body.textContent.includes('Optics crash course'));
+
+  check('admin.html back button targets the current origin', doc.querySelector('#native-back-to-app')?.getAttribute('href')==='/');
+  dom.reconfigure({ url:'http://127.0.0.1:4010/admin' });
+  check('/admin has the same app link',doc.querySelector('#native-back-to-app')?.href==='http://127.0.0.1:4010/');
+  doc.querySelector('.side-btn[data-tab=workspace]').click();
+  const editor=doc.querySelector('#student-settings');
+  check('profile, tools and courses can be edited',!!editor && editor.querySelectorAll('[data-tool]').length===7);
+  editor.querySelector('input[name=goal]').value='35';
+  editor.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(120);
+  const savedWorkspace=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value);
+  check('editor saves the weekly goal into SQLite',savedWorkspace.goal===35);
+  doc.querySelector('.side-btn[data-tab=subjects]').click();
+  doc.querySelector('[data-act=edit][data-kind=subject]').click();
+  const image=doc.querySelector('[data-native-pick=image]');
+  check('native subject artwork picker is wired to the custom image', image && image.dataset.target==='f-art-url');
+  setValue('f-art-url','/uploads/custom.png');
+  doc.getElementById('sheet-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(130);
+  check('custom artwork saved by subject editor', db.prepare("SELECT COUNT(*) AS n FROM subjects WHERE icon='/uploads/custom.png'").get().n===1);
+  doc.querySelector('.side-btn[data-tab=settings]').click();
+  check('no dead API links',!doc.querySelector('a[href="/api/admin/data"]'));
+  doc.querySelector('[data-act=view-json]').click();await sleep(90);
+  check('View JSON opens an in-app preview',doc.querySelector('.backup-view')?.textContent.includes('Optics crash course'));
+  doc.querySelector('#sheet-submit').click();await sleep(90);
+  check('Export JSON uses on-device storage',bridge.didExport===true);
 
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);

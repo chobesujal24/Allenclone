@@ -1,7 +1,10 @@
 package com.allenc.study;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.os.Build;
+import android.view.WindowInsetsController;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -28,7 +31,13 @@ public class MainActivity extends Activity {
 
     private static final int REQ_PICK_FILE = 4701;
     private static final int REQ_FILE_CHOOSER = 4702;
+    private static final int REQ_SAVE_BACKUP = 4703;
     private static final String TAG = "ALLEN";
+    private static final String KEY_ROUTE = "allen.route";
+    private final ExecutorService copies = Executors.newSingleThreadExecutor();
+    private FrameLayout root;
+    private View fullscreen;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
 
     private WebView webView;
     private Db db;
@@ -37,29 +46,50 @@ public class MainActivity extends Activity {
 
     private ValueCallback<Uri[]> chooserCallback;
     private String pickerKind = "any";
+    private volatile boolean closing;
     private long lastBackPress = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.parseColor("#005AA9"));
-        getWindow().setNavigationBarColor(Color.parseColor("#FFFFFF"));
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
 
         db = new Db(this);
         bridge = new Bridge(this, db);
-        server = new LocalServer(this);
+        server = new LocalServer(this, db);
 
-        try {
-            server.start();
-        } catch (Exception err) {
-            showFatal("Could not start the local server: " + err.getMessage());
-            return;
-        }
+        final String route = savedInstanceState == null ? "" : savedInstanceState.getString(KEY_ROUTE, "");
+        if (savedInstanceState != null) pickerKind = savedInstanceState.getString("pickerKind", "any");
+        // DB opening/upgrades and socket binding can involve disk or network
+        // I/O. Serialize startup with imports and shutdown, not the UI thread.
+        copies.execute(() -> {
+            try {
+                server.start();
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) createWebView(route);
+                });
+            } catch (Exception err) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) showFatal("Could not start the local server: " + err.getMessage());
+                });
+            }
+        });
+    }
 
+    private void createWebView(String route) {
         webView = new WebView(this);
         webView.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        webView.setBackgroundColor(Color.parseColor("#F2F6FA"));
+        webView.setSaveEnabled(false);
+        webView.setBackgroundColor(Color.parseColor("#0F0F0F"));
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -71,9 +101,9 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(true);
+        settings.setAllowContentAccess(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.1");
+        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.2");
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
@@ -98,6 +128,17 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View video, CustomViewCallback callback) {
+                if (fullscreen != null || root == null) { callback.onCustomViewHidden(); return; }
+                fullscreen = video;
+                fullscreenCallback = callback;
+                root.addView(video, new FrameLayout.LayoutParams(-1, -1));
+            }
+
+            @Override
+            public void onHideCustomView() { leaveFullscreen(); }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                              FileChooserParams params) {
@@ -125,26 +166,77 @@ public class MainActivity extends Activity {
             }
         });
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(15, 15, 15));
+        // Paint behind the system bars, but keep the page and bottom controls
+        // out of cutouts, navigation gestures and the on-screen keyboard.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return android.view.WindowInsets.CONSUMED;
+            }
+            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
+        });
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        } else {
-            webView.loadUrl(server.baseUrl());
-        }
+        root.requestApplyInsets();
+        // Restore only a vetted relative route. WebView history includes an old
+        // host:port and is not valid after process death or a bind collision.
+        webView.loadUrl(server.baseUrl() + safeRoute(route));
+    }
+
+    private String safeRoute(String route) {
+        if (route == null || route.length() > 2048) return "";
+        if (route.matches("(?:admin(?:[.]html)?/?|index[.]html)?(?:[?][^#]*)?(?:#.*)?")) return route;
+        return "";
+    }
+
+    private void leaveFullscreen() {
+        if (fullscreen == null) return;
+        root.removeView(fullscreen);
+        fullscreen = null;
+        WebChromeClient.CustomViewCallback cb = fullscreenCallback;
+        fullscreenCallback = null;
+        if (cb != null) cb.onCustomViewHidden();
+    }
+
+    void applyChrome(boolean light, boolean surface) {
+        runOnUiThread(() -> {
+            if (webView == null || isDestroyed() || root == null) return;
+            int color = light ? (surface ? Color.WHITE : Color.rgb(246, 247, 249))
+                    : (surface ? Color.rgb(33, 33, 33) : Color.rgb(15, 15, 15));
+            root.setBackgroundColor(color);
+            webView.setBackgroundColor(color);
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController controller = getWindow().getInsetsController();
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                if (controller != null) controller.setSystemBarsAppearance(light ? mask : 0, mask);
+            } else {
+                View decor = getWindow().getDecorView();
+                int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) mask |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~mask) | (light ? mask : 0));
+            }
+        });
     }
 
     private boolean handleUrl(String url) {
-        if (url == null) return false;
-        boolean local = url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:");
-        if (local) return false;
+        if (url == null) return true;
+        if (url.startsWith(server.baseUrl())) {
+            String route = url.substring(server.baseUrl().length());
+            if (safeRoute(route).equals(route)) return false;
+        }
+        String scheme = Uri.parse(url).getScheme();
+        if (!"https".equals(scheme) && !"http".equals(scheme) && !"mailto".equals(scheme)) return true;
         try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception err) {
             Toast.makeText(this, "No app can open that link", Toast.LENGTH_SHORT).show();
         }
@@ -153,7 +245,7 @@ public class MainActivity extends Activity {
 
     private void showFatal(String message) {
         TextView view = new TextView(this);
-        view.setText(message + "\n\nReinstall the app or clear its storage, then open it again.");
+        view.setText(message + "\n\nClose the app and try again. Your study data is saved.");
         view.setTextColor(Color.parseColor("#0A1E2E"));
         view.setBackgroundColor(Color.parseColor("#F2F6FA"));
         int pad = (int) (24 * getResources().getDisplayMetrics().density);
@@ -163,7 +255,37 @@ public class MainActivity extends Activity {
 
     /* ------------------------------------------------------------- pickers */
 
+    // Keep the private backup and let the owner also save a user-accessible
+    // copy through Android's document provider, without storage permissions.
+    void offerBackupCopy() {
+        if (closing || isFinishing() || isDestroyed()) return;
+        Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, "allen-backup.json");
+        try {
+            startActivityForResult(save, REQ_SAVE_BACKUP);
+        } catch (android.content.ActivityNotFoundException noProvider) {
+            bridge.toast("Backup retained in the app files directory.");
+        }
+    }
+
+    private void copyBackup(Uri location) {
+        try (java.io.InputStream in = new java.io.FileInputStream(db.backupFile());
+             java.io.OutputStream out = getContentResolver().openOutputStream(location, "w")) {
+            if (out == null) throw new java.io.IOException("Cannot open destination");
+            byte[] buffer = new byte[32768];
+            int length;
+            while ((length = in.read(buffer)) != -1) out.write(buffer, 0, length);
+        } catch (Exception error) {
+            bridge.toast("Could not copy the backup. The private copy is still saved.");
+            return;
+        }
+        bridge.toast("Backup exported.");
+    }
+
     void launchFilePicker(String kind) {
+        if (webView == null || isFinishing() || isDestroyed()) return;
         pickerKind = kind == null ? "any" : kind;
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -174,7 +296,7 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(Intent.createChooser(intent, "Choose a file"), REQ_PICK_FILE);
         } catch (Exception err) {
-            Toast.makeText(this, "No file manager available", Toast.LENGTH_SHORT).show();
+            emitFile(Bridge.error("No file manager available."));
         }
     }
 
@@ -182,6 +304,13 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
+        if (requestCode == REQ_SAVE_BACKUP) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                final Uri destination = data.getData();
+                copies.execute(() -> copyBackup(destination));
+            }
+            return;
+        }
         if (requestCode == REQ_FILE_CHOOSER) {
             Uri[] result = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
@@ -199,7 +328,10 @@ public class MainActivity extends Activity {
                 emitFile("{\"error\":\"No file selected.\"}");
                 return;
             }
-            emitFile(bridge.copyPickedFile(data.getData(), pickerKind));
+            // Copying a large video can take seconds: do it off the UI thread.
+            final Uri pickedUri = data.getData();
+            final String kind = pickerKind;
+            copies.execute(() -> emitFile(bridge.copyPickedFile(pickedUri, kind)));
         }
     }
 
@@ -207,7 +339,7 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (webView == null) return;
+                if (webView == null || isFinishing() || isDestroyed()) return;
                 String script = "window.__onNativeFile && window.__onNativeFile(" + org.json.JSONObject.quote(json) + ");";
                 webView.evaluateJavascript(script, null);
             }
@@ -220,22 +352,32 @@ public class MainActivity extends Activity {
         return server != null ? server.baseUrl() : "";
     }
 
+    boolean importCancelled() { return closing; }
+
     int serverPort() {
         return server != null ? server.port() : 0;
     }
 
     @Override
     public void onBackPressed() {
+        if (fullscreen != null) { leaveFullscreen(); return; }
         if (webView == null) {
             super.onBackPressed();
             return;
         }
+        // Dismiss a native HTML sheet before navigating away from its page.
+        webView.evaluateJavascript("(function(){var button=document.querySelector('dialog[open] [data-action=close], [data-close-sheet]');if(!button)return false;button.click();return true;})()",
+                result -> { if (!"true".equals(result) && webView != null && !closing) navigateBack(); });
+    }
+
+    private void navigateBack() {
         String url = webView.getUrl();
-        boolean atRoot = url != null && (url.endsWith("/") || url.endsWith("index.html"));
+        boolean atRoot = url != null && (url.equals(server.baseUrl()) || url.endsWith("index.html") || url.endsWith("#/home"));
         if (webView.canGoBack() && !atRoot) {
             webView.goBack();
             return;
         }
+        if (!atRoot) { webView.loadUrl(server.baseUrl()); return; }
         long now = System.currentTimeMillis();
         if (now - lastBackPress < 2000) {
             super.onBackPressed();
@@ -246,19 +388,50 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (webView != null) webView.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        if (webView != null) webView.saveState(outState);
+        if (webView != null) {
+            String url = webView.getUrl();
+            if (url != null && url.startsWith(server.baseUrl())) {
+                outState.putString(KEY_ROUTE, safeRoute(url.substring(server.baseUrl().length())));
+            }
+            outState.putString("pickerKind", pickerKind);
+        }
     }
 
     @Override
     protected void onDestroy() {
-        if (server != null) server.stop();
+        closing = true;
+        if (chooserCallback != null) chooserCallback.onReceiveValue(null);
+        chooserCallback = null;
+        leaveFullscreen();
+
         if (webView != null) {
             webView.setVisibility(View.GONE);
+            webView.stopLoading();
+            webView.removeJavascriptInterface("AllenNative");
+            if (root != null) root.removeView(webView);
             webView.destroy();
+            webView = null;
+            root = null;
         }
-        if (db != null) db.close();
+        copies.execute(() -> {
+            if (server != null) server.stop();
+            if (db != null) db.close();
+        });
+        copies.shutdown();
         super.onDestroy();
     }
 }

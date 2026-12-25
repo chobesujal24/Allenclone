@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- NoActionBar: the web app draws its own brand app bar; a native one on top
-         duplicated the "ALLEN" title. -->
-    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">#005AA9</item>
-        <item name="android:colorPrimaryDark">#03406F</item>
-        <item name="android:colorAccent">#0FBDF2</item>
-        <item name="android:statusBarColor">#005AA9</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowBackground">#FFFFFF</item>
+    <!-- The WebView owns all navigation; the activity supplies system insets. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">#0F0F0F</item>
+        <item name="android:navigationBarColor">#0F0F0F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorPrimary">#0066D6</item>
+        <item name="android:colorAccent">#3392FF</item>
+        <item name="android:windowBackground">#0F0F0F</item>
     </style>
 </resources>

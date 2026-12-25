@@ -19,7 +19,7 @@ function seedData(adminSalt, adminHash) {
       mustChange: true,
       updatedAt: stamp,
     },
-    settings: { ...shared.settings, updatedAt: stamp },
+    settings: { ...shared.settings, workspace: JSON.stringify(require('../public/js/catalog.js').defaults), updatedAt: stamp },
     subjects: shared.subjects.map((s) => ({ ...s, visible: true })),
     chapters: shared.chapters.map((c) => ({ ...c })),
     lectures: shared.lectures.map((l) => ({
