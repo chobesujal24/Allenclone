@@ -131,7 +131,7 @@ not realistically** — and the check is documented so you can see why:
 
 ## Android APK
 
-`allenc/build/ALLEN-1.0-debug.apk` (~52 KB) is a native Android shell that opens
+`allenc/apk/ALLEN-1.0-debug.apk` (~52 KB) is a native Android shell that opens
 your app. It is deliberately tiny because the app is **server-driven**: lectures,
 subjects and settings live on your Node server, so publishing a lecture never
 requires rebuilding or reinstalling the APK.
@@ -159,7 +159,7 @@ The ⋮ menu also has **Open admin panel**, so you can manage lectures from the 
 **Rebuild the APK**
 
 `.github/workflows/build-apk.yml` builds it on every push (GitHub Actions →
-*Build APK*) and commits the result back to `allenc/build/`. Locally, with an
+*Build APK*) and commits the result back to `allenc/apk/`. Locally, with an
 Android SDK installed:
 
 ```bash

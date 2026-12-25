@@ -5,3 +5,6 @@ data/.session-secret
 data/*.tmp
 *.log
 .DS_Store
+
+# CI build output (the published APK lives in apk/)
+build/

@@ -3,7 +3,7 @@ name: Build APK
 on:
   push:
     paths-ignore:
-      - 'allenc/build/**'
+      - 'allenc/apk/**'
       - '**/*.md'
   workflow_dispatch:
 
@@ -35,14 +35,14 @@ jobs:
       - name: Publish APK into the repo
         run: |
           set -e
-          mkdir -p allenc/build
-          cp allenc/android/app/build/outputs/apk/debug/app-debug.apk allenc/build/ALLEN-1.0-debug.apk
-          ls -lh allenc/build/ALLEN-1.0-debug.apk
+          mkdir -p allenc/apk
+          cp allenc/android/app/build/outputs/apk/debug/app-debug.apk allenc/apk/ALLEN-1.0-debug.apk
+          ls -lh allenc/apk/ALLEN-1.0-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: ALLEN-apk
-          path: allenc/build/ALLEN-1.0-debug.apk
+          path: allenc/apk/ALLEN-1.0-debug.apk
 
       - name: Commit the APK to this branch
         if: github.event_name == 'push'
@@ -50,7 +50,7 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add allenc/build/ALLEN-1.0-debug.apk
+          git add allenc/apk/ALLEN-1.0-debug.apk
           if git diff --cached --quiet; then
             echo "APK unchanged, nothing to commit"
           else
