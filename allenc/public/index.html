@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#005aa9" />
+    <meta name="theme-color" content="#141414" />
     <meta name="allen-icons" content="biology,botany,chemistry,computer-science,english,general,hindi-english,inorganic-chemistry,life-science,maths,organic-chemistry,physical-chemistry,physical-science,physics,social-science,zoology" />
     <meta name="description" content="Lectures, notes and practice — managed from your own admin panel." />
     <title>ALLEN</title>
@@ -22,19 +22,26 @@
     <nav class="nav" id="nav" hidden>
       <button data-route="#/home" type="button">
         <i class="mask-ico" style="-webkit-mask-image:url('/assets/ui/nav-learn.svg');mask-image:url('/assets/ui/nav-learn.svg')"></i>
-        <span>Learn</span>
+        <span>Home</span>
       </button>
       <button data-route="#/subjects" type="button">
         <i class="mask-ico" style="-webkit-mask-image:url('/assets/ui/nav-courses.svg');mask-image:url('/assets/ui/nav-courses.svg')"></i>
-        <span>Courses</span>
+        <span>Study</span>
       </button>
-      <button data-route="#/lectures" type="button">
-        <i class="mask-ico" style="-webkit-mask-image:url('/assets/ui/nav-book.svg');mask-image:url('/assets/ui/nav-book.svg')"></i>
+      <button class="nav-center" data-route="#/lectures" type="button">
+        <span class="nav-center-ico">
+          <i class="mask-ico" style="-webkit-mask-image:url('/assets/ui/nav-book.svg');mask-image:url('/assets/ui/nav-book.svg')"></i>
+          <em class="nav-badge">NEW</em>
+        </span>
         <span>Lectures</span>
+      </button>
+      <button data-route="#/planner" type="button">
+        <i class="mask-ico" style="-webkit-mask-image:url('/assets/ui/nav-tests.svg');mask-image:url('/assets/ui/nav-tests.svg')"></i>
+        <span>Planner</span>
       </button>
       <button data-route="#/profile" type="button">
         <i class="mask-ico" style="-webkit-mask-image:url('/assets/ui/nav-profile.svg');mask-image:url('/assets/ui/nav-profile.svg')"></i>
-        <span>Profile</span>
+        <span>You</span>
       </button>
     </nav>
 

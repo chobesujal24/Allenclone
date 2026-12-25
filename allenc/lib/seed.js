@@ -24,7 +24,7 @@ function seedData(adminSalt, adminHash) {
     chapters: shared.chapters.map((c) => ({ ...c })),
     lectures: shared.lectures.map((l) => ({
       ...l,
-      scheduledAt: '',
+      scheduledAt: l.scheduledAt || '',
       createdAt: stamp,
       updatedAt: stamp,
     })),

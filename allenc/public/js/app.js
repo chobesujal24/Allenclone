@@ -19,6 +19,32 @@ const esc = (value) =>
   String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* generic glyphs that don't have an extracted asset */
+/* ---------------------------------------------------------------- theme */
+
+const THEME_KEY = 'allenc.theme';
+function applyTheme(theme) {
+  const value = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = value;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = value === 'dark' ? '#141414' : '#005aa9';
+  try {
+    localStorage.setItem(THEME_KEY, value);
+  } catch (err) {
+    /* private mode */
+  }
+  return value;
+}
+
+function currentTheme() {
+  try {
+    return localStorage.getItem(THEME_KEY) || 'dark';
+  } catch (err) {
+    return 'dark';
+  }
+}
+
+applyTheme(currentTheme());
+
 const ICONS = {
   next: '<path d="m9 6 6 6-6 6"/>',
   check: '<path d="m4.5 12.5 5 5L20 7"/>',
@@ -314,6 +340,7 @@ function setActiveNav() {
     lecture: 'lectures',
     library: 'lectures',
     search: 'home',
+    planner: 'planner',
     profile: 'profile',
   };
   const active = map[seg[0] || ''] || 'home';
@@ -334,6 +361,7 @@ function render() {
   else if (page === 'lectures') view.innerHTML = viewLectures();
   else if (page === 'lecture') view.innerHTML = viewLecture(seg[1]);
   else if (page === 'library') view.innerHTML = viewLibrary();
+  else if (page === 'planner') view.innerHTML = viewPlanner();
   else if (page === 'profile') view.innerHTML = viewProfile();
   else if (page === 'settings') view.innerHTML = viewSettings();
   else if (page === 'search') view.innerHTML = viewSearch(params.get('q') || '');
@@ -430,6 +458,86 @@ function lectureRow(lecture, options = {}) {
     </button>`;
 }
 
+function chipsRow() {
+  const chips = ['11th', 'JEE Main', 'Classroom'];
+  return `
+    <div class="chips">
+      ${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}
+      <button class="chip-link" type="button" data-go="#/subjects">Change course ${svgIcon('next', 'mask-ico')}</button>
+    </div>`;
+}
+
+const QUICK_ACTIONS = [
+  { label: 'Revision Notes', icon: 'ui-pdf', tint: '#5b5bd6', go: '#/library', badge: 'NEW' },
+  { label: 'All Lectures', icon: 'nav-book', tint: '#8b5cf6', go: '#/lectures' },
+  { label: 'Planner', icon: 'ui-calendar', tint: '#12b981', go: '#/planner' },
+  { label: 'Bookmarks', icon: 'ui-bookmark', tint: '#f59e0b', go: '#/library' },
+  { label: 'Subjects', icon: 'nav-courses', tint: '#0ea5e9', go: '#/subjects' },
+  { label: 'Search', icon: 'ui-search', tint: '#38bdf8', go: '#/search' },
+  { label: 'Admin', icon: 'nav-tests', tint: '#f43f5e', go: null, action: 'open-admin' },
+];
+
+function quickActions() {
+  return `
+    <section class="section" style="margin-top:6px">
+      <div class="section-head"><h2>Quick Actions</h2></div>
+      <div class="qa-grid">
+        ${QUICK_ACTIONS.map(
+          (tile) => `
+          <button class="qa-tile" type="button" ${tile.go ? `data-go="${tile.go}"` : `data-action="${tile.action}"`}>
+            <span class="qa-ico ${tile.badge ? 'qa-new-ring' : ''}" style="color:${tile.tint}">
+              <i class="mask-ico" style="-webkit-mask-image:url('/assets/ui/${tile.icon}.svg');mask-image:url('/assets/ui/${tile.icon}.svg');background:${tile.tint}"></i>
+              ${tile.badge ? `<em class="qa-badge">${tile.badge}</em>` : ''}
+            </span>
+            <span class="qa-label">${esc(tile.label)}</span>
+          </button>`
+        ).join('')}
+      </div>
+    </section>`;
+}
+
+function scheduledLectures() {
+  return (state.content.lectures || [])
+    .filter((l) => l.scheduledAt)
+    .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
+}
+
+function slotCard(lecture) {
+  const subject = subjectById(lecture.subjectId) || {};
+  return `
+    <div class="slot" data-go="#/lecture/${esc(lecture.id)}" role="button" tabindex="0">
+      <span class="slot-ico">${uiIcon('ui-clock')}</span>
+      <span class="slot-body">
+        <small>${esc(subject.name || 'Class')} Lecture</small>
+        <strong>${esc(lecture.title)}</strong>
+      </span>
+    </div>`;
+}
+
+function schedulePreview() {
+  const today = new Date().toISOString().slice(0, 10);
+  const todays = scheduledLectures().filter((l) => String(l.scheduledAt).slice(0, 10) === today);
+  return `
+    <section class="section">
+      <div class="section-head">
+        <h2>Schedule</h2>
+        <a class="link" href="#/planner">Open planner ${svgIcon('next')}</a>
+      </div>
+      <div class="chips" style="padding:0 0 4px">
+        <span class="chip">Today</span>
+        <button class="chip" type="button" data-go="#/planner" style="opacity:.7">Tomorrow</button>
+      </div>
+      ${
+        todays.length
+          ? todays.slice(0, 3).map((l) => `${slotCard(l)}<div style="height:10px"></div>`).join('')
+          : `<div class="card" style="padding:16px">
+               <strong style="font-size:13px">No classes scheduled today</strong>
+               <p class="section-sub" style="margin:6px 0 0">Schedule a lecture from the admin panel and it shows up here with its time.</p>
+             </div>`
+      }
+    </section>`;
+}
+
 function viewHome() {
   const content = state.content;
   const name = (state.session.student && state.session.student.name) || 'Student';
@@ -440,7 +548,7 @@ function viewHome() {
     .slice()
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || (a.order || 0) - (b.order || 0));
 
-  const right = `${searchButton}<button class="bar-btn" type="button" data-go="#/library" aria-label="My library">${uiIcon('ui-bell')}</button>`;
+  const right = `${searchButton}<button class="bar-btn" type="button" data-go="#/library" aria-label="Notifications">${uiIcon('ui-bell')}</button>`;
 
   if (!content.subjects.length && !content.lectures.length) {
     return `
@@ -450,28 +558,40 @@ function viewHome() {
           ${svgIcon('spark')}
           <h3>Nothing published yet</h3>
           <p>Your admin hasn't added any subjects or lectures. Open the admin panel to add your first subject.</p>
-          <a class="btn btn-ghost" style="margin-top:14px" href="/admin">Open admin panel</a>
+          <button class="btn btn-ghost" type="button" style="margin-top:14px" data-action="open-admin">Open admin panel</button>
         </div>
       </div>`;
   }
 
   return `
     ${appbar({ right, avatar: name.slice(0, 1).toUpperCase() })}
-    ${greetBlock(name)}
-    <div class="page">
-      ${resumeCard() ? `<div class="section" style="margin-top:14px"><div class="section-head"><h2>Resume learning</h2></div>${resumeCard()}</div>` : ''}
+    <div class="whats-new-row">
+      <button class="whats-new" type="button" data-go="#/library">
+        ${uiIcon('ui-bell')} What's new
+      </button>
+    </div>
+    ${chipsRow()}
+    <div class="page" style="padding-top:0">
+      ${quickActions()}
+
+      ${
+        resumeCard()
+          ? `<div class="section" style="margin-top:2px"><div class="section-head"><h2>Resume learning</h2></div>${resumeCard()}</div>`
+          : ''
+      }
 
       ${
         announcement
-          ? `<div class="banner">
-              ${uiIcon('ui-bell')}
-              <div>
-                <h3>${esc(announcement.title)}</h3>
-                ${announcement.body ? `<p>${esc(announcement.body)}</p>` : ''}
-              </div>
+          ? `<div class="promo">
+              <p class="kicker">${esc(announcement.title)}</p>
+              <h3>${esc(announcement.body || 'Everything here is managed from your admin panel.')}</h3>
+              <p class="accent">Stay at your peak</p>
+              <button class="btn-white" type="button" data-go="#/lectures">Explore lectures ${svgIcon('next', 'icon icon-sm')}</button>
             </div>`
           : ''
       }
+
+      ${schedulePreview()}
 
       ${
         content.subjects.length
@@ -489,29 +609,89 @@ function viewHome() {
       }
 
       ${
-        upcoming.length
-          ? `<section class="section">
-              <div class="section-head"><h2>Live &amp; upcoming</h2></div>
-              <div class="lecture-list">${upcoming.slice(0, 3).map((l) => lectureRow(l, { showChapter: true })).join('')}</div>
-            </section>`
-          : ''
-      }
-
-      ${
         latest.length
           ? `<section class="section">
               <div class="section-head">
                 <h2>Latest lectures</h2>
                 <a class="link" href="#/lectures">View all ${svgIcon('next')}</a>
               </div>
-              <div class="lecture-list">${latest.slice(0, 5).map((l) => lectureRow(l, { showChapter: true })).join('')}</div>
+              <div class="lecture-list">${latest.slice(0, 4).map((l) => lectureRow(l, { showSubject: true })).join('')}</div>
             </section>`
           : ''
       }
     </div>`;
 }
 
-/* ---------------------------------------------------------------- subjects */
+/* ---------------------------------------------------------------- planner */
+
+function plannerDay() {
+  try {
+    return localStorage.getItem('allenc.plannerDay') || new Date().toISOString().slice(0, 10);
+  } catch (err) {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function plannerDays() {
+  const out = [];
+  const base = new Date();
+  for (let i = 0; i < 7; i += 1) {
+    const d = new Date(base.getTime() + i * 86400000);
+    out.push({
+      key: d.toISOString().slice(0, 10),
+      weekday: ['S', 'M', 'T', 'W', 'T', 'F', 'S'][d.getDay()],
+      day: d.getDate(),
+      month: d.toLocaleString('en', { month: 'long' }),
+      year: d.getFullYear(),
+    });
+  }
+  return out;
+}
+
+function viewPlanner() {
+  const days = plannerDays();
+  const selected = plannerDay();
+  const active = days.find((d) => d.key === selected) || days[0];
+  const scheduled = scheduledLectures();
+  const forDay = scheduled.filter((l) => String(l.scheduledAt).slice(0, 10) === active.key);
+  const time = (iso) => {
+    const d = new Date(iso);
+    return d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: true });
+  };
+
+  return `
+    ${appbar({ tagline: 'Study Planner', right: `<button class="bar-btn" type="button" data-go="#/home" aria-label="Home">${uiIcon('ui-back')}</button>` })}
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px">
+      <strong style="font-size:15px">${esc(active.month)}, ${active.year}</strong>
+      <span style="display:flex;gap:14px;color:var(--muted)">${uiIcon('ui-calendar')}</span>
+    </div>
+    <div class="day-strip">
+      ${days
+        .map(
+          (d) => `<button class="day ${d.key === active.key ? 'active' : ''}" type="button"
+                     data-action="planner-day" data-id="${d.key}">
+                    ${d.weekday}<b>${d.day}</b>
+                  </button>`
+        )
+        .join('')}
+    </div>
+    ${
+      forDay.length
+        ? forDay
+            .map(
+              (l) => `<div class="slot-time">${esc(time(l.scheduledAt))}${
+                l.durationMin ? ` — ${esc(duration(l.durationMin))}` : ''
+              }</div>${slotCard(l)}`
+            )
+            .join('')
+        : `<div class="card" style="margin:16px;padding:18px">
+             <strong style="font-size:13.5px">No classes on this day</strong>
+             <p class="section-sub" style="margin:6px 0 12px">Pick another day, or schedule a lecture in the admin panel.</p>
+             <button class="btn btn-ghost" type="button" data-action="open-admin">Open admin panel</button>
+           </div>`
+    }
+    <div style="height:24px"></div>`;
+}
 
 function viewSubjects() {
   const subjects = state.content.subjects;
@@ -834,6 +1014,22 @@ function viewSettings() {
     ${appbar({ back: '#/profile', tagline: 'Settings' })}
     <div class="page" style="padding-top:16px">
       <section class="section" style="margin-top:0">
+        <div class="section-head"><h2>Appearance</h2></div>
+        <div class="card" style="padding:2px 14px">
+          <div class="row-line">
+            <span>${svgIcon('spark', 'icon icon-sm')} App theme</span>
+            <button class="switch" type="button" role="switch" data-action="toggle-theme"
+                    aria-checked="${currentTheme() === 'dark' ? 'true' : 'false'}"
+                    aria-label="Toggle dark theme"></button>
+          </div>
+          <div class="row-line">
+            <span>${svgIcon('grid', 'icon icon-sm')} Study planner</span>
+            <button class="link" type="button" data-go="#/planner">Open</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
         <div class="section-head"><h2>Admin</h2></div>
         <div class="card" style="padding:14px">
           <p class="section-sub" style="margin:0 0 12px">You control every subject, chapter and lecture. The admin panel opens inside the app.</p>
@@ -983,6 +1179,22 @@ async function handleAction(action, id, element) {
     writeProgress({});
     render();
     toast('Progress cleared');
+    return;
+  }
+
+  if (action === 'toggle-theme') {
+    applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+    render();
+    return;
+  }
+
+  if (action === 'planner-day') {
+    try {
+      localStorage.setItem('allenc.plannerDay', id);
+    } catch (err) {
+      /* private mode */
+    }
+    render();
     return;
   }
 

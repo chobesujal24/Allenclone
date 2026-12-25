@@ -36,6 +36,8 @@ SCREENS = [
     ("Search", "implemented", "subjects, chapters, faculty, lecture titles"),
     ("Profile & progress", "implemented", "per-device watched list, reset, sign out"),
     ("Settings + admin panel", "implemented", "owner-managed content; in-app on Android"),
+    ("Dark theme shell", "implemented", "original's palette, 5-slot bar, chips, quick actions, promo card"),
+    ("Study planner / schedule", "implemented", "7-day strip, slots from each lecture's scheduled time"),
     ("Sign-in", "partial", "access code + name gate, not mobile/OTP"),
     ("Doubts / Ask the teacher", "not built", "needs a backend queue and teacher replies"),
     ("Tests & results", "not built", "test engine, ranking, analysis screens"),

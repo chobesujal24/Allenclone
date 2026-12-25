@@ -216,6 +216,17 @@ What it cannot measure is pixels: with no emulator in this environment there is 
 Send screenshots of both apps on your phone and I will measure spacing, sizes and colour deltas from
 the images.
 
+## Look and feel
+
+The app ships the original's **dark shell**: page `#141414`, cards `#1e1e20`, chips `#353c44`,
+accent `#156cd3` — colours sampled from the app itself. It has the same five-slot bottom bar with a
+raised centre button, the `WHAT'S NEW` pill, course chips, a Quick Actions grid, a promo card driven
+by your announcement, and a **Study Planner** built from each lecture's scheduled time.
+Profile → Appearance switches between dark and light; the choice is remembered per device.
+
+The admin panel keeps its light document styling on purpose (it is a dense form UI, easier to work in
+bright light) — say the word if you want it dark too.
+
 ## Database
 
 Content lives in a real SQLite database, on both editions:

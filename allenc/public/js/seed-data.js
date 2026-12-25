@@ -187,6 +187,21 @@
     },
   ];
 
+  var today = new Date();
+  var at = function (daysFromToday, hour, minute) {
+    var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + daysFromToday, hour, minute, 0, 0);
+    return d.toISOString();
+  };
+  var withSchedule = LECTURES.map(function (l) {
+    var copy = Object.assign({}, l);
+    if (l.id === 'lec_chem_1') copy.scheduledAt = at(0, 8, 0);
+    if (l.id === 'lec_math_1') copy.scheduledAt = at(0, 9, 40);
+    if (l.id === 'lec_phy_1') copy.scheduledAt = at(0, 11, 30);
+    if (l.id === 'lec_bio_1') copy.scheduledAt = at(1, 8, 0);
+    if (!copy.scheduledAt) copy.scheduledAt = '';
+    return copy;
+  });
+
   return {
     settings: {
       appName: 'ALLEN',
@@ -197,7 +212,7 @@
     },
     subjects: SUBJECTS,
     chapters: CHAPTERS,
-    lectures: LECTURES,
+    lectures: withSchedule,
     announcements: [
       {
         id: 'ann_welcome',
