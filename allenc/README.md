@@ -181,6 +181,41 @@ debug key so it sideloads directly.
 > The APK is for your own phone. The ALLEN wordmark, launcher icon and subject
 > artwork belong to Allen — fine for private testing, not for publishing.
 
+## Logging in
+
+Two different doors, deliberately:
+
+| Door | Where | Credentials |
+|---|---|---|
+| **Student app** | first screen after install, or http://localhost:3000/ | access code `ALNC-2026` + your name (any name) |
+| **Admin panel** | phone: *Profile → Settings → Open admin panel* · browser: `/admin` | password `allen2026` |
+
+- The access code is checked **on the device** in the APK (SQLite `settings` table) and against your
+  session cookie on the server. Change it in *Admin → Settings → Access code*; every student then has
+  to enter the new code again.
+- The admin password is stored as a **PBKDF2-SHA256** hash on Android (120k iterations, random salt) and
+  **scrypt** on the server. Change it in *Admin → Settings → Password*; the phone never stores the plain text.
+- Forgotten it? Server: `sqlite3 data/allenc.db "DELETE FROM admin;"` then restart → `allen2026` again.
+  On the phone: uninstall/reinstall (that wipes the database) or restore a backup.
+
+### Verifying the UI/UX against the original app
+
+`tools/verify-ui.py` compares this build to `base.apk` and writes `allenc/UI-PARITY.md`:
+
+```bash
+python3 allenc/tools/verify-ui.py        # add --strict to fail on a missing brand token
+```
+
+It measures what is measurable — brand colours sampled from the APK's own artwork versus the CSS
+palette, type families, every UI glyph traced back to the exact drawable it came from, signature UI
+copy, and a screen-by-screen status table — so "matches" is a number rather than an opinion. Current
+result: brand colours **all covered**, UI glyphs **19/19 traced**, copy **8/12** (the other four belong
+to screens that are not built: tests, doubts, downloads, notifications).
+
+What it cannot measure is pixels: with no emulator in this environment there is no screenshot diff.
+Send screenshots of both apps on your phone and I will measure spacing, sizes and colour deltas from
+the images.
+
 ## Database
 
 Content lives in a real SQLite database, on both editions:

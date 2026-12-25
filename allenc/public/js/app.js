@@ -185,7 +185,7 @@ function greetBlock(name) {
     </div>
     <div class="searchbar" data-go="#/search" role="button" tabindex="0" aria-label="Search subjects, chapters and lectures">
       ${uiIcon('ui-search')}
-      <span class="ph">Search lectures, subjects, faculty</span>
+      <span class="ph">Search chapters, videos &amp; more</span>
       <span class="filter">${uiIcon('ui-filter')}</span>
     </div>`;
 }
@@ -375,7 +375,7 @@ function resumeCard() {
     <button class="resume" type="button" data-go="#/lecture/${esc(lecture.id)}">
       <span class="resume-thumb">${subjectIcon(subject.icon, 'mask-26')}</span>
       <span class="resume-body">
-        <p class="kicker">${last ? 'Continue where you left off' : 'Start learning'}</p>
+        <p class="kicker">${last ? 'Continue Learning' : 'Start learning'}</p>
         <h3>${esc(lecture.title)}</h3>
         <span class="resume-meta">
           <span>${esc(subject.name || 'Lecture')}</span>
@@ -459,7 +459,7 @@ function viewHome() {
     ${appbar({ right, avatar: name.slice(0, 1).toUpperCase() })}
     ${greetBlock(name)}
     <div class="page">
-      <div style="margin-top:14px">${resumeCard()}</div>
+      ${resumeCard() ? `<div class="section" style="margin-top:14px"><div class="section-head"><h2>Resume learning</h2></div>${resumeCard()}</div>` : ''}
 
       ${
         announcement
@@ -707,7 +707,7 @@ function viewLecture(id) {
 
       ${
         lecture.notesUrl
-          ? `<div class="panel"><h4>Study material</h4><p class="muted">Notes and PDFs shared by your faculty.</p>
+          ? `<div class="panel"><h4>Recording and notes</h4><p class="muted">Notes and PDFs shared by your faculty.</p>
               <a class="btn btn-ghost" style="margin-top:10px" href="${esc(lecture.notesUrl)}" target="_blank" rel="noopener">${uiIcon('ui-download')} Open notes</a>
             </div>`
           : ''
@@ -893,7 +893,7 @@ function viewSearch(initial) {
     <div class="page" style="padding-top:14px">
       <div class="searchbar" style="margin:0 0 6px">
         ${uiIcon('ui-search')}
-        <input id="search-input" placeholder="Search lectures, subjects, faculty" value="${esc(initial)}" autocomplete="off" style="flex:1;border:0;background:transparent;outline:none;font-size:14px;min-width:0" />
+        <input id="search-input" placeholder="Search chapters, videos &amp; more" value="${esc(initial)}" autocomplete="off" style="flex:1;border:0;background:transparent;outline:none;font-size:14px;min-width:0" />
         <button type="button" class="filter" data-action="clear-search" aria-label="Clear">${uiIcon('ui-close')}</button>
       </div>
     </div>
