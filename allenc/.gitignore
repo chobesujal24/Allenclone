@@ -1,0 +1,7 @@
+node_modules/
+uploads/*
+!uploads/.gitkeep
+data/.session-secret
+data/*.tmp
+*.log
+.DS_Store

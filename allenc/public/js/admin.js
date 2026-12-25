@@ -1,0 +1,1307 @@
+'use strict';
+/* AllenC — admin panel. Everything the student app shows is edited here. */
+
+const root = document.getElementById('root');
+const toastEl = document.getElementById('toast');
+const modalHost = document.getElementById('modal-host');
+
+const state = {
+  data: null,
+  tab: 'overview',
+  icons: [],
+  lectureFilter: { q: '', subject: 'all', status: 'all' },
+};
+
+/* ---------------------------------------------------------------- helpers */
+
+const esc = (value) =>
+  String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const ICONS = {
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
+  layers: '<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/>',
+  video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/>',
+  megaphone: '<path d="M4 10v4a1 1 0 0 0 1 1h2l4 4V5L7 9H5a1 1 0 0 0-1 1z"/><path d="M16 8a5 5 0 0 1 0 8"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>',
+  logout: '<path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/><path d="m16 16 4-4-4-4"/><path d="M20 12H9"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13h10l1-13"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>',
+  external: '<path d="M14 4h6v6"/><path d="m20 4-8.5 8.5"/><path d="M18 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
+  lock: '<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  check: '<path d="m4.5 12.5 5 5L20 7"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  upload: '<path d="M12 20V8"/><path d="m7.5 12.5 4.5-4.5 4.5 4.5"/><path d="M5 4h14"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8-8"/><path d="m15 8 2 2"/><path d="m18 5 2 2"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5H5a2 2 0 0 0-2 2v10"/>',
+  spark: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 11 10.1 9z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
+};
+
+const svgIcon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+
+function toast(message, kind = '') {
+  toastEl.textContent = message;
+  toastEl.classList.add('show');
+  toastEl.style.background = kind === 'error' ? '#8f2327' : '#16142a';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  });
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    data = {};
+  }
+  if (!res.ok) {
+    const err = new Error(data.error || 'Something went wrong');
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+const maskIcon = (icon, extra = '') => {
+  const url = !icon ? '/assets/subjects/general.svg' : icon.startsWith('/') || icon.startsWith('http') ? icon : `/assets/subjects/${encodeURIComponent(icon)}.svg`;
+  return `<i class="mask-ico ${extra}" style="-webkit-mask-image:url('${esc(url)}');mask-image:url('${esc(url)}')"></i>`;
+};
+
+const subjectById = (id) => (state.data.subjects || []).find((s) => s.id === id);
+const chapterById = (id) => (state.data.chapters || []).find((c) => c.id === id);
+
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: '2-digit' });
+}
+
+const STATUS_LABEL = { youtube: 'YouTube', mp4: 'MP4 video', hls: 'HLS stream', pdf: 'PDF / notes', link: 'External link', none: 'No video yet' };
+
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/* ---------------------------------------------------------------- boot */
+
+async function boot() {
+  try {
+    state.data = await api('/api/admin/data');
+  } catch (err) {
+    if (err.status === 401) {
+      renderLogin();
+      return;
+    }
+    root.innerHTML = `<div class="login-wrap"><div class="login-card" style="grid-template-columns:1fr"><div class="login-form"><h1>Something went wrong</h1><p class="sub">${esc(err.message)}</p><button class="btn btn-primary" id="boot-retry">Retry</button></div></div></div>`;
+    const retry = document.getElementById('boot-retry');
+    if (retry) retry.addEventListener('click', () => location.reload());
+    return;
+  }
+  try {
+    const icons = await api('/api/icons');
+    state.icons = icons.icons || [];
+  } catch {
+    state.icons = ['physics', 'chemistry', 'maths', 'biology', 'general'];
+  }
+  renderShell();
+}
+
+/* ---------------------------------------------------------------- login */
+
+function renderLogin(message = '') {
+  root.innerHTML = `
+    <div class="login-wrap">
+      <div class="login-card">
+        <div class="login-art">
+          <div class="brand-mark">
+            <span class="glyph">${svgIcon('layers', 'icon icon-sm')}</span>
+            <span>AllenC<small style="display:block;font-size:10px;opacity:.6;letter-spacing:.08em">CONTROL ROOM</small></span>
+          </div>
+          <div>
+            <h2>Your lectures.<br />Your rules.</h2>
+            <p>Sign in to add subjects, upload lectures and publish them to the app in seconds.</p>
+            <ul>
+              <li>${svgIcon('check', 'icon icon-sm')} Add lectures with YouTube, MP4 or PDF</li>
+              <li>${svgIcon('check', 'icon icon-sm')} Keep subject artwork consistent</li>
+              <li>${svgIcon('check', 'icon icon-sm')} Publish instantly, no app update</li>
+            </ul>
+          </div>
+        </div>
+        <form class="login-form" id="login-form">
+          <h1>Admin sign in</h1>
+          <p class="sub">Enter the admin password for this installation.</p>
+          <div class="field">
+            <label for="password">Password</label>
+            <input class="input" id="password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required autofocus />
+          </div>
+          <button class="btn btn-primary" type="submit" style="width:100%;height:42px;margin-top:16px">${svgIcon('lock', 'icon icon-sm')} Sign in</button>
+          <div class="error" id="login-error">${esc(message)}</div>
+          <div class="login-hint">First run? The starter password is <b>allen2026</b> — change it in Settings once you're in. Reset by deleting the <span class="mono">admin</span> block in <span class="mono">data/db.json</span>.</div>
+        </form>
+      </div>
+    </div>`;
+
+  const form = document.getElementById('login-form');
+  const pwdInput = form.querySelector('#password');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
+    const errEl = document.getElementById('login-error');
+    btn.disabled = true;
+    errEl.textContent = '';
+    try {
+      await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: pwdInput.value }) });
+      await boot();
+    } catch (err) {
+      errEl.textContent = err.message;
+      btn.disabled = false;
+      pwdInput.focus();
+      pwdInput.select();
+    }
+  });
+}
+
+/* ---------------------------------------------------------------- shell */
+
+const TABS = [
+  { id: 'overview', label: 'Overview', icon: 'dashboard' },
+  { id: 'subjects', label: 'Subjects', icon: 'book' },
+  { id: 'chapters', label: 'Chapters', icon: 'layers' },
+  { id: 'lectures', label: 'Lectures', icon: 'video' },
+  { id: 'announcements', label: 'Announcements', icon: 'megaphone' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+];
+
+function renderShell() {
+  const d = state.data;
+  const counts = {
+    subjects: d.subjects.length,
+    chapters: d.chapters.length,
+    lectures: d.lectures.length,
+    published: d.lectures.filter((l) => l.published).length,
+  };
+
+  root.innerHTML = `
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="glyph">${svgIcon('layers', 'icon icon-sm')}</span>
+          <span>${esc(d.settings.appName)}<small>Admin panel</small></span>
+        </div>
+        <div class="nav-label">Manage</div>
+        ${TABS.map(
+          (t) => `<button class="side-btn ${state.tab === t.id ? 'active' : ''}" data-act="tab" data-tab="${t.id}">
+            ${svgIcon(t.icon)}
+            <span>${t.label}</span>
+            ${
+              t.id === 'lectures'
+                ? `<span class="badge">${counts.lectures}</span>`
+                : t.id === 'subjects'
+                ? `<span class="badge">${counts.subjects}</span>`
+                : ''
+            }
+          </button>`
+        ).join('')}
+        <div class="sidebar-foot">
+          <a class="side-btn" href="/" target="_blank" rel="noopener">${svgIcon('eye')} View app</a>
+          <button class="side-btn" data-act="logout">${svgIcon('logout')} Sign out</button>
+        </div>
+      </aside>
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <h1 id="page-title">Overview</h1>
+            <p id="page-sub">Manage everything students see.</p>
+          </div>
+          <div class="spacer"></div>
+          <a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener">${svgIcon('external', 'icon icon-sm')} Open student app</a>
+          <button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} New lecture</button>
+        </header>
+        <div class="content" id="content"></div>
+      </div>
+    </div>`;
+
+  renderContent();
+}
+
+function setHeader(title, sub) {
+  const t = document.getElementById('page-title');
+  const s = document.getElementById('page-sub');
+  if (t) t.textContent = title;
+  if (s) s.textContent = sub;
+}
+
+function renderContent() {
+  const content = document.getElementById('content');
+  if (!content) return;
+  const d = state.data;
+
+  document.querySelectorAll('.side-btn[data-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === state.tab);
+  });
+
+  if (state.tab === 'overview') content.innerHTML = viewOverview();
+  else if (state.tab === 'subjects') {
+    setHeader('Subjects', 'The tiles students see first. Artwork comes from the app icon set.');
+    content.innerHTML = viewSubjects();
+  } else if (state.tab === 'chapters') {
+    setHeader('Chapters', 'Group lectures by chapter so the app stays organised.');
+    content.innerHTML = viewChapters();
+  } else if (state.tab === 'lectures') {
+    setHeader('Lectures', 'Add, edit and publish the videos students watch.');
+    content.innerHTML = viewLectures();
+  } else if (state.tab === 'announcements') {
+    setHeader('Announcements', 'A short note shown on the app home screen.');
+    content.innerHTML = viewAnnouncements();
+  } else if (state.tab === 'settings') {
+    setHeader('Settings', 'App identity, access code and admin password.');
+    content.innerHTML = viewSettings();
+  }
+
+  if (state.tab === 'overview') {
+    setHeader('Overview', 'Manage everything students see.');
+  }
+}
+
+/* ---------------------------------------------------------------- overview */
+
+function viewOverview() {
+  const d = state.data;
+  const upcoming = d.lectures.filter((l) => l.scheduledAt && new Date(l.scheduledAt) > new Date());
+  const drafts = d.lectures.filter((l) => !l.published);
+  const withoutVideo = d.lectures.filter((l) => l.published && l.sourceType === 'none');
+  const recent = d.lectures.slice(0, 5);
+
+  return `
+    ${
+      d.admin.mustChange
+        ? `<div class="notice">${svgIcon('lock')}
+            <div><strong>You're still using the starter password.</strong> Set your own password in Settings so only you can manage this app.</div>
+            <button class="btn btn-sm btn-ghost" data-act="tab" data-tab="settings">Change it</button>
+          </div>`
+        : ''
+    }
+
+    <div class="stats">
+      <div class="stat-card">
+        <div class="label">${svgIcon('book', 'icon icon-sm')} Subjects</div>
+        <b>${d.subjects.length}</b>
+        <small>${d.subjects.filter((s) => s.visible).length} visible in app</small>
+      </div>
+      <div class="stat-card">
+        <div class="label">${svgIcon('layers', 'icon icon-sm')} Chapters</div>
+        <b>${d.chapters.length}</b>
+        <small>across all subjects</small>
+      </div>
+      <div class="stat-card">
+        <div class="label">${svgIcon('video', 'icon icon-sm')} Lectures</div>
+        <b>${d.lectures.length}</b>
+        <small>${d.lectures.filter((l) => l.published).length} published · ${drafts.length} drafts</small>
+      </div>
+      <div class="stat-card">
+        <div class="label">${svgIcon('clock', 'icon icon-sm')} Upcoming</div>
+        <b>${upcoming.length}</b>
+        <small>scheduled sessions</small>
+      </div>
+    </div>
+
+    <div class="section-title">
+      <h2>Quick actions</h2>
+      <div class="spacer"></div>
+    </div>
+    <div class="card">
+      <div class="card-body" style="display:flex;flex-wrap:wrap;gap:10px">
+        <button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} Add lecture</button>
+        <button class="btn btn-ghost" data-act="add" data-kind="subject">${svgIcon('plus', 'icon icon-sm')} Add subject</button>
+        <button class="btn btn-ghost" data-act="add" data-kind="chapter">${svgIcon('plus', 'icon icon-sm')} Add chapter</button>
+        <button class="btn btn-ghost" data-act="add" data-kind="announcement">${svgIcon('plus', 'icon icon-sm')} Post announcement</button>
+        <a class="btn btn-ghost" href="/" target="_blank" rel="noopener">${svgIcon('eye', 'icon icon-sm')} Preview app</a>
+      </div>
+    </div>
+
+    ${
+      withoutVideo.length
+        ? `<div class="notice" style="margin-top:20px;background:#f2f6ff;border-color:#cfdcff;color:#27407a">
+            ${svgIcon('video')}
+            <div><strong>${withoutVideo.length} published lecture${withoutVideo.length === 1 ? '' : 's'} without a video.</strong> Students see a “video coming soon” card for these. Add a link when you're ready.</div>
+            <button class="btn btn-sm btn-ghost" data-act="tab" data-tab="lectures">Fix</button>
+          </div>`
+        : ''
+    }
+
+    <div class="section-title">
+      <h2>Recently added</h2>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-ghost" data-act="tab" data-tab="lectures">See all</button>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        ${
+          recent.length
+            ? `<table>
+                <thead><tr><th>Lecture</th><th>Subject</th><th>Status</th><th>Added</th><th></th></tr></thead>
+                <tbody>
+                  ${recent
+                    .map((l) => {
+                      const s = subjectById(l.subjectId) || {};
+                      return `<tr>
+                        <td>
+                          <div class="cell-title">${esc(l.title)}</div>
+                          <div class="cell-sub">${esc(l.faculty || 'No faculty set')} · ${esc(STATUS_LABEL[l.sourceType] || l.sourceType)}</div>
+                        </td>
+                        <td><span class="chip brand">${esc(s.name || '—')}</span></td>
+                        <td>${l.published ? '<span class="chip ok">Published</span>' : '<span class="chip">Draft</span>'}</td>
+                        <td class="muted">${esc(fmtDate(l.createdAt))}</td>
+                        <td><div class="row-actions"><button class="icon-only" data-act="edit" data-kind="lecture" data-id="${esc(l.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button></div></td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>`
+            : `<div class="empty-state">${svgIcon('video')}<h3>No lectures yet</h3><p>Add your first lecture to get the app going.</p><button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} Add lecture</button></div>`
+        }
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:20px">
+      <div class="card-head"><h2>Access</h2><div class="spacer"></div><span class="chip ${d.settings.requireCode ? 'ok' : 'warn'}">${d.settings.requireCode ? 'Code protected' : 'Open access'}</span></div>
+      <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div>
+          <div class="small muted" style="margin-bottom:5px">Student access code</div>
+          <div class="mono" style="font-size:17px;font-weight:600;letter-spacing:.06em">${esc(d.settings.accessCode)}</div>
+        </div>
+        <div class="spacer" style="flex:1"></div>
+        <button class="btn btn-ghost btn-sm" data-act="copy-code">${svgIcon('copy', 'icon icon-sm')} Copy code</button>
+        <button class="btn btn-ghost btn-sm" data-act="tab" data-tab="settings">${svgIcon('settings', 'icon icon-sm')} Access settings</button>
+      </div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- subjects */
+
+const SWATCHES = ['#2F6BFF', '#5B45F5', '#0FA97B', '#E45B7C', '#F2994A', '#0EA5B7', '#8B5CF6', '#E4572E'];
+
+function viewSubjects() {
+  const subjects = state.data.subjects;
+  return `
+    <div class="toolbar">
+      <span class="chip">${subjects.length} subjects</span>
+      <div class="spacer"></div>
+      <button class="btn btn-primary" data-act="add" data-kind="subject">${svgIcon('plus', 'icon icon-sm')} New subject</button>
+    </div>
+    ${
+      subjects.length
+        ? `<div class="subject-cards">
+            ${subjects
+              .map((s) => {
+                const lectures = state.data.lectures.filter((l) => l.subjectId === s.id);
+                const chapters = state.data.chapters.filter((c) => c.subjectId === s.id);
+                return `<div class="subject-tile" style="--c:${esc(s.color)}">
+                  <div class="subject-tile-head">
+                    <div class="art">${maskIcon(s.icon)}</div>
+                    <div style="min-width:0">
+                      <h3>${esc(s.name)}</h3>
+                      <p>${lectures.length} lectures · ${chapters.length} chapters</p>
+                    </div>
+                  </div>
+                  <p>${esc(s.description || 'No description yet.')}</p>
+                  <div class="subject-tile-foot">
+                    <span class="chip ${s.visible ? 'ok' : ''}">${s.visible ? 'Visible' : 'Hidden'}</span>
+                    <div class="spacer"></div>
+                    <button class="icon-only" data-act="edit" data-kind="subject" data-id="${esc(s.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
+                    <button class="icon-only" data-act="toggle" data-kind="subject" data-field="visible" data-id="${esc(s.id)}" title="${s.visible ? 'Hide' : 'Show'}">${svgIcon('eye', 'icon icon-sm')}</button>
+                    <button class="icon-only" data-act="del" data-kind="subject" data-id="${esc(s.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
+                  </div>
+                </div>`;
+              })
+              .join('')}
+          </div>`
+        : `<div class="card"><div class="empty-state">${svgIcon('book')}<h3>No subjects yet</h3><p>Subjects are the tiles on the app home screen. Start with Physics, Chemistry, Maths and Biology.</p><button class="btn btn-primary" data-act="add" data-kind="subject">${svgIcon('plus', 'icon icon-sm')} New subject</button></div></div>`
+    }`;
+}
+
+/* ---------------------------------------------------------------- chapters */
+
+function viewChapters() {
+  const { chapters, subjects } = state.data;
+  return `
+    <div class="toolbar">
+      <span class="chip">${chapters.length} chapters</span>
+      <div class="spacer"></div>
+      <button class="btn btn-primary" data-act="add" data-kind="chapter">${svgIcon('plus', 'icon icon-sm')} New chapter</button>
+    </div>
+    ${
+      subjects.length
+        ? subjects
+            .map((s) => {
+              const items = chapters.filter((c) => c.subjectId === s.id).sort((a, b) => (a.order || 0) - (b.order || 0));
+              return `<div class="card" style="margin-bottom:16px">
+                <div class="card-head">
+                  <span class="subject-dot" style="background:${esc(s.color)}">${maskIcon(s.icon)}</span>
+                  <h2>${esc(s.name)}</h2>
+                  <span class="chip">${items.length}</span>
+                  <div class="spacer"></div>
+                  <button class="btn btn-sm btn-ghost" data-act="add" data-kind="chapter" data-subject="${esc(s.id)}">${svgIcon('plus', 'icon icon-sm')} Add</button>
+                </div>
+                ${
+                  items.length
+                    ? `<div class="table-wrap"><table><tbody>
+                        ${items
+                          .map(
+                            (c) => `<tr>
+                              <td style="width:60px" class="muted mono">#${esc(String(c.order || 0))}</td>
+                              <td><div class="cell-title">${esc(c.title)}</div>
+                                <div class="cell-sub">${state.data.lectures.filter((l) => l.chapterId === c.id).length} lectures</div></td>
+                              <td style="text-align:right"><div class="row-actions">
+                                <button class="icon-only" data-act="edit" data-kind="chapter" data-id="${esc(c.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
+                                <button class="icon-only" data-act="del" data-kind="chapter" data-id="${esc(c.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
+                              </div></td>
+                            </tr>`
+                          )
+                          .join('')}
+                      </tbody></table></div>`
+                    : `<div class="empty-state" style="padding:26px">${svgIcon('layers')}<h3>No chapters in ${esc(s.name)}</h3><p>Chapters keep lectures grouped by topic.</p>
+                        <button class="btn btn-sm btn-ghost" data-act="add" data-kind="chapter" data-subject="${esc(s.id)}">${svgIcon('plus', 'icon icon-sm')} Add chapter</button></div>`
+                }
+              </div>`;
+            })
+            .join('')
+        : `<div class="card"><div class="empty-state">${svgIcon('book')}<h3>Add a subject first</h3><p>Chapters belong to a subject, so create a subject before adding chapters.</p><button class="btn btn-primary" data-act="add" data-kind="subject">${svgIcon('plus', 'icon icon-sm')} New subject</button></div></div>`
+    }`;
+}
+
+/* ---------------------------------------------------------------- lectures */
+
+function viewLectures() {
+  const { lectures, subjects } = state.data;
+  const f = state.lectureFilter;
+  const q = f.q.trim().toLowerCase();
+  const filtered = lectures.filter((l) => {
+    if (f.subject !== 'all' && l.subjectId !== f.subject) return false;
+    if (f.status === 'published' && !l.published) return false;
+    if (f.status === 'drafts' && l.published) return false;
+    if (f.status === 'upcoming' && !(l.scheduledAt && new Date(l.scheduledAt) > new Date())) return false;
+    if (f.status === 'novideo' && !(l.published && l.sourceType === 'none')) return false;
+    if (q) {
+      const haystack = `${l.title} ${l.faculty} ${l.description}`.toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  });
+
+  return `
+    <div class="toolbar">
+      <div class="search-input">
+        ${svgIcon('search', 'icon icon-sm')}
+        <input class="input" id="lecture-search" placeholder="Search lectures, faculty…" value="${esc(f.q)}" />
+      </div>
+      <select class="select" id="filter-subject" style="width:auto">
+        <option value="all">All subjects</option>
+        ${subjects.map((s) => `<option value="${esc(s.id)}" ${f.subject === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+      </select>
+      <select class="select" id="filter-status" style="width:auto">
+        <option value="all">All statuses</option>
+        <option value="published" ${f.status === 'published' ? 'selected' : ''}>Published</option>
+        <option value="drafts" ${f.status === 'drafts' ? 'selected' : ''}>Drafts</option>
+        <option value="upcoming" ${f.status === 'upcoming' ? 'selected' : ''}>Upcoming</option>
+        <option value="novideo" ${f.status === 'novideo' ? 'selected' : ''}>Missing video</option>
+      </select>
+      <div class="spacer"></div>
+      <button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} New lecture</button>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>${filtered.length} lecture${filtered.length === 1 ? '' : 's'}</h2>
+        <div class="spacer"></div>
+        <a class="btn btn-sm btn-ghost" href="/" target="_blank" rel="noopener">${svgIcon('eye', 'icon icon-sm')} Preview in app</a>
+      </div>
+      <div class="table-wrap">
+        ${
+          filtered.length
+            ? `<table>
+                <thead>
+                  <tr><th style="width:52px"></th><th>Lecture</th><th>Subject / Chapter</th><th>Format</th><th>Status</th><th style="text-align:right">Actions</th></tr>
+                </thead>
+                <tbody>
+                  ${filtered
+                    .map((l) => {
+                      const s = subjectById(l.subjectId) || {};
+                      const c = chapterById(l.chapterId);
+                      return `<tr>
+                        <td><div class="thumb-mini" style="--c:${esc(s.color || '#5b45f5')}">${
+                          l.thumbnail ? `<img src="${esc(l.thumbnail)}" alt="" />` : maskIcon(s.icon)
+                        }</div></td>
+                        <td>
+                          <div class="cell-title">${esc(l.title)}</div>
+                          <div class="cell-sub">${esc(l.faculty || 'No faculty')}${l.durationMin ? ` · ${l.durationMin} min` : ''}${l.free ? ' · Free' : ''}</div>
+                        </td>
+                        <td>
+                          <div class="cell-title" style="font-weight:500">${esc(s.name || '—')}</div>
+                          <div class="cell-sub">${esc(c ? c.title : 'No chapter')}</div>
+                        </td>
+                        <td class="muted small">${esc(STATUS_LABEL[l.sourceType] || l.sourceType)}</td>
+                        <td>
+                          ${l.published ? '<span class="chip ok">Published</span>' : '<span class="chip">Draft</span>'}
+                          ${l.scheduledAt ? `<div class="cell-sub">${esc(fmtDate(l.scheduledAt))}</div>` : ''}
+                        </td>
+                        <td>
+                          <div class="row-actions">
+                            <button class="icon-only" data-act="toggle" data-kind="lecture" data-field="published" data-id="${esc(l.id)}" title="${l.published ? 'Unpublish' : 'Publish'}">${svgIcon('eye', 'icon icon-sm')}</button>
+                            <button class="icon-only" data-act="edit" data-kind="lecture" data-id="${esc(l.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
+                            <button class="icon-only" data-act="del" data-kind="lecture" data-id="${esc(l.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
+                          </div>
+                        </td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>`
+            : `<div class="empty-state">${svgIcon('video')}<h3>No lectures match</h3><p>Change the filters, or add a new lecture.</p><button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} New lecture</button></div>`
+        }
+      </div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- announcements */
+
+function viewAnnouncements() {
+  const items = state.data.announcements;
+  return `
+    <div class="toolbar">
+      <span class="chip">${items.filter((a) => a.active).length} active</span>
+      <div class="spacer"></div>
+      <button class="btn btn-primary" data-act="add" data-kind="announcement">${svgIcon('plus', 'icon icon-sm')} New announcement</button>
+    </div>
+    <div class="card">
+      ${
+        items.length
+          ? items
+              .map(
+                (a) => `<div class="announce-item">
+                  <div style="flex:1;min-width:0">
+                    <h4>${esc(a.title)}</h4>
+                    <p>${esc(a.body || 'No body text.')}</p>
+                    <div class="cell-sub" style="margin-top:6px">${esc(fmtDate(a.createdAt))}</div>
+                  </div>
+                  <span class="chip ${a.active ? 'ok' : ''}">${a.active ? 'Showing' : 'Hidden'}</span>
+                  <div class="row-actions">
+                    <button class="icon-only" data-act="toggle" data-kind="announcement" data-field="active" data-id="${esc(a.id)}" title="Toggle">${svgIcon('eye', 'icon icon-sm')}</button>
+                    <button class="icon-only" data-act="edit" data-kind="announcement" data-id="${esc(a.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
+                    <button class="icon-only" data-act="del" data-kind="announcement" data-id="${esc(a.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
+                  </div>
+                </div>`
+              )
+              .join('')
+          : `<div class="empty-state">${svgIcon('megaphone')}<h3>No announcements</h3><p>Post a short note — it appears as a banner on the app home screen.</p><button class="btn btn-primary" data-act="add" data-kind="announcement">${svgIcon('plus', 'icon icon-sm')} New announcement</button></div>`
+      }
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+function viewSettings() {
+  const s = state.data.settings;
+  return `
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-head"><h2>App identity</h2></div>
+      <form class="card-body" id="settings-form" style="display:grid;gap:16px">
+        <div class="field-row">
+          <div class="field">
+            <label for="set-name">App name</label>
+            <input class="input" id="set-name" value="${esc(s.appName)}" maxlength="40" required />
+          </div>
+          <div class="field">
+            <label for="set-order-note">Support note (shown on profile)</label>
+            <input class="input" id="set-support" value="${esc(s.support)}" maxlength="400" placeholder="Reach out to your mentor…" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="set-tagline">Tagline</label>
+          <input class="input" id="set-tagline" value="${esc(s.tagline)}" maxlength="160" />
+        </div>
+        <div class="field">
+          <label for="set-code">Student access code</label>
+          <input class="input mono" id="set-code" value="${esc(s.accessCode)}" maxlength="40" style="letter-spacing:.08em" />
+          <div class="hint">Share this with your students. Changing it signs everyone out of the current code.</div>
+        </div>
+        <div class="switch-row">
+          <div class="txt">
+            <b>Require access code</b>
+            <small>When off, anyone with the link can open the app.</small>
+          </div>
+          <label class="switch"><input type="checkbox" id="set-require" ${s.requireCode ? 'checked' : ''} /><span></span></label>
+        </div>
+        <div><button class="btn btn-primary" type="submit">Save settings</button></div>
+      </form>
+    </div>
+
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-head"><h2>Admin password</h2><div class="spacer"></div>${state.data.admin.mustChange ? '<span class="chip warn">Starter password in use</span>' : '<span class="chip ok">Custom password</span>'}</div>
+      <form class="card-body" id="password-form" style="display:grid;gap:16px">
+        <div class="field-row">
+          <div class="field">
+            <label for="pw-current">Current password</label>
+            <input class="input" id="pw-current" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="field">
+            <label for="pw-new">New password</label>
+            <input class="input" id="pw-new" type="password" autocomplete="new-password" minlength="8" required />
+            <div class="hint">At least 8 characters.</div>
+          </div>
+        </div>
+        <div><button class="btn btn-primary" type="submit">Update password</button></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Your data</h2></div>
+      <div class="card-body">
+        <p class="small muted" style="margin:0 0 12px;line-height:1.6">
+          All content lives in <span class="mono">data/db.json</span> and uploads in <span class="mono">uploads/</span>.
+          Copy those two items to back up or move this app. Changes appear in the student app immediately — no reinstall needed.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <a class="btn btn-ghost btn-sm" href="/api/admin/data" target="_blank" rel="noopener">${svgIcon('external', 'icon icon-sm')} View JSON</a>
+          <button class="btn btn-ghost btn-sm" data-act="copy-code">${svgIcon('copy', 'icon icon-sm')} Copy access code</button>
+          <a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener">${svgIcon('eye', 'icon icon-sm')} Open student app</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- sheets */
+
+function closeSheet() {
+  modalHost.innerHTML = '';
+  document.body.style.overflow = '';
+  document.removeEventListener('keydown', escClose);
+}
+
+function openSheet({ title, subtitle, body, submitLabel = 'Save', onSubmit, formId = 'sheet-form' }) {
+  document.body.style.overflow = 'hidden';
+  modalHost.innerHTML = `
+    <div class="overlay" data-overlay>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <div class="sheet-head">
+          <div>
+            <h2>${esc(title)}</h2>
+            ${subtitle ? `<p>${esc(subtitle)}</p>` : ''}
+          </div>
+          <div class="spacer"></div>
+          <button class="icon-only" data-close-sheet aria-label="Close">${svgIcon('x')}</button>
+        </div>
+        <form class="sheet-body" id="${formId}" novalidate>${body}</form>
+        <div class="sheet-foot">
+          <button class="btn btn-ghost" type="button" data-close-sheet>Cancel</button>
+          <button class="btn btn-primary" type="submit" form="${formId}" id="sheet-submit">${esc(submitLabel)}</button>
+        </div>
+      </div>
+    </div>`;
+
+  const form = document.getElementById(formId);
+  const overlay = modalHost.querySelector('[data-overlay]');
+  overlay.addEventListener('mousedown', (event) => {
+    if (event.target === overlay) closeSheet();
+  });
+  modalHost.querySelectorAll('[data-close-sheet]').forEach((btn) => btn.addEventListener('click', closeSheet));
+  document.addEventListener('keydown', escClose);
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = document.getElementById('sheet-submit');
+    submit.disabled = true;
+    try {
+      await onSubmit(new FormData(form), form);
+      closeSheet();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  wireSheetUploads(form);
+  return form;
+}
+
+function escClose(event) {
+  if (event.key === 'Escape') {
+    closeSheet();
+    document.removeEventListener('keydown', escClose);
+  }
+}
+
+/** File inputs inside a sheet upload to /api/admin/upload and fill a text input. */
+function wireSheetUploads(scope) {
+  scope.addEventListener('change', async (event) => {
+    const input = event.target.closest('input[type="file"][data-target]');
+    if (!input) return;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) return toast('Keep files under 12 MB', 'error');
+    const target = scope.querySelector(`#${input.dataset.target}`);
+    const label = input.closest('.file-btn');
+    const original = label ? label.innerHTML : '';
+    if (label) label.textContent = 'Uploading…';
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const result = await api('/api/admin/upload', { method: 'POST', body: JSON.stringify({ filename: file.name, dataUrl }) });
+      if (target) {
+        target.value = result.url;
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      toast('Uploaded');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      if (label) label.innerHTML = original;
+      input.value = '';
+    }
+  });
+
+  scope.addEventListener('input', (event) => {
+    if (event.target.id === 'f-thumb-url') {
+      const preview = scope.querySelector('#thumb-preview');
+      if (preview) {
+        const url = event.target.value.trim();
+        preview.innerHTML = url ? `<img src="${esc(url)}" alt="" /> Image attached` : 'No thumbnail — the app shows the subject icon instead.';
+      }
+    }
+  });
+}
+
+/* ---------------------------------------------------------------- subject form */
+
+function openSubjectForm(subject) {
+  const isEdit = Boolean(subject);
+  const model = subject || { name: '', icon: 'general', color: '#5B45F5', description: '', order: state.data.subjects.length + 1, visible: true };
+  const icons = state.icons.length ? state.icons : ['physics', 'chemistry', 'maths', 'biology', 'general'];
+
+  const body = `
+    <div class="field">
+      <label for="f-name">Subject name</label>
+      <input class="input" id="f-name" name="name" value="${esc(model.name)}" placeholder="Physics" maxlength="60" required />
+    </div>
+    <div class="field">
+      <label>Subject artwork</label>
+      <input type="hidden" id="f-icon" name="icon" value="${esc(model.icon)}" />
+      <div class="icon-picker" id="icon-picker">
+        ${icons
+          .map(
+            (name) => `<button type="button" class="${model.icon === name ? 'selected' : ''}" data-icon="${esc(name)}" title="${esc(name)}">${maskIcon(name)}</button>`
+          )
+          .join('')}
+      </div>
+      <div class="hint">These are the exact subject icons used by the original app build — no re-drawing needed.</div>
+    </div>
+    <div class="field">
+      <label>Tile colour</label>
+      <div class="color-row" id="color-row">
+        ${SWATCHES.map((c) => `<button type="button" class="swatch ${model.color.toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-color="${c}" title="${c}"></button>`).join('')}
+        <input type="color" id="f-color" name="color" value="${esc(model.color)}" />
+      </div>
+    </div>
+    <div class="field">
+      <label for="f-desc">Short description</label>
+      <textarea class="textarea" id="f-desc" name="description" maxlength="300" placeholder="Mechanics, electricity, optics and modern physics.">${esc(model.description)}</textarea>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="f-order">Display order</label>
+        <input class="input" id="f-order" name="order" type="number" value="${esc(model.order)}" min="0" step="1" />
+      </div>
+      <div class="field">
+        <label>Visibility</label>
+        <div class="switch-row" style="height:38px">
+          <div class="txt"><b>Show in app</b></div>
+          <label class="switch"><input type="checkbox" id="f-visible" name="visible" ${model.visible !== false ? 'checked' : ''} /><span></span></label>
+        </div>
+      </div>
+    </div>`;
+
+  const form = openSheet({
+    title: isEdit ? 'Edit subject' : 'New subject',
+    subtitle: isEdit ? model.name : 'Add a tile to the student home screen',
+    body,
+    submitLabel: isEdit ? 'Save changes' : 'Create subject',
+    onSubmit: async (data) => {
+      const payload = {
+        name: data.get('name'),
+        icon: data.get('icon'),
+        color: data.get('color'),
+        description: data.get('description'),
+        order: Number(data.get('order') || 0),
+        visible: document.getElementById('f-visible').checked,
+      };
+      if (isEdit) await api(`/api/admin/subjects/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      else await api('/api/admin/subjects', { method: 'POST', body: JSON.stringify(payload) });
+      await reload();
+      toast(isEdit ? 'Subject updated' : 'Subject created');
+    },
+  });
+
+  form.querySelector('#icon-picker').addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-icon]');
+    if (!btn) return;
+    form.querySelector('#f-icon').value = btn.dataset.icon;
+    form.querySelectorAll('#icon-picker button').forEach((b) => b.classList.toggle('selected', b === btn));
+  });
+  form.querySelector('#color-row').addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-color]');
+    if (!btn) return;
+    form.querySelector('#f-color').value = btn.dataset.color;
+    form.querySelectorAll('#color-row .swatch').forEach((b) => b.classList.toggle('selected', b === btn));
+  });
+  form.querySelector('#f-color').addEventListener('input', (event) => {
+    form.querySelectorAll('#color-row .swatch').forEach((b) => b.classList.toggle('selected', b.dataset.color.toLowerCase() === event.target.value.toLowerCase()));
+  });
+}
+
+/* ---------------------------------------------------------------- chapter form */
+
+function openChapterForm(chapter, presetSubject) {
+  const isEdit = Boolean(chapter);
+  const model = chapter || { title: '', subjectId: presetSubject || (state.data.subjects[0] || {}).id || '', order: 0 };
+  if (!state.data.subjects.length) {
+    toast('Add a subject first', 'error');
+    return openSubjectForm(null);
+  }
+  const body = `
+    <div class="field">
+      <label for="f-subject">Subject</label>
+      <select class="select" id="f-subject" name="subjectId" required>
+        ${state.data.subjects.map((s) => `<option value="${esc(s.id)}" ${model.subjectId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-title">Chapter title</label>
+      <input class="input" id="f-title" name="title" value="${esc(model.title)}" placeholder="Kinematics" maxlength="120" required />
+    </div>
+    <div class="field">
+      <label for="f-order">Order within subject</label>
+      <input class="input" id="f-order" name="order" type="number" value="${esc(model.order || 0)}" min="0" step="1" />
+    </div>`;
+
+  openSheet({
+    title: isEdit ? 'Edit chapter' : 'New chapter',
+    subtitle: isEdit ? model.title : 'Group lectures under a topic',
+    body,
+    submitLabel: isEdit ? 'Save changes' : 'Create chapter',
+    onSubmit: async (data) => {
+      const payload = {
+        subjectId: data.get('subjectId'),
+        title: data.get('title'),
+        order: Number(data.get('order') || 0),
+      };
+      if (isEdit) await api(`/api/admin/chapters/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      else await api('/api/admin/chapters', { method: 'POST', body: JSON.stringify(payload) });
+      await reload();
+      toast(isEdit ? 'Chapter updated' : 'Chapter created');
+    },
+  });
+}
+
+/* ---------------------------------------------------------------- lecture form */
+
+function openLectureForm(lecture) {
+  if (!state.data.subjects.length) {
+    toast('Add a subject first', 'error');
+    return openSubjectForm(null);
+  }
+  const isEdit = Boolean(lecture);
+  const model =
+    lecture || {
+      title: '',
+      subjectId: state.data.subjects[0].id,
+      chapterId: '',
+      faculty: '',
+      description: '',
+      sourceType: 'none',
+      sourceUrl: '',
+      thumbnail: '',
+      notesUrl: '',
+      durationMin: 0,
+      free: false,
+      published: true,
+      scheduledAt: '',
+      order: state.data.lectures.length + 1,
+    };
+
+  const body = `
+    <div class="field">
+      <label for="f-title">Lecture title</label>
+      <input class="input" id="f-title" name="title" value="${esc(model.title)}" placeholder="Units, Dimensions & Error Analysis" maxlength="180" required />
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="f-subject">Subject</label>
+        <select class="select" id="f-subject" name="subjectId" required>
+          ${state.data.subjects.map((s) => `<option value="${esc(s.id)}" ${model.subjectId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-chapter">Chapter</label>
+        <select class="select" id="f-chapter" name="chapterId">
+          <option value="">No chapter</option>
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="f-faculty">Faculty</label>
+        <input class="input" id="f-faculty" name="faculty" value="${esc(model.faculty)}" placeholder="Dr. A. Sharma" maxlength="80" />
+      </div>
+      <div class="field">
+        <label for="f-duration">Duration (minutes)</label>
+        <input class="input" id="f-duration" name="durationMin" type="number" min="0" step="1" value="${esc(model.durationMin || 0)}" />
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="f-source-type">Lecture format</label>
+      <select class="select" id="f-source-type" name="sourceType">
+        ${['youtube', 'mp4', 'hls', 'pdf', 'link', 'none']
+          .map((t) => `<option value="${t}" ${model.sourceType === t ? 'selected' : ''}>${STATUS_LABEL[t]}</option>`)
+          .join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-source-url">Lecture link</label>
+      <input class="input" id="f-source-url" name="sourceUrl" value="${esc(model.sourceUrl)}" placeholder="https://youtu.be/… or https://…/lecture.mp4" />
+      <div class="hint" id="source-hint">${esc(sourceHint(model.sourceType))}</div>
+    </div>
+
+    <div class="field">
+      <label for="f-thumb-url">Thumbnail (optional)</label>
+      <div class="upload-row">
+        <input class="input" id="f-thumb-url" name="thumbnail" value="${esc(model.thumbnail)}" placeholder="/uploads/… or https://…" />
+        <label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-target="f-thumb-url" />
+        </label>
+      </div>
+      <div class="preview-box" id="thumb-preview">${
+        model.thumbnail ? `<img src="${esc(model.thumbnail)}" alt="" /> Image attached` : 'No thumbnail — the app shows the subject icon instead.'
+      }</div>
+    </div>
+
+    <div class="field">
+      <label for="f-notes-url">Notes / PDF (optional)</label>
+      <div class="upload-row">
+        <input class="input" id="f-notes-url" name="notesUrl" value="${esc(model.notesUrl)}" placeholder="/uploads/… or https://…" />
+        <label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload
+          <input type="file" accept="application/pdf" data-target="f-notes-url" />
+        </label>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="f-desc">Description</label>
+      <textarea class="textarea" id="f-desc" name="description" maxlength="2000" placeholder="What does this lecture cover?">${esc(model.description)}</textarea>
+    </div>
+
+    <div class="field-row-3">
+      <div class="field">
+        <label for="f-order">Order</label>
+        <input class="input" id="f-order" name="order" type="number" value="${esc(model.order || 0)}" min="0" step="1" />
+      </div>
+      <div class="field">
+        <label for="f-schedule">Schedule (optional)</label>
+        <input class="input" id="f-schedule" name="scheduledAt" type="datetime-local" value="${esc(toLocalInput(model.scheduledAt))}" />
+      </div>
+      <div class="field">
+        <label>Flags</label>
+        <div style="display:flex;gap:8px">
+          <label class="chip" style="cursor:pointer;gap:6px"><input type="checkbox" id="f-free" ${model.free ? 'checked' : ''} style="margin:0" /> Free</label>
+          <label class="chip" style="cursor:pointer;gap:6px"><input type="checkbox" id="f-published" ${model.published !== false ? 'checked' : ''} style="margin:0" /> Published</label>
+        </div>
+      </div>
+    </div>`;
+
+  const form = openSheet({
+    title: isEdit ? 'Edit lecture' : 'New lecture',
+    subtitle: isEdit ? model.title : 'Publish a lecture to the app instantly',
+    body,
+    submitLabel: isEdit ? 'Save changes' : 'Publish lecture',
+    onSubmit: async (data) => {
+      const schedule = data.get('scheduledAt');
+      const payload = {
+        title: data.get('title'),
+        subjectId: data.get('subjectId'),
+        chapterId: data.get('chapterId'),
+        faculty: data.get('faculty'),
+        durationMin: Number(data.get('durationMin') || 0),
+        sourceType: data.get('sourceType'),
+        sourceUrl: data.get('sourceUrl'),
+        thumbnail: data.get('thumbnail'),
+        notesUrl: data.get('notesUrl'),
+        description: data.get('description'),
+        order: Number(data.get('order') || 0),
+        free: document.getElementById('f-free').checked,
+        published: document.getElementById('f-published').checked,
+        scheduledAt: schedule ? new Date(schedule).toISOString() : '',
+      };
+      if (isEdit) await api(`/api/admin/lectures/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      else await api('/api/admin/lectures', { method: 'POST', body: JSON.stringify(payload) });
+      await reload();
+      toast(isEdit ? 'Lecture updated' : 'Lecture published');
+    },
+  });
+
+  const subjectSelect = form.querySelector('#f-subject');
+  const chapterSelect = form.querySelector('#f-chapter');
+  const fillChapters = (selected) => {
+    const items = state.data.chapters.filter((c) => c.subjectId === subjectSelect.value);
+    chapterSelect.innerHTML = `<option value="">No chapter</option>${items
+      .map((c) => `<option value="${esc(c.id)}" ${selected === c.id ? 'selected' : ''}>${esc(c.title)}</option>`)
+      .join('')}`;
+  };
+  fillChapters(model.chapterId);
+  subjectSelect.addEventListener('change', () => fillChapters(''));
+
+  const typeSelect = form.querySelector('#f-source-type');
+  typeSelect.addEventListener('change', () => {
+    const hint = form.querySelector('#source-hint');
+    hint.textContent = sourceHint(typeSelect.value);
+    const url = form.querySelector('#f-source-url');
+    if (typeSelect.value === 'none') url.value = '';
+  });
+}
+
+function sourceHint(type) {
+  switch (type) {
+    case 'youtube':
+      return 'Paste any YouTube link — watch, youtu.be or shorts. It plays inside the app.';
+    case 'mp4':
+      return 'Direct video file link ending in .mp4 (or an uploaded file URL).';
+    case 'hls':
+      return 'HLS playlist (.m3u8). Plays in Safari natively; other browsers use the bundled player.';
+    case 'pdf':
+      return 'PDF link — students open it from the lecture screen.';
+    case 'link':
+      return 'Any external page (Zoom, Drive, website). Opens in a new tab.';
+    default:
+      return 'Leave empty to publish a placeholder lecture — students see “video coming soon”.';
+  }
+}
+
+/* ---------------------------------------------------------------- announcement form */
+
+function openAnnouncementForm(item) {
+  const isEdit = Boolean(item);
+  const model = item || { title: '', body: '', active: true };
+  const body = `
+    <div class="field">
+      <label for="f-title">Title</label>
+      <input class="input" id="f-title" name="title" value="${esc(model.title)}" placeholder="New Physics lecture added" maxlength="140" required />
+    </div>
+    <div class="field">
+      <label for="f-body">Message</label>
+      <textarea class="textarea" id="f-body" name="body" maxlength="1200" placeholder="Units & Measurements is now live.">${esc(model.body)}</textarea>
+    </div>
+    <div class="switch-row">
+      <div class="txt"><b>Show on home screen</b><small>Only the newest active announcement is displayed.</small></div>
+      <label class="switch"><input type="checkbox" id="f-active" ${model.active !== false ? 'checked' : ''} /><span></span></label>
+    </div>`;
+
+  openSheet({
+    title: isEdit ? 'Edit announcement' : 'New announcement',
+    subtitle: 'A short note on the student home screen',
+    body,
+    submitLabel: isEdit ? 'Save changes' : 'Post',
+    onSubmit: async (data) => {
+      const payload = {
+        title: data.get('title'),
+        body: data.get('body'),
+        active: document.getElementById('f-active').checked,
+      };
+      if (isEdit) await api(`/api/admin/announcements/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      else await api('/api/admin/announcements', { method: 'POST', body: JSON.stringify(payload) });
+      await reload();
+      toast(isEdit ? 'Announcement updated' : 'Announcement posted');
+    },
+  });
+}
+
+/* ---------------------------------------------------------------- data + actions */
+
+async function reload() {
+  state.data = await api('/api/admin/data');
+  renderShell();
+}
+
+document.addEventListener('click', async (event) => {
+  const target = event.target.closest('[data-act]');
+  if (!target) return;
+  const act = target.dataset.act;
+  const kind = target.dataset.kind;
+  const id = target.dataset.id;
+  const field = target.dataset.field;
+
+  if (act === 'tab') {
+    state.tab = target.dataset.tab;
+    renderShell();
+    window.scrollTo({ top: 0 });
+    return;
+  }
+
+  if (act === 'logout') {
+    await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+    renderLogin('Signed out.');
+    return;
+  }
+
+  if (act === 'copy-code') {
+    const code = state.data.settings.accessCode;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast('Access code copied');
+    } catch {
+      toast(`Access code: ${code}`);
+    }
+    return;
+  }
+
+  if (act === 'add') {
+    if (kind === 'subject') openSubjectForm(null);
+    if (kind === 'chapter') openChapterForm(null, target.dataset.subject);
+    if (kind === 'lecture') openLectureForm(null);
+    if (kind === 'announcement') openAnnouncementForm(null);
+    return;
+  }
+
+  if (act === 'edit') {
+    const item =
+      kind === 'subject'
+        ? subjectById(id)
+        : kind === 'chapter'
+        ? chapterById(id)
+        : kind === 'lecture'
+        ? state.data.lectures.find((l) => l.id === id)
+        : state.data.announcements.find((a) => a.id === id);
+    if (!item) return toast('Item not found', 'error');
+    if (kind === 'subject') openSubjectForm(item);
+    if (kind === 'chapter') openChapterForm(item);
+    if (kind === 'lecture') openLectureForm(item);
+    if (kind === 'announcement') openAnnouncementForm(item);
+    return;
+  }
+
+  if (act === 'toggle') {
+    try {
+      if (kind === 'subject') {
+        const s = subjectById(id);
+        await api(`/api/admin/subjects/${id}`, { method: 'PUT', body: JSON.stringify({ visible: !s.visible }) });
+        toast(s.visible ? 'Subject hidden from app' : 'Subject is now visible');
+      } else if (kind === 'lecture') {
+        const l = state.data.lectures.find((x) => x.id === id);
+        await api(`/api/admin/lectures/${id}`, { method: 'PUT', body: JSON.stringify({ published: !l.published }) });
+        toast(l.published ? 'Lecture unpublished' : 'Lecture published');
+      } else if (kind === 'announcement') {
+        const a = state.data.announcements.find((x) => x.id === id);
+        await api(`/api/admin/announcements/${id}`, { method: 'PUT', body: JSON.stringify({ active: !a.active }) });
+        toast(a.active ? 'Announcement hidden' : 'Announcement active');
+      }
+      await reload();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+
+  if (act === 'del') {
+    const labels = { subject: 'subject (and all its chapters and lectures)', chapter: 'chapter (and its lectures)', lecture: 'lecture', announcement: 'announcement' };
+    if (!confirm(`Delete this ${labels[kind] || 'item'}? This cannot be undone.`)) return;
+    try {
+      const path = { subject: 'subjects', chapter: 'chapters', lecture: 'lectures', announcement: 'announcements' }[kind];
+      await api(`/api/admin/${path}/${id}`, { method: 'DELETE' });
+      await reload();
+      toast('Deleted');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+});
+
+/* filters + forms that live on the page (not in a sheet) */
+document.addEventListener('input', (event) => {
+  if (event.target.id === 'lecture-search') {
+    state.lectureFilter.q = event.target.value;
+    const content = document.getElementById('content');
+    content.innerHTML = viewLectures();
+    const input = document.getElementById('lecture-search');
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+});
+
+document.addEventListener('change', async (event) => {
+  if (event.target.id === 'filter-subject') {
+    state.lectureFilter.subject = event.target.value;
+    document.getElementById('content').innerHTML = viewLectures();
+  }
+  if (event.target.id === 'filter-status') {
+    state.lectureFilter.status = event.target.value;
+    document.getElementById('content').innerHTML = viewLectures();
+  }
+});
+
+document.addEventListener('submit', async (event) => {
+  if (event.target.id === 'settings-form') {
+    event.preventDefault();
+    try {
+      await api('/api/admin/settings', {
+        method: 'POST',
+        body: JSON.stringify({
+          appName: document.getElementById('set-name').value,
+          tagline: document.getElementById('set-tagline').value,
+          support: document.getElementById('set-support').value,
+          accessCode: document.getElementById('set-code').value,
+          requireCode: document.getElementById('set-require').checked,
+        }),
+      });
+      await reload();
+      toast('Settings saved');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  if (event.target.id === 'password-form') {
+    event.preventDefault();
+    try {
+      await api('/api/admin/password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: document.getElementById('pw-current').value,
+          newPassword: document.getElementById('pw-new').value,
+        }),
+      });
+      await reload();
+      toast('Password updated');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+});
+
+boot();
