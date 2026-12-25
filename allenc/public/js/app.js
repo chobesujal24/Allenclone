@@ -30,6 +30,8 @@ const ICONS = {
   video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/>',
   spark: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 11 10.1 9z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1z"/>',
+  download: '<path d="M12 3v12"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 19h16"/>',
 };
 
 const svgIcon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -45,6 +47,8 @@ function toast(message) {
   toast._t = setTimeout(() => toastEl.classList.remove('show'), 2400);
 }
 
+window.appToast = toast;
+
 function hideSplash(delay = 350) {
   if (!splashEl) return;
   setTimeout(() => {
@@ -54,6 +58,7 @@ function hideSplash(delay = 350) {
 }
 
 async function api(path, options = {}) {
+  if (typeof window.__nativeRequest === 'function') return window.__nativeRequest(path, options);
   const res = await fetch(path, {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
@@ -330,6 +335,7 @@ function render() {
   else if (page === 'lecture') view.innerHTML = viewLecture(seg[1]);
   else if (page === 'library') view.innerHTML = viewLibrary();
   else if (page === 'profile') view.innerHTML = viewProfile();
+  else if (page === 'settings') view.innerHTML = viewSettings();
   else if (page === 'search') view.innerHTML = viewSearch(params.get('q') || '');
   else view.innerHTML = viewHome();
 
@@ -796,9 +802,15 @@ function viewProfile() {
 
       <section class="section">
         <div class="section-head"><h2>Manage</h2></div>
-        <div class="card" style="padding:14px">
-          <p class="section-sub" style="margin:0 0 10px">You own this app. Add subjects, chapters and lectures from the admin panel.</p>
-          <a class="btn btn-primary" href="/admin" style="width:100%">${svgIcon('external')} Open admin panel</a>
+        <div class="card" style="padding:2px 14px">
+          <div class="row-line">
+            <span>${svgIcon('settings', 'icon icon-sm')} Settings</span>
+            <button class="link" type="button" data-go="#/settings">Open</button>
+          </div>
+          <div class="row-line">
+            <span>${svgIcon('lock', 'icon icon-sm')} Admin panel</span>
+            <button class="link" type="button" data-action="open-admin">Launch</button>
+          </div>
         </div>
       </section>
 
@@ -812,6 +824,68 @@ function viewProfile() {
 }
 
 /* ---------------------------------------------------------------- search */
+
+/* ---------------------------------------------------------------- settings */
+
+function viewSettings() {
+  const native = Boolean(window.ALLEN_NATIVE);
+  const info = state.session && state.session.native ? 'On this device' : 'This browser';
+  return `
+    ${appbar({ back: '#/profile', tagline: 'Settings' })}
+    <div class="page" style="padding-top:16px">
+      <section class="section" style="margin-top:0">
+        <div class="section-head"><h2>Admin</h2></div>
+        <div class="card" style="padding:14px">
+          <p class="section-sub" style="margin:0 0 12px">You control every subject, chapter and lecture. The admin panel opens inside the app.</p>
+          <button class="btn btn-primary" type="button" style="width:100%" data-action="open-admin">
+            ${svgIcon('settings')} Open admin panel
+          </button>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>Account</h2></div>
+        <div class="card" style="padding:2px 14px">
+          <div class="row-line">
+            <span>${svgIcon('lock', 'icon icon-sm')} Access</span>
+            <b>${state.session.requireCode ? 'Code protected' : 'Open access'}</b>
+          </div>
+          <div class="row-line">
+            <span>${svgIcon('logout', 'icon icon-sm')} Session</span>
+            <button class="link" type="button" data-action="signout">Sign out</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>Your data</h2></div>
+        <div class="card" style="padding:2px 14px">
+          <div class="row-line">
+            <span>${svgIcon('grid', 'icon icon-sm')} Storage</span>
+            <b>${native ? 'SQLite · on device' : info}</b>
+          </div>
+          <div class="row-line">
+            <span>${svgIcon('download', 'icon icon-sm')} Backup</span>
+            <button class="link" type="button" data-action="export-backup">Export JSON</button>
+          </div>
+          <div class="row-line">
+            <span>${svgIcon('trash', 'icon icon-sm')} Progress</span>
+            <button class="link" type="button" data-action="reset-progress">Reset</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>About</h2></div>
+        <div class="card" style="padding:14px">
+          <p class="section-sub" style="margin:0">
+            ${esc(state.content.settings.appName)} · lectures, notes and progress stored ${native ? 'on this phone' : 'on your server'}.
+            ${native ? 'No internet needed for content you have added.' : ''}
+          </p>
+        </div>
+      </section>
+    </div>`;
+}
 
 function viewSearch(initial) {
   return `
@@ -912,7 +986,26 @@ async function handleAction(action, id, element) {
     return;
   }
 
+  if (action === 'open-admin') {
+    location.href = window.ALLEN_NATIVE ? '/admin.html' : '/admin';
+    return;
+  }
+
+  if (action === 'export-backup') {
+    if (!window.ALLEN_NATIVE || !window.AllenNative.exportBackup) {
+      toast('Backups are available in the Android app.');
+      return;
+    }
+    const result = JSON.parse(window.AllenNative.exportBackup() || '{}');
+    toast(result.ok ? `Backup saved to ${result.path}` : result.error || 'Could not write the backup');
+    return;
+  }
+
   if (action === 'install') {
+    if (window.ALLEN_NATIVE) {
+      toast('You are already using the installed app.');
+      return;
+    }
     if (state.installPrompt) {
       state.installPrompt.prompt();
       const choice = await state.installPrompt.userChoice;

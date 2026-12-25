@@ -1,17 +1,26 @@
 'use strict';
 /**
- * Tiny JSON-file data store with atomic writes.
- * All content lives in data/db.json so it is easy to back up or edit by hand.
+ * Content store backed by SQLite (data/allenc.db).
+ *
+ * `load()` returns the whole content set as a plain object; mutate it and call
+ * `save()` (debounced) or `saveNow()`. `save()` writes every table back in a
+ * single transaction.
+ *
+ * A legacy data/db.json is imported once, then renamed to db.json.migrated.
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const dbLayer = require('./db');
 const { seedData } = require('./seed');
 const auth = require('./auth');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const DB_PATH = path.join(DATA_DIR, 'db.json');
+const DATA_DIR = dbLayer.DATA_DIR;
+const DB_FILE = dbLayer.DB_FILE;
+const DB_PATH = DB_FILE; // backwards compatible name
+const LEGACY_JSON = path.join(DATA_DIR, 'db.json');
 
+let handle = null;
 let db = null;
 let saveTimer = null;
 
@@ -52,40 +61,59 @@ function defaults(data) {
   return data;
 }
 
-function readFile() {
+function importLegacyJson() {
+  if (!fs.existsSync(LEGACY_JSON)) return null;
   try {
-    return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(LEGACY_JSON, 'utf8'));
+    return parsed;
   } catch (err) {
-    if (err.code === 'ENOENT') return null;
-    throw new Error(`data/db.json is not valid JSON: ${err.message}`);
+    console.warn(`  data/db.json could not be imported (${err.message}) — ignoring it.`);
+    return null;
   }
 }
 
 function load() {
   if (db) return db;
+  handle = dbLayer.openDb(DB_FILE);
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  let data = readFile();
-  if (!data) {
+
+  if (dbLayer.tableEmpty(handle, 'settings') && dbLayer.tableEmpty(handle, 'subjects')) {
+    const legacy = importLegacyJson();
+    if (legacy) {
+      db = defaults(legacy);
+      if (!db.admin.salt || !db.admin.passwordHash) {
+        const pw = auth.hashPassword(process.env.ALLENC_ADMIN_PASSWORD || 'allen2026');
+        db.admin = { salt: pw.salt, passwordHash: pw.passwordHash, mustChange: true, updatedAt: now() };
+      }
+      dbLayer.writeState(handle, db);
+      fs.renameSync(LEGACY_JSON, `${LEGACY_JSON}.migrated`);
+      console.log(`  Imported data/db.json into ${path.basename(DB_FILE)} (SQLite).`);
+      console.log('  The old file was renamed to data/db.json.migrated.\n');
+      return db;
+    }
+
     const pw = auth.hashPassword(process.env.ALLENC_ADMIN_PASSWORD || 'allen2026');
-    data = seedData(pw.passwordHash, pw.salt);
-    db = defaults(data);
-    saveNow();
-    console.log('\n  Created data/db.json with starter content.');
+    db = defaults(seedData(pw.salt, pw.passwordHash));
+    dbLayer.writeState(handle, db);
+    console.log(`\n  Created ${path.relative(path.join(__dirname, '..'), DB_FILE)} (SQLite) with starter content.`);
     console.log(`  Admin password: ${process.env.ALLENC_ADMIN_PASSWORD || 'allen2026'}`);
     console.log('  Change it from Admin → Settings after your first login.\n');
     return db;
   }
-  db = defaults(data);
+
+  db = defaults(dbLayer.readState(handle));
+  if (!db.admin.salt) {
+    const pw = auth.hashPassword(process.env.ALLENC_ADMIN_PASSWORD || 'allen2026');
+    db.admin = { salt: pw.salt, passwordHash: pw.passwordHash, mustChange: true, updatedAt: now() };
+    dbLayer.writeState(handle, db);
+  }
   return db;
 }
 
 function saveNow() {
-  if (!db) return;
+  if (!db || !handle) return;
   db.updatedAt = now();
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${DB_PATH}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DB_PATH);
+  dbLayer.writeState(handle, db);
 }
 
 /** Debounced save — call after mutating the object returned by load(). */
@@ -101,4 +129,36 @@ function save() {
   }, 120);
 }
 
-module.exports = { load, save, saveNow, now, newId, DB_PATH, DATA_DIR };
+function close() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (handle) {
+    try {
+      saveNow();
+      handle.close();
+    } catch {
+      /* already closed */
+    }
+    handle = null;
+  }
+}
+
+function stats() {
+  return handle ? dbLayer.stats(handle) : null;
+}
+
+module.exports = {
+  load,
+  save,
+  saveNow,
+  close,
+  stats,
+  now,
+  newId,
+  DB_PATH,
+  DB_FILE,
+  DATA_DIR,
+  LEGACY_JSON,
+};

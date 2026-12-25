@@ -43,6 +43,8 @@ const ICONS = {
 
 const svgIcon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
+window.adminToast = toast;
+
 function toast(message, kind = '') {
   toastEl.textContent = message;
   toastEl.classList.add('show');
@@ -52,6 +54,7 @@ function toast(message, kind = '') {
 }
 
 async function api(path, options = {}) {
+  if (typeof window.__nativeRequest === 'function') return window.__nativeRequest(path, options);
   const res = await fetch(path, {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
@@ -739,7 +742,33 @@ function openSheet({ title, subtitle, body, submitLabel = 'Save', onSubmit, form
   });
 
   wireSheetUploads(form);
+  wireNativePicker(form);
   return form;
+}
+
+function wireNativePicker(scope) {
+  const button = scope.querySelector('[data-native-pick]');
+  if (!button || !window.ALLEN_NATIVE || typeof window.__pickNativeFile !== 'function') return;
+  button.addEventListener('click', async () => {
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = 'Opening phone…';
+    const data = await window.__pickNativeFile(button.dataset.nativePick, button.dataset.target);
+    button.disabled = false;
+    button.innerHTML = original;
+    if (data && data.url) {
+      if (button.dataset.nativePick === 'video') {
+        const type = scope.querySelector('#f-source-type');
+        if (type) {
+          type.value = 'mp4';
+          type.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+      toast('Added from your phone');
+    } else if (data && data.error) {
+      toast(data.error, 'error');
+    }
+  });
 }
 
 function escClose(event) {
@@ -992,6 +1021,16 @@ function openLectureForm(lecture) {
       <label for="f-source-url">Lecture link</label>
       <input class="input" id="f-source-url" name="sourceUrl" value="${esc(model.sourceUrl)}" placeholder="https://youtu.be/… or https://…/lecture.mp4" />
       <div class="hint" id="source-hint">${esc(sourceHint(model.sourceType))}</div>
+      ${
+        window.ALLEN_NATIVE
+          ? `<div class="upload-row" style="margin-top:9px">
+               <button class="btn btn-ghost" type="button" data-native-pick="video" data-target="f-source-url">
+                 ${svgIcon('upload', 'icon icon-sm')} Pick a video from this phone
+               </button>
+             </div>
+             <div class="hint">Copied into the app's own storage — works offline, no upload needed.</div>`
+          : ''
+      }
     </div>
 
     <div class="field">

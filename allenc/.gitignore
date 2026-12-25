@@ -2,6 +2,11 @@ node_modules/
 uploads/*
 !uploads/.gitkeep
 data/.session-secret
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/db.json.migrated
+data/*.json
 data/*.tmp
 *.log
 .DS_Store

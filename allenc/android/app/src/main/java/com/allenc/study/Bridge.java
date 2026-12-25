@@ -1,0 +1,338 @@
+package com.allenc.study;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
+/**
+ * The JavaScript side of the app talks to SQLite, the file system and Android
+ * features through this object (window.AllenNative).
+ */
+final class Bridge {
+
+    private static final int PBKDF2_ITERATIONS = 120000;
+
+    private final MainActivity activity;
+    private final Db db;
+
+    Bridge(MainActivity activity, Db db) {
+        this.activity = activity;
+        this.db = db;
+    }
+
+    /* ------------------------------------------------------------- basics */
+
+    @JavascriptInterface
+    public String isNative() {
+        return "1";
+    }
+
+    @JavascriptInterface
+    public String appInfo() {
+        JSONObject out = new JSONObject();
+        try {
+            Context context = activity.getApplicationContext();
+            out.put("versionName", context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionName);
+            out.put("versionCode", context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionCode);
+            out.put("android", Build.VERSION.RELEASE);
+            out.put("sdk", Build.VERSION.SDK_INT);
+            out.put("device", Build.MANUFACTURER + " " + Build.MODEL);
+            out.put("port", activity != null && activity.serverPort() > 0 ? activity.serverPort() : 0);
+        } catch (Exception err) {
+            return error(err);
+        }
+        return out.toString();
+    }
+
+    @JavascriptInterface
+    public String dbInfo() {
+        return db.info();
+    }
+
+    @JavascriptInterface
+    public String exportBackup() {
+        return db.exportJson();
+    }
+
+    @JavascriptInterface
+    public String sqlQuery(String sql, String argsJson) {
+        if (sql == null) return "{\"error\":\"Empty query\"}";
+        return db.query(sql, argsJson);
+    }
+
+    @JavascriptInterface
+    public String sqlExec(String sql, String argsJson) {
+        if (sql == null) return "{\"error\":\"Empty statement\"}";
+        if (isReadOnly(sql)) return "{\"error\":\"Use sqlQuery for reads\"}";
+        return db.exec(sql, argsJson);
+    }
+
+    @JavascriptInterface
+    public String sqlBatch(String statementsJson) {
+        return db.batch(statementsJson);
+    }
+
+    private static boolean isReadOnly(String sql) {
+        String head = sql.trim().toLowerCase(Locale.US);
+        return head.startsWith("select") || head.startsWith("pragma");
+    }
+
+    /* ----------------------------------------------------------- passwords */
+
+    @JavascriptInterface
+    public String hasAdminPassword() {
+        try {
+            JSONObject wrapped = new JSONObject(db.query("SELECT COUNT(*) AS n FROM admin", "[]"));
+            JSONArray rows = wrapped.optJSONArray("rows");
+            long count = rows != null && rows.length() > 0 ? rows.getJSONObject(0).optLong("n") : 0;
+            return count > 0 ? "1" : "0";
+        } catch (Exception err) {
+            return "0";
+        }
+    }
+
+    @JavascriptInterface
+    public String checkAdminPassword(String password) {
+        try {
+            JSONObject wrapped = new JSONObject(db.query("SELECT salt, hash, iterations FROM admin WHERE id = 1", "[]"));
+            JSONArray rows = wrapped.optJSONArray("rows");
+            if (rows == null || rows.length() == 0) return "0";
+            JSONObject row = rows.getJSONObject(0);
+            String salt = row.optString("salt", "");
+            String expected = row.optString("hash", "");
+            int iterations = row.optInt("iterations", PBKDF2_ITERATIONS);
+            String actual = pbkdf2(password == null ? "" : password, hexToBytes(salt), iterations);
+            return MessageDigest.isEqual(actual.getBytes("UTF-8"), expected.getBytes("UTF-8")) ? "1" : "0";
+        } catch (Exception err) {
+            return "0";
+        }
+    }
+
+    @JavascriptInterface
+    public String setAdminPassword(String password) {
+        try {
+            if (password == null || password.length() < 6) {
+                return error("Use at least 6 characters");
+            }
+            byte[] salt = new byte[16];
+            new SecureRandom().nextBytes(salt);
+            String hash = pbkdf2(password, salt, PBKDF2_ITERATIONS);
+            String stamp = nowIso();
+            JSONArray args = new JSONArray()
+                    .put(bytesToHex(salt))
+                    .put(hash)
+                    .put(PBKDF2_ITERATIONS)
+                    .put(1)
+                    .put(stamp);
+            String result = db.exec(
+                    "INSERT OR REPLACE INTO admin (id, salt, hash, iterations, must_change, updated_at) "
+                            + "VALUES (1, ?, ?, ?, ?, ?)",
+                    args.toString());
+            JSONObject parsed = new JSONObject(result);
+            if (parsed.has("error")) return result;
+            return "{\"ok\":true}";
+        } catch (Exception err) {
+            return error(err);
+        }
+    }
+
+    private static String pbkdf2(String password, byte[] salt, int iterations) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterations, 256);
+        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+        byte[] key = factory.generateSecret(spec).getEncoded();
+        spec.clearPassword();
+        return bytesToHex(key);
+    }
+
+    private static String bytesToHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) sb.append(String.format(Locale.US, "%02x", b));
+        return sb.toString();
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        if (hex == null) hex = "";
+        int len = hex.length() / 2;
+        byte[] out = new byte[len];
+        for (int i = 0; i < len; i++) {
+            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+    }
+
+    /* ------------------------------------------------------------- uploads */
+
+    /** dataUrl: data:image/png;base64,AAAA → /uploads/<file> */
+    @JavascriptInterface
+    public String saveUpload(String filename, String dataUrl) {
+        try {
+            if (dataUrl == null) return error("Unsupported file.");
+            int comma = dataUrl.indexOf(',');
+            if (comma == -1 || !dataUrl.substring(0, comma).contains("base64")) {
+                return error("Unsupported file.");
+            }
+            String meta = dataUrl.substring(5, comma); // strip "data:"
+            String mime = meta.split(";")[0].toLowerCase(Locale.US);
+            String ext = extensionFor(mime);
+            if (ext == null) return error("Only PNG, JPG, WEBP, GIF or PDF files are supported.");
+            byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+            if (bytes.length == 0) return error("That file looks empty.");
+            if (bytes.length > 24 * 1024 * 1024) return error("Keep uploads under 24 MB.");
+
+            File dir = new File(activity.getFilesDir(), "uploads");
+            if (!dir.exists()) dir.mkdirs();
+            String name = System.currentTimeMillis() + "-" + Integer.toHexString(new SecureRandom().nextInt(0xFFFF)) + ext;
+            File target = new File(dir, name);
+            try (FileOutputStream out = new FileOutputStream(target)) {
+                out.write(bytes);
+            }
+            JSONObject result = new JSONObject();
+            result.put("ok", true);
+            result.put("url", "/uploads/" + name);
+            result.put("size", bytes.length);
+            return result.toString();
+        } catch (Exception err) {
+            return error(err);
+        }
+    }
+
+    /** Called by MainActivity after the user picks a file from storage. */
+    String copyPickedFile(Uri uri, String kind) {
+        try {
+            if (uri == null) return error("No file selected.");
+            String displayName = uri.getLastPathSegment() == null ? "file" : uri.getLastPathSegment();
+            String ext = extensionFromName(displayName);
+            if (ext == null) {
+                String type = activity.getContentResolver().getType(uri);
+                ext = extensionFor(type == null ? "" : type.toLowerCase(Locale.US));
+            }
+            if (ext == null) ext = "video".equals(kind) ? ".mp4" : ".bin";
+
+            File dir = new File(activity.getFilesDir(), "uploads");
+            if (!dir.exists()) dir.mkdirs();
+            String name = System.currentTimeMillis() + "-" + Integer.toHexString(new SecureRandom().nextInt(0xFFFF)) + ext;
+            File target = new File(dir, name);
+            long total = 0;
+            try (InputStream in = activity.getContentResolver().openInputStream(uri);
+                 FileOutputStream out = new FileOutputStream(target)) {
+                if (in == null) return error("Could not read that file.");
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                    total += read;
+                }
+            }
+            JSONObject result = new JSONObject();
+            result.put("ok", true);
+            result.put("url", "/uploads/" + name);
+            result.put("size", total);
+            result.put("name", displayName);
+            result.put("kind", kind == null ? "" : kind);
+            return result.toString();
+        } catch (Exception err) {
+            return error(err);
+        }
+    }
+
+    private static String extensionFor(String mime) {
+        if (mime == null) return null;
+        switch (mime) {
+            case "image/png": return ".png";
+            case "image/jpeg":
+            case "image/jpg": return ".jpg";
+            case "image/webp": return ".webp";
+            case "image/gif": return ".gif";
+            case "application/pdf": return ".pdf";
+            case "video/mp4": return ".mp4";
+            case "video/webm": return ".webm";
+            default: return null;
+        }
+    }
+
+    private static String extensionFromName(String name) {
+        if (name == null) return null;
+        int dot = name.lastIndexOf('.');
+        if (dot == -1 || dot == name.length() - 1) return null;
+        String ext = name.substring(dot).toLowerCase(Locale.US);
+        String[] allowed = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".mp4", ".webm", ".m4v", ".mov"};
+        for (String ok : allowed) if (ok.equals(ext)) return ".jpeg".equals(ext) ? ".jpg" : ext;
+        return null;
+    }
+
+    /* -------------------------------------------------------------- picker */
+
+    @JavascriptInterface
+    public String pickFile(String kind) {
+        activity.launchFilePicker(kind == null ? "any" : kind);
+        return "1";
+    }
+
+    /* --------------------------------------------------------------- misc */
+
+    @JavascriptInterface
+    public void openExternal(String url) {
+        try {
+            if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+        } catch (Exception ignored) {
+            /* no browser installed */
+        }
+    }
+
+    @JavascriptInterface
+    public void toast(final String message) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                android.widget.Toast.makeText(activity, message == null ? "" : message,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public String serverUrl() {
+        return activity != null ? activity.serverUrl() : "";
+    }
+
+    static String nowIso() {
+        return new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
+    }
+
+    static String error(String message) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("error", message);
+        } catch (Exception ignored) {
+            return "{\"error\":\"Bridge error\"}";
+        }
+        return out.toString();
+    }
+
+    static String error(Exception err) {
+        return error(err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage());
+    }
+}
