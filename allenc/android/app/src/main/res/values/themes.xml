@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Material.Light.DarkActionBar">
+    <!-- NoActionBar: the web app draws its own brand app bar; a native one on top
+         duplicated the "ALLEN" title. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">#005AA9</item>
         <item name="android:colorPrimaryDark">#03406F</item>
         <item name="android:colorAccent">#0FBDF2</item>
-        <item name="android:statusBarColor">#03406F</item>
+        <item name="android:statusBarColor">#005AA9</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
         <item name="android:windowBackground">#FFFFFF</item>
     </style>
 </resources>
