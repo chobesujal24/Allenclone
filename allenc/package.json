@@ -7,10 +7,14 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
-    "db:stats": "node --disable-warning=ExperimentalWarning -e \"console.log(require('./lib/store').load() \\u0026\\u0026 require('./lib/store').stats())\""
+    "db:stats": "node --disable-warning=ExperimentalWarning -e \"console.log(require('./lib/store').load() \\u0026\\u0026 require('./lib/store').stats())\"",
+    "test": "node --disable-warning=ExperimentalWarning tests/native-backend.js && node --disable-warning=ExperimentalWarning tests/native-ui.js && node --disable-warning=ExperimentalWarning tests/native-admin.js"
   },
   "engines": {
     "node": ">=22"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
 }

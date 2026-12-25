@@ -14,13 +14,13 @@ is a vendored HLS player).
 ```
 allenc/
 ├── server.js              HTTP server + JSON API + auth
-├── lib/                   store (data/db.json), auth (scrypt + HMAC cookies), seed content
+├── lib/                   schema.sql, db.js (SQLite), store, auth (scrypt + HMAC cookies), seed
 ├── public/                student app (index.html), admin panel (/admin), CSS/JS
 │   ├── assets/ui/         ALLEN wordmark, tab icons, UI glyphs (from the APK)
 │   ├── assets/subjects/   subject artwork (from the APK)
 │   ├── assets/img/        launcher icon + PWA icons
 │   └── assets/fonts/      Plus Jakarta Sans (from the APK)
-├── data/db.json           ALL content + settings (back this up)
+├── data/allenc.db         ALL content + settings (SQLite — back this up)
 ├── uploads/               thumbnails and PDFs uploaded from the admin panel
 └── tools/                 APK asset extraction scripts
 ```
@@ -39,7 +39,7 @@ npm start                 # or: node server.js
 | Starter admin password | `allen2026` (**change it in Settings**) |
 | Starter student access code | `ALNC-2026` (**change it in Settings**) |
 
-Node 18+ is required (built and tested on Node 22). No `npm install` needed.
+Node 22+ is required (Node's built-in SQLite driver). No `npm install` needed.
 
 ## What matches the original app
 
@@ -129,49 +129,99 @@ not realistically** — and the check is documented so you can see why:
 * So the only practical route to "same look, my content" is a clean implementation
   that reuses the visual assets — which is exactly what this folder is.
 
-## Android APK
+## Android app — fully standalone
 
-`allenc/apk/ALLEN-1.0-debug.apk` (~52 KB) is a native Android shell that opens
-your app. It is deliberately tiny because the app is **server-driven**: lectures,
-subjects and settings live on your Node server, so publishing a lecture never
-requires rebuilding or reinstalling the APK.
+`allenc/apk/ALLEN-1.1-debug.apk` (~650 KB) is a **complete app in one file**. It
+does not need a computer, a server, Wi-Fi or an internet connection to work:
+
+| Inside the APK | What it does |
+| --- | --- |
+| `assets/www/` | the whole student app **and** admin panel (same files `npm start` serves) |
+| `assets/schema.sql` | the database schema, identical to the server's |
+| `LocalServer.java` | serves those files on `http://127.0.0.1:<random port>` — that is why normal URLs, video seeking and storage all behave like a real site |
+| `Db.java` | **SQLite** database in the app's private storage (`allenc.db`) |
+| `Bridge.java` | the JS ↔ SQLite bridge: queries, uploads, PBKDF2 passwords, phone file picker, backup |
+
+First launch seeds the same starter library (4 subjects, 12 chapters, 8 lectures)
+into SQLite. Everything you add afterwards lives on the phone.
 
 **Install it**
 
-1. Copy/download `ALLEN-1.0-debug.apk` to the phone (or open the repo file on the
-   phone and download it).
+1. Get `ALLEN-1.1-debug.apk` onto the phone (download it from the repo, or copy it).
 2. Tap it → allow *Install unknown apps* for your browser/file manager → Install.
-3. Launch **ALLEN**.
+3. Open **ALLEN**. Enter the access code `ALNC-2026` the first time.
 
-**Connect it to your content**
+**Manage content from the app itself**
 
-1. On a computer, run `npm start` inside `allenc/`.
-2. Find that computer's Wi-Fi IP (`ipconfig` on Windows, `ipconfig getifaddr en0`
-   on macOS, `hostname -I` on Linux).
-3. In the app, enter `http://<that-ip>:3000` (for example `http://192.168.1.5:3000`)
-   and tap **Open**. It is remembered; change it any time from the ⋮ menu.
-4. Phone and computer must be on the same Wi-Fi. If you deploy the server to a
-   host (Render/Railway/VPS with HTTPS), just paste that URL instead and it works
-   from anywhere.
+Profile → **Settings** → **Open admin panel** (password `allen2026`). The admin
+panel runs inside the app — no browser, no laptop:
 
-The ⋮ menu also has **Open admin panel**, so you can manage lectures from the phone.
+- add subjects, chapters and lectures; set thumbnails, notes/PDFs, faculty, duration
+- **Pick a video from this phone** copies a local file into the app's storage, so
+  it plays offline; YouTube/Vimeo/HLS links and MP4 URLs work too (needs internet)
+- publish/unpublish, reorder, set an access code, change the admin password
+- Settings → **Export JSON** writes a full backup to
+  `Android/data/com.allenc.study/files/allen-backup.json`
 
 **Rebuild the APK**
 
-`.github/workflows/build-apk.yml` builds it on every push (GitHub Actions →
-*Build APK*) and commits the result back to `allenc/apk/`. Locally, with an
-Android SDK installed:
+`.github/workflows/build-apk.yml` builds on every push (GitHub Actions → *Build
+APK*) and commits the result to `allenc/apk/`. The web app and schema are copied
+into the APK by a Gradle `Sync` task, so there is only ever one copy of the code.
+Locally, with an Android SDK installed:
 
 ```bash
 cd allenc/android && gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The shell uses only framework APIs (no AndroidX), `minSdk 23`, `targetSdk 34`, and
-allows cleartext HTTP so it can reach your local server. Android 8+ recommended for
-the most current WebView rendering.
+`minSdk 23`, `targetSdk 34`, framework APIs only (no AndroidX), signed with the
+debug key so it sideloads directly.
 
-## Using it on a phone
+> The APK is for your own phone. The ALLEN wordmark, launcher icon and subject
+> artwork belong to Allen — fine for private testing, not for publishing.
+
+## Database
+
+Content lives in a real SQLite database, on both editions:
+
+| Edition | File |
+| --- | --- |
+| `npm start` | `allenc/data/allenc.db` |
+| Android app | `/data/data/com.allenc.study/databases/allenc.db` |
+
+Tables: `subjects`, `chapters`, `lectures`, `announcements`, `settings`, `admin`,
+`meta`, `progress` — the schema is `allenc/lib/schema.sql` (the app ships the same
+file). Query it with anything:
+
+```bash
+sqlite3 allenc/data/allenc.db "SELECT s.name, COUNT(l.id) AS lectures
+  FROM subjects s LEFT JOIN lectures l ON l.subject_id = s.id
+  GROUP BY s.id ORDER BY s.ord;"
+```
+
+Node 22's built-in SQLite driver is used, so there is still nothing to `npm install`.
+If you have an older `data/db.json` it is imported automatically on first start and
+renamed to `db.json.migrated`. Want Postgres/MySQL instead? The queries are confined
+to `lib/db.js` — say the word and I will add a driver.
+
+## Tests
+
+The on-device stack is tested without a phone: the suites start from a real
+SQLite database and a stand-in for the Android bridge, then drive the shipped
+JavaScript exactly as the APK does.
+
+```bash
+cd allenc
+npm install jsdom        # only dependency, only for tests
+npm test                 # 3 suites: backend, student app, admin panel
+```
+
+They cover the access gate, seeding, CRUD for every entity, cascade deletes,
+uploads, password changes (PBKDF2), the phone file picker, the settings screen and
+the admin panel's lecture form saving into SQLite.
+
+## Using it in a browser / on a phone as a PWA
 
 1. Host it where Node runs (VPS, Render, Railway, Fly.io…) **behind HTTPS** — the
    install prompt and offline caching need a secure origin. `localhost` works too.
@@ -195,17 +245,19 @@ Keep `data/` and `uploads/` on a volume so content survives redeploys.
 |---|---|
 | `PORT` | Port to listen on (default `3000`) |
 | `HOST` | Bind address (default `0.0.0.0`) |
-| `ALLENC_ADMIN_PASSWORD` | Password used **on first run** when `data/db.json` is created |
+| `ALLENC_ADMIN_PASSWORD` | Password used **on first run** when `data/allenc.db` is created |
+| `ALLENC_DB` | Path to the SQLite file (default `data/allenc.db`) |
 | `SESSION_SECRET` | HMAC key for session cookies (otherwise generated into `data/.session-secret`) |
 
 ### Backup / move
 
-Copy `data/db.json` and `uploads/`. That's the whole database; `db.json` is readable
+Copy `data/allenc.db` and `uploads/`. That's the whole database — open it with any
+SQLite tool, or `sqlite3 data/allenc.db .dump > backup.sql`; it is readable
 JSON, so you can hand-edit content too (stop the server first).
 
 ### Forgot the admin password?
 
-Stop the server, delete the `"admin"` block from `data/db.json`, start again — a new
+Stop the server, run `sqlite3 data/allenc.db "DELETE FROM admin;"`, start again — a new
 starter password (`allen2026`, or `ALLENC_ADMIN_PASSWORD`) is created. Content is
 untouched.
 
@@ -219,7 +271,7 @@ untouched.
   12 MB, stored under random names in `uploads/`, and served with `nosniff`.
 * Path traversal is blocked for both static files and uploads.
 * `data/.session-secret` is gitignored — don't publish it, and don't commit
-  `data/db.json` to a public repo if your access code should stay private.
+  `data/allenc.db` to a public repo if your access code should stay private.
 * The admin panel is at `/admin`; the password is the only gate, so make it strong
   even for a private test build.
 
