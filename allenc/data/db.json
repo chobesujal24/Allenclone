@@ -1,27 +1,27 @@
 {
   "version": 1,
-  "createdAt": "2026-12-25T04:45:12.642Z",
-  "updatedAt": "2026-12-25T04:45:55.984Z",
+  "createdAt": "2026-12-25T04:51:04.148Z",
+  "updatedAt": "2026-12-25T04:51:04.194Z",
   "admin": {
-    "salt": "8a9e34523dcdd52c7e5df69f690b7f77",
-    "passwordHash": "0219c234091f914f9050eb352b906ca76a5ede38fb20add3c69d8314acd48c638b6f1a184d9883a7be2d391598839a5f5ffe8f0fd20ffe8f80271b419eca33c0",
+    "salt": "3de9c6b8874f3a18211842ab57d6b5ee",
+    "passwordHash": "dd3d7b7d90420eaebca2e5aab37dfb361f2ddf637775b275bf6765812a12ce2247a54064f2baff6f1c4e65bee0f48fc4d98572e7f7148a630c0c09be2d8e4767",
     "mustChange": true,
-    "updatedAt": "2026-12-25T04:45:12.642Z"
+    "updatedAt": "2026-12-25T04:51:04.148Z"
   },
   "settings": {
-    "appName": "AllenC",
-    "tagline": "Lectures, notes and practice — all in one place.",
+    "appName": "ALLEN",
+    "tagline": "Learn. Practice. Succeed.",
     "requireCode": true,
     "accessCode": "ALNC-2026",
     "support": "Reach out to your mentor for access or content requests.",
-    "updatedAt": "2026-12-25T04:45:12.642Z"
+    "updatedAt": "2026-12-25T04:51:04.148Z"
   },
   "subjects": [
     {
       "id": "sub_physics",
       "name": "Physics",
       "icon": "physics",
-      "color": "#2F6BFF",
+      "color": "#005AA9",
       "description": "Mechanics, electricity, optics and modern physics.",
       "order": 1,
       "visible": true
@@ -30,7 +30,7 @@
       "id": "sub_chemistry",
       "name": "Chemistry",
       "icon": "chemistry",
-      "color": "#0FA97B",
+      "color": "#0F9D6B",
       "description": "Physical, organic and inorganic chemistry.",
       "order": 2,
       "visible": true
@@ -39,7 +39,7 @@
       "id": "sub_maths",
       "name": "Mathematics",
       "icon": "maths",
-      "color": "#7A4DF0",
+      "color": "#6C4BD8",
       "description": "Algebra, calculus, coordinate geometry and more.",
       "order": 3,
       "visible": true
@@ -48,7 +48,7 @@
       "id": "sub_biology",
       "name": "Biology",
       "icon": "biology",
-      "color": "#E45B7C",
+      "color": "#E4457A",
       "description": "Botany, zoology and human physiology.",
       "order": 4,
       "visible": true
@@ -145,8 +145,8 @@
       "published": true,
       "order": 1,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     },
     {
       "id": "lec_phy_2",
@@ -164,8 +164,8 @@
       "published": true,
       "order": 2,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     },
     {
       "id": "lec_chem_1",
@@ -183,8 +183,8 @@
       "published": true,
       "order": 1,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     },
     {
       "id": "lec_chem_2",
@@ -202,8 +202,8 @@
       "published": true,
       "order": 2,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     },
     {
       "id": "lec_math_1",
@@ -221,8 +221,8 @@
       "published": true,
       "order": 1,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     },
     {
       "id": "lec_math_2",
@@ -240,8 +240,8 @@
       "published": true,
       "order": 2,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     },
     {
       "id": "lec_bio_1",
@@ -259,8 +259,8 @@
       "published": true,
       "order": 1,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     },
     {
       "id": "lec_bio_2",
@@ -278,8 +278,8 @@
       "published": false,
       "order": 2,
       "scheduledAt": "",
-      "createdAt": "2026-12-25T04:45:12.642Z",
-      "updatedAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z",
+      "updatedAt": "2026-12-25T04:51:04.148Z"
     }
   ],
   "announcements": [
@@ -288,7 +288,7 @@
       "title": "Welcome to your study app",
       "body": "New lectures are added every week. Everything you see here is managed from the admin panel.",
       "active": true,
-      "createdAt": "2026-12-25T04:45:12.642Z"
+      "createdAt": "2026-12-25T04:51:04.148Z"
     }
   ]
 }

@@ -51,7 +51,14 @@ def colour(value, fallback=None):
     if v.lower() in ("#ffffff", "#fff", "white"):
         return "currentColor"
     if v.startswith("#") and len(v) == 9:  # #AARRGGBB
-        return "#" + v[3:]
+        alpha, rgb = v[1:3].lower(), v[3:]
+        if alpha == "00":
+            return "none"
+        if alpha == "ff":
+            return "#" + rgb
+        return "rgba(%d,%d,%d,%.3f)" % (
+            int(rgb[0:2], 16), int(rgb[2:4], 16), int(rgb[4:6], 16), int(alpha, 16) / 255.0
+        )
     return v
 
 

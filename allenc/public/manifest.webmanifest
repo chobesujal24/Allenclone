@@ -1,13 +1,13 @@
 {
-  "name": "AllenC — Lectures",
-  "short_name": "AllenC",
+  "name": "ALLEN — Lectures",
+  "short_name": "ALLEN",
   "description": "Lectures, notes and practice, managed from your own admin panel.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#ffffff",
-  "theme_color": "#5b45f5",
+  "theme_color": "#005aa9",
   "icons": [
     {
       "src": "/assets/img/icon-192.png",

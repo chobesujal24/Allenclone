@@ -1,22 +1,28 @@
-# AllenC — your lecture app, with your own admin panel
+# ALLEN — your lecture app, with your own admin panel
 
-A self-hosted study app in the spirit of the original: subject tiles, chapter-wise
-lectures, a video player, notes and progress — **except every subject, chapter and
-lecture is managed by you from an admin panel**. Publish a lecture and it appears in
-the app immediately, on every phone, with no app update or reinstall.
+A self-hosted study app that mirrors the ALLEN Digital look — the ALLEN wordmark,
+the launcher icon, the blue `#005AA9` palette, the app's own tab icons and the
+Plus Jakarta Sans typeface straight out of the build — **except every subject,
+chapter and lecture is managed by you from an admin panel**. Publish a lecture and
+it appears in the app immediately, on every phone, with no app update or reinstall.
 
-Runs on Node.js with **zero npm dependencies** (a small vendored HLS player is the
-only third-party front-end file).
+Built for **private use / personal testing on your own phone**.
+
+Runs on Node.js with **zero npm dependencies** (the only third-party front-end file
+is a vendored HLS player).
 
 ```
 allenc/
 ├── server.js              HTTP server + JSON API + auth
 ├── lib/                   store (data/db.json), auth (scrypt + HMAC cookies), seed content
 ├── public/                student app (index.html), admin panel (/admin), CSS/JS
-│   └── assets/subjects/   the app's original subject artwork, converted to SVG
+│   ├── assets/ui/         ALLEN wordmark, tab icons, UI glyphs (from the APK)
+│   ├── assets/subjects/   subject artwork (from the APK)
+│   ├── assets/img/        launcher icon + PWA icons
+│   └── assets/fonts/      Plus Jakarta Sans (from the APK)
 ├── data/db.json           ALL content + settings (back this up)
 ├── uploads/               thumbnails and PDFs uploaded from the admin panel
-└── tools/                 icon extraction + PWA icon rendering helpers
+└── tools/                 APK asset extraction scripts
 ```
 
 ## Quick start
@@ -35,84 +41,102 @@ npm start                 # or: node server.js
 
 Node 18+ is required (built and tested on Node 22). No `npm install` needed.
 
+## What matches the original app
+
+* **Logo & wordmark** — `public/assets/img/allen-round.png` is the APK's launcher
+  icon; `public/assets/ui/allen-wordmark.svg` is the real ALLEN wordmark,
+  converted from the APK's `ic_allen_text_logo` vector (rendered with a CSS mask, so
+  it tints blue in the app bar and white in the admin panel).
+* **App icon / splash** — the PWA icons and the splash screen use that same
+  launcher logo.
+* **Tab bar** — the four tabs use the app's own vectors: `ic_learn`,
+  `ic_course_selected`, `ic_book`, `ic_profile_selected` (Learn / Courses /
+  Lectures / Profile).
+* **Glyphs** — search, bell, back, play, clock, calendar, PDF, download, check,
+  filter, close come from the design-system set, not generic icons.
+* **Colour** — `#005AA9`, sampled from the launcher icon; `#0FBDF2` cyan accent
+  taken from the app's own login artwork. Light neutral canvas, white cards.
+* **Type** — Plus Jakarta Sans (regular/medium/semibold/bold), shipped in the APK.
+* **Subject artwork** — the app's `ic_physics_*`, `ic_chemistry_*`, `ic_maths_*`,
+  `ic_biology_*` icons (plus botany, zoology, English, computer science, …), tinted
+  on each subject colour exactly like the app does it.
+
+### Regenerating the assets
+
+Point the scripts at an extracted APK (e.g. `unzip base.apk -d /tmp/apk`):
+
+```bash
+python3 tools/extract-ui-assets.py    /tmp/apk   # wordmark, tab bar + UI icons
+python3 tools/extract-subject-icons.py /tmp/apk  # 16 subject icon families (filled + outline)
+```
+
+Both scripts handle Android `#AARRGGBB` colours (including `#00000000`
+transparent fills used by the stroke icons) and map white/black to `currentColor`
+so the web UI can tint them. If Allen ships new artwork, re-run them and the app
+picks it up.
+
+The PWA icons are cut from the APK's launcher icon:
+
+```bash
+convert ic_allen_logo_round.webp -resize 192x192 icon-192.png
+convert ic_allen_logo_round.webp -resize 512x512 icon-512.png
+convert ic_allen_logo_round.webp -resize 358x358 -background '#005AA9' \
+        -gravity center -extent 512x512 icon-maskable-512.png
+```
+
 ## What you control from the admin panel
 
 **Overview** — counts, drafts, scheduled sessions, lectures that are published but
 missing a video, the current access code, and a link to preview the app.
 
 **Subjects** — name, description, tile colour, display order, show/hide. Artwork is
-picked from the app's own subject icon set (see below) or any image you upload.
+picked from the app's own subject icon set or any image you upload.
 
 **Chapters** — grouped under a subject, ordered, so lectures sit under topics such
 as "Kinematics".
 
-**Lectures** — the main screen. For each lecture you set:
+**Lectures** — title, subject, chapter, faculty, duration, description, plus:
 
-* title, subject, chapter, faculty, duration, description
-* format + link: **YouTube** (any watch / youtu.be / shorts link plays inline),
-  **MP4**, **HLS (.m3u8)**, **PDF / notes**, **external link**, or *no video yet*
-  (students see a "video coming soon" card)
+* format + link: **YouTube** (watch / youtu.be / shorts plays inline), **MP4**,
+  **HLS (.m3u8)**, **PDF / notes**, **external link**, or *no video yet*
 * thumbnail (upload or URL), notes PDF (upload or URL)
 * free flag, published/draft toggle, scheduled start time, display order
 
-**Announcements** — a short banner on the student home screen.
+**Announcements** — a short banner on the student home screen (rendered in the
+app's blue tint style).
 
-**Settings** — app name, tagline, support note, student access code, whether the
-code is required, and your admin password.
+**Settings** — app name (defaults to `ALLEN`), tagline, support note, student
+access code, whether the code is required, and your admin password.
 
 Deleting a subject removes its chapters and lectures; deleting a chapter removes its
 lectures. Both ask for confirmation first.
-
-## The "exact same picture of the subjects"
-
-The subject artwork in the student app is the **original vector artwork from the
-uploaded Android build** — `ic_physics_*`, `ic_chemistry_*`, `ic_maths_*`,
-`ic_biology_*` and friends. `tools/extract-subject-icons.py` reads an extracted APK
-and converts the 24×24 VectorDrawables to SVG without redrawing anything:
-
-```bash
-python3 tools/extract-subject-icons.py /path/to/extracted-apk-root
-# -> public/assets/subjects/*.svg  (+ *-outline.svg stroke variants)
-```
-
-Sixteen icon families are included (physics, chemistry, physical/organic/inorganic
-chemistry, maths, biology, botany, zoology, English, Hindi-English, physical science,
-social science, computer science, life science, general). The admin icon picker shows
-all of them, and colours each tile with your chosen subject colour. The icons are
-drawn as CSS masks tinted by `currentColor`, exactly like the app tints them white on
-coloured tiles.
 
 ## Feasibility: why this is an app you control, not a patched APK
 
 We checked whether the uploaded APK (`base.apk` + the arm64/en/xxhdpi splits) could
 simply be edited so its content came from your own admin panel. Short answer: **no,
-not realistically** — and the check is documented here so you can see why:
+not realistically** — and the check is documented so you can see why:
 
 * The app is native Kotlin/Compose, R8-obfuscated, and **fully server-driven**:
-  subjects, batches and lectures come from Allen's own APIs at runtime. The APK only
+  subjects, batches and lectures come from Allen's APIs at runtime. The APK only
   contains the shell, not the lecture catalogue.
 * It ships **SSL certificate pinning** and **root detection** (strings
   `sslPinning`, `CLEVERTAP_SSL_PINNING`, `ROOT_DETECTED`), so redirecting its traffic
   to your server breaks the client immediately.
-* It is **signed**; modifying resources/code means re-signing with a different key,
-  which fails Play Integrity/signature checks and is exactly the kind of tampering
-  that app licences forbid. No Android SDK/Java toolchain is available in this
-  environment anyway (no `apktool`, `aapt2`, `zipalign`, `keytool`).
-* Even if it worked, you would be shipping Allen's copyrighted app and branding, and
-  every content change would still be locked behind an API you don't own.
-
-So the app here is a **clean, self-hosted implementation of the same experience** you
-can actually control end-to-end, plus your own admin panel. It installs to a phone
-home screen as a PWA and needs no app store.
+* It is **signed**; modifying resources or code means re-signing with a different
+  key, which fails integrity checks. No Android SDK/Java toolchain is available
+  here anyway (no `apktool`, `aapt2`, `zipalign`, `keytool`).
+* So the only practical route to "same look, my content" is a clean implementation
+  that reuses the visual assets — which is exactly what this folder is.
 
 ## Using it on a phone
 
-1. Host it anywhere Node runs (VPS, Render, Railway, Fly.io…) **behind HTTPS** — the
-   install prompt and offline caching require a secure origin. `localhost` also works.
-2. Open the URL on the phone → browser menu → **Add to Home screen**. It then behaves
-   like an app: full screen, own icon, remembers your session.
-3. Share the URL and the access code with your students. They enter a name + code
-   once; progress (completed lectures) is kept per device.
+1. Host it where Node runs (VPS, Render, Railway, Fly.io…) **behind HTTPS** — the
+   install prompt and offline caching need a secure origin. `localhost` works too.
+2. Open the URL on the phone → browser menu → **Add to Home screen**. It then runs
+   full-screen with the ALLEN icon, like an installed app.
+3. Share the URL + access code with anyone you want to test with. Progress is kept
+   per device.
 
 ### Docker (optional)
 
@@ -121,7 +145,7 @@ docker build -t allenc .
 docker run -p 3000:3000 -v "$PWD/data:/app/data" -v "$PWD/uploads:/app/uploads" allenc
 ```
 
-Keep `data/` and `uploads/` on a volume so your content survives redeploys.
+Keep `data/` and `uploads/` on a volume so content survives redeploys.
 
 ## Configuration
 
@@ -134,8 +158,8 @@ Keep `data/` and `uploads/` on a volume so your content survives redeploys.
 
 ### Backup / move
 
-Copy `data/db.json` and `uploads/`. That's the whole database. `data/db.json` is
-readable JSON, so you can also hand-edit content (stop the server first).
+Copy `data/db.json` and `uploads/`. That's the whole database; `db.json` is readable
+JSON, so you can hand-edit content too (stop the server first).
 
 ### Forgot the admin password?
 
@@ -154,16 +178,16 @@ untouched.
 * Path traversal is blocked for both static files and uploads.
 * `data/.session-secret` is gitignored — don't publish it, and don't commit
   `data/db.json` to a public repo if your access code should stay private.
-* The admin panel is intentionally reachable at `/admin`; the password is the only
-  gate, so choose a strong one.
+* The admin panel is at `/admin`; the password is the only gate, so make it strong
+  even for a private test build.
 
 ## Content & licensing
 
-* This project is your own implementation; it is **not** Allen's app and shares no
-  code with it. The name/branding in the UI ("AllenC") is generic and can be changed
-  in Settings.
-* Subject icons were converted from the APK **you supplied** to reproduce the look you
-  asked for. They remain Allen's artwork — use this build privately, and replace the
-  artwork in `public/assets/subjects/` if you intend to distribute it publicly.
-* Fonts: Plus Jakarta Sans (SIL Open Font License), taken from the same APK.
+* This is **not** Allen's app and shares no code with it — it is an independent
+  implementation that reproduces the look for personal testing only.
+* The ALLEN wordmark, launcher icon, tab icons and subject artwork were converted
+  from the APK **you supplied**, and remain Allen's trademarks/copyright. Keep this
+  build for your own private use; don't distribute it publicly or commercially, and
+  swap the artwork in `public/assets/` if you ever do.
+* Fonts: Plus Jakarta Sans (SIL Open Font License), from the same APK.
 * HLS playback uses hls.js (Apache-2.0) — see `public/js/hls.LICENSE.txt`.

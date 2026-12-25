@@ -128,8 +128,11 @@ function renderLogin(message = '') {
       <div class="login-card">
         <div class="login-art">
           <div class="brand-mark">
-            <span class="glyph">${svgIcon('layers', 'icon icon-sm')}</span>
-            <span>AllenC<small style="display:block;font-size:10px;opacity:.6;letter-spacing:.08em">CONTROL ROOM</small></span>
+            <span class="glyph" style="overflow:hidden;background:#fff"><img src="/assets/img/allen-round.png" alt="" style="width:100%;height:100%;object-fit:cover" /></span>
+            <span>
+              <span class="wordmark" style="height:17px;width:58px" role="img" aria-label="ALLEN"></span>
+              <small style="display:block;font-size:10px;opacity:.65;letter-spacing:.1em;margin-top:3px">CONTROL ROOM</small>
+            </span>
           </div>
           <div>
             <h2>Your lectures.<br />Your rules.</h2>
@@ -199,7 +202,7 @@ function renderShell() {
     <div class="layout">
       <aside class="sidebar">
         <div class="brand">
-          <span class="glyph">${svgIcon('layers', 'icon icon-sm')}</span>
+          <span class="glyph"><img src="/assets/img/allen-round.png" alt="" /></span>
           <span>${esc(d.settings.appName)}<small>Admin panel</small></span>
         </div>
         <div class="nav-label">Manage</div>

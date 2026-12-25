@@ -22,8 +22,8 @@ function defaults(data) {
   data.version = data.version || 1;
   data.admin = data.admin || {};
   data.settings = {
-    appName: 'AllenC',
-    tagline: 'Lectures, notes and practice — all in one place.',
+    appName: 'ALLEN',
+    tagline: 'Learn. Practice. Succeed.',
     requireCode: true,
     accessCode: 'ALNC-2026',
     support: '',

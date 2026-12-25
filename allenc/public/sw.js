@@ -1,5 +1,5 @@
 /* AllenC service worker — network first, cache as an offline fallback. */
-const CACHE = 'allenc-v1';
+const CACHE = 'allenc-v2';
 const SHELL = [
   '/',
   '/css/app.css',
