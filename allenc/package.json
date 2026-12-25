@@ -1,0 +1,20 @@
+{
+  "name": "allenc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A self-hosted lecture app with an admin panel. Unlimited subjects, chapters and lectures, managed entirely by you.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "db:stats": "node --disable-warning=ExperimentalWarning -e \"console.log(require('./lib/store').load() \\u0026\\u0026 require('./lib/store').stats())\"",
+    "test": "node --disable-warning=ExperimentalWarning tests/native-backend.js && node --disable-warning=ExperimentalWarning tests/native-ui.js && node --disable-warning=ExperimentalWarning tests/native-admin.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
+}
