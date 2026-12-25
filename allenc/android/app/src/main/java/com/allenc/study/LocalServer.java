@@ -223,7 +223,7 @@ final class LocalServer {
             throws IOException {
         long size = file.length();
         if (size == 0) {
-            writeHead(out, 200, mimeOf(file.getName()), 0, 0, 0);
+            writeHead(out, 200, mimeOf(file.getName()), 0, 0);
             return;
         }
         long[] span = span(size, rangeStart, rangeEnd);
@@ -251,7 +251,7 @@ final class LocalServer {
     private void writeBytes(OutputStream out, byte[] body, String mime, boolean head,
                             long rangeStart, long rangeEnd) throws IOException {
         if (body.length == 0) {
-            writeHead(out, 200, mime, 0, 0, 0);
+            writeHead(out, 200, mime, 0, 0);
             return;
         }
         long[] span = span(body.length, rangeStart, rangeEnd);
