@@ -129,6 +129,48 @@ not realistically** — and the check is documented so you can see why:
 * So the only practical route to "same look, my content" is a clean implementation
   that reuses the visual assets — which is exactly what this folder is.
 
+## Android APK
+
+`allenc/build/ALLEN-1.0-debug.apk` (~52 KB) is a native Android shell that opens
+your app. It is deliberately tiny because the app is **server-driven**: lectures,
+subjects and settings live on your Node server, so publishing a lecture never
+requires rebuilding or reinstalling the APK.
+
+**Install it**
+
+1. Copy/download `ALLEN-1.0-debug.apk` to the phone (or open the repo file on the
+   phone and download it).
+2. Tap it → allow *Install unknown apps* for your browser/file manager → Install.
+3. Launch **ALLEN**.
+
+**Connect it to your content**
+
+1. On a computer, run `npm start` inside `allenc/`.
+2. Find that computer's Wi-Fi IP (`ipconfig` on Windows, `ipconfig getifaddr en0`
+   on macOS, `hostname -I` on Linux).
+3. In the app, enter `http://<that-ip>:3000` (for example `http://192.168.1.5:3000`)
+   and tap **Open**. It is remembered; change it any time from the ⋮ menu.
+4. Phone and computer must be on the same Wi-Fi. If you deploy the server to a
+   host (Render/Railway/VPS with HTTPS), just paste that URL instead and it works
+   from anywhere.
+
+The ⋮ menu also has **Open admin panel**, so you can manage lectures from the phone.
+
+**Rebuild the APK**
+
+`.github/workflows/build-apk.yml` builds it on every push (GitHub Actions →
+*Build APK*) and commits the result back to `allenc/build/`. Locally, with an
+Android SDK installed:
+
+```bash
+cd allenc/android && gradle assembleDebug
+# app/build/outputs/apk/debug/app-debug.apk
+```
+
+The shell uses only framework APIs (no AndroidX), `minSdk 23`, `targetSdk 34`, and
+allows cleartext HTTP so it can reach your local server. Android 8+ recommended for
+the most current WebView rendering.
+
 ## Using it on a phone
 
 1. Host it where Node runs (VPS, Render, Railway, Fly.io…) **behind HTTPS** — the
