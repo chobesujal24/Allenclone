@@ -4,6 +4,7 @@ on:
   push:
     paths-ignore:
       - 'allenc/apk/**'
+      - 'allenc/ci-build-log.txt'
       - '**/*.md'
   workflow_dispatch:
 
@@ -19,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -30,19 +33,36 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build debug APK
-        run: gradle -p allenc/android assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle -p allenc/android assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee ci-build-log.txt
+          rm -f ci-build-log.txt
+
+      # Keeps the compile errors readable from the branch when the log service
+      # is not reachable, and gives the repo a record of the last failure.
+      - name: Commit the build log when something breaks
+        if: failure()
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp ci-build-log.txt allenc/ci-build-log.txt || true
+          git add -f allenc/ci-build-log.txt
+          git commit -m "ci: build log for the failed APK build [skip ci]" || true
+          git push || true
 
       - name: Publish APK into the repo
         run: |
           set -e
           mkdir -p allenc/apk
-          cp allenc/android/app/build/outputs/apk/debug/app-debug.apk allenc/apk/ALLEN-1.0-debug.apk
-          ls -lh allenc/apk/ALLEN-1.0-debug.apk
+          cp allenc/android/app/build/outputs/apk/debug/app-debug.apk allenc/apk/ALLEN-1.1-debug.apk
+          rm -f allenc/apk/ALLEN-1.0-debug.apk
+          ls -lh allenc/apk/ALLEN-1.1-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: ALLEN-apk
-          path: allenc/apk/ALLEN-1.0-debug.apk
+          path: allenc/apk/ALLEN-1.1-debug.apk
 
       - name: Commit the APK to this branch
         if: github.event_name == 'push'
@@ -50,10 +70,10 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add allenc/apk/ALLEN-1.0-debug.apk
+          git add -A allenc/apk
           if git diff --cached --quiet; then
             echo "APK unchanged, nothing to commit"
           else
-            git commit -m "build: ALLEN 1.0 debug APK [skip ci]"
+            git commit -m "build: ALLEN 1.1 standalone APK [skip ci]"
             git push
           fi
