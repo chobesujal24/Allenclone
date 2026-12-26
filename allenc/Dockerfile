@@ -6,8 +6,9 @@ WORKDIR /app
 COPY server.js package.json ./
 COPY lib ./lib
 COPY public ./public
-COPY data ./data
-COPY uploads ./uploads
+# data/ is gitignored (runtime DB + session secret). Create the mount points
+# instead of COPY-ing a directory that does not exist in a fresh clone.
+RUN mkdir -p data uploads
 
 ENV PORT=3000 \
     HOST=0.0.0.0 \

@@ -25,7 +25,7 @@ import java.util.List;
 final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "allenc.db";
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     private static final String[] TABLES = {
         "meta", "settings", "admin", "subjects", "chapters", "lectures", "announcements", "progress"
@@ -45,7 +45,16 @@ final class Db extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        applySchema(db);
+        // SQLiteOpenHelper wraps the entire upgrade in a transaction. Keep the
+        // previous single-profile rows until the active student claims them.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE lectures ADD COLUMN class_type TEXT NOT NULL DEFAULT 'offline'");
+            db.execSQL("ALTER TABLE progress RENAME TO progress_v1");
+            applySchema(db);
+            db.execSQL("INSERT INTO progress(id, lecture_id, percent, updated_at) "
+                    + "SELECT id, lecture_id, percent, updated_at FROM progress_v1");
+            db.execSQL("DROP TABLE progress_v1");
+        }
     }
 
     private void applySchema(SQLiteDatabase db) {
@@ -212,24 +221,27 @@ final class Db extends SQLiteOpenHelper {
     /** Rows of a table as a JSON array (query() wraps everything in {"rows": [...]}). */
     private JSONArray rowsOf(String table) throws Exception {
         JSONObject wrapped = new JSONObject(query("SELECT * FROM " + table, "[]"));
-        JSONArray rows = wrapped.optJSONArray("rows");
-        return rows == null ? new JSONArray() : rows;
+        if (wrapped.has("error")) throw new java.io.IOException(wrapped.getString("error"));
+        return wrapped.getJSONArray("rows");
     }
 
-    /** Writes the whole database to a JSON file the user can copy off the phone. */
+    File backupFile() {
+        File dir = context.getExternalFilesDir(null);
+        if (dir == null) dir = context.getFilesDir();
+        if (!dir.exists()) dir.mkdirs();
+        return new File(dir, "allen-backup.json");
+    }
+
+    /** Writes the whole database to a JSON file the owner can copy off the phone. */
     String exportJson() {
         try {
             JSONObject dump = new JSONObject();
-            dump.put("exportedAt", new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
-                    .format(new java.util.Date()));
+            dump.put("exportedAt", Bridge.nowIso());
             for (String table : TABLES) {
                 dump.put(table, rowsOf(table));
             }
 
-            File dir = context.getExternalFilesDir(null);
-            if (dir == null) dir = context.getFilesDir();
-            if (!dir.exists()) dir.mkdirs();
-            File target = new File(dir, "allen-backup.json");
+            File target = backupFile();
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
                 out.write(dump.toString(2).getBytes("UTF-8"));
             }

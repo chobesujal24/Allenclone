@@ -1,52 +1,35 @@
-/* AllenC service worker — network first, cache as an offline fallback. */
-const CACHE = 'allenc-v2';
-const SHELL = [
-  '/',
-  '/css/app.css',
-  '/js/app.js',
-  '/manifest.webmanifest',
-  '/assets/fonts/plusjakartasansregular.ttf',
-  '/assets/fonts/plusjakartasanssemibold.ttf',
-  '/assets/fonts/plusjakartasansbold.ttf',
-  '/assets/img/icon-192.png',
+'use strict';
+// Public shell only: never put a signed-in response, admin page or a student
+// API response in the Cache API. User-saved notes live in per-profile storage.
+const CACHE = 'allenc-shell-12';
+const shell = [
+  '/', '/css/shell.css', '/css/app.css', '/js/app.js', '/js/seed-data.js', '/js/catalog.js',
+  '/js/native.js', '/js/study.js', '/js/shell.js', '/manifest.webmanifest',
+  ...['regular','medium','semibold','bold'].map(w => `/assets/fonts/plusjakartasans${w}.ttf`),
+  '/assets/img/icon-192.png', '/assets/img/allen-round.png', '/assets/img/actions.svg',
+  '/assets/img/practice-target.svg', '/assets/img/squircle.svg',
 ];
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
-      .catch(() => {})
-      .then(() => self.skipWaiting())
-  );
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-self.addEventListener('fetch', (event) => {
-  const request = event.request;
-  if (request.method !== 'GET') return;
-
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/api/')) return;
-
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response && response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-        }
-        return response;
-      })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('/')))
-  );
+self.addEventListener('install',event => event.waitUntil((async () => {
+  await (await caches.open(CACHE)).addAll(shell);
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate',event => event.waitUntil((async () => {
+  for (const k of await caches.keys()) if (/^allenc-(shell-|v)/.test(k) && k !== CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch',event => {
+  const req = event.request;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin || req.method !== 'GET' || req.headers.has('Range')) return;
+  if (!shell.includes(url.pathname) && !/^\/(?:assets\/|index\.html$)/.test(url.pathname)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const res = await fetch(req);
+      if (res.ok) await cache.put(req,res.clone()).catch(() => {});
+      return res;
+    } catch {
+      return await cache.match(req) || (req.mode === 'navigate' && await cache.match('/')) || Response.error();
+    }
+  })());
 });

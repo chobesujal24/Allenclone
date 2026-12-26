@@ -71,7 +71,11 @@ final class Bridge {
 
     @JavascriptInterface
     public String exportBackup() {
-        return db.exportJson();
+        String result = db.exportJson();
+        try {
+            if (new JSONObject(result).optBoolean("ok")) activity.runOnUiThread(activity::offerBackupCopy);
+        } catch (Exception error) { return error(error); }
+        return result;
     }
 
     @JavascriptInterface
@@ -218,6 +222,7 @@ final class Bridge {
 
     /** Called by MainActivity after the user picks a file from storage. */
     String copyPickedFile(Uri uri, String kind) {
+        File partial = null;
         try {
             if (uri == null) return error("No file selected.");
             String displayName = uri.getLastPathSegment() == null ? "file" : uri.getLastPathSegment();
@@ -232,17 +237,20 @@ final class Bridge {
             if (!dir.exists()) dir.mkdirs();
             String name = System.currentTimeMillis() + "-" + Integer.toHexString(new SecureRandom().nextInt(0xFFFF)) + ext;
             File target = new File(dir, name);
+            partial = new File(dir, name + ".part");
             long total = 0;
             try (InputStream in = activity.getContentResolver().openInputStream(uri);
-                 FileOutputStream out = new FileOutputStream(target)) {
+                 FileOutputStream out = new FileOutputStream(partial)) {
                 if (in == null) return error("Could not read that file.");
                 byte[] buffer = new byte[64 * 1024];
                 int read;
                 while ((read = in.read(buffer)) != -1) {
+                    if (activity.importCancelled() || Thread.currentThread().isInterrupted()) return error("File import interrupted.");
                     out.write(buffer, 0, read);
                     total += read;
                 }
             }
+            if (total == 0 || !partial.renameTo(target)) return error("Could not save the selected file.");
             JSONObject result = new JSONObject();
             result.put("ok", true);
             result.put("url", "/uploads/" + name);
@@ -252,6 +260,8 @@ final class Bridge {
             return result.toString();
         } catch (Exception err) {
             return error(err);
+        } finally {
+            if (partial != null && partial.exists()) partial.delete();
         }
     }
 
@@ -284,7 +294,7 @@ final class Bridge {
 
     @JavascriptInterface
     public String pickFile(String kind) {
-        activity.launchFilePicker(kind == null ? "any" : kind);
+        activity.runOnUiThread(() -> activity.launchFilePicker(kind == null ? "any" : kind));
         return "1";
     }
 
@@ -314,12 +324,19 @@ final class Bridge {
     }
 
     @JavascriptInterface
+    public void setChrome(boolean light, boolean surface) {
+        activity.applyChrome(light, surface);
+    }
+
+    @JavascriptInterface
     public String serverUrl() {
         return activity != null ? activity.serverUrl() : "";
     }
 
     static String nowIso() {
-        return new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
+        SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return iso.format(new Date());
     }
 
     static String error(String message) {

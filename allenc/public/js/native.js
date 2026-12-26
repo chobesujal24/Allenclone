@@ -74,7 +74,7 @@
   function cleanUrl(value) {
     var s = String(value || '').trim();
     if (!s) return '';
-    if (/^(https?:|file:|content:|data:|\/uploads\/|\/assets\/)/i.test(s)) return s.slice(0, 600);
+    if (/^(https?:\/\/|\/uploads\/|\/assets\/)[^\s]+$/i.test(s)) return s.slice(0, 1200);
     return '';
   }
 
@@ -91,8 +91,11 @@
   /* ------------------------------------------------------------- seeding */
 
   function seedIfEmpty() {
-    var row = DB.one('SELECT COUNT(*) AS n FROM settings');
-    if (row && Number(row.n) > 0) return;
+    // Device preferences and the old localPort row are not content seeds.
+    if (DB.one("SELECT 1 FROM settings WHERE key = 'appName'") || DB.one('SELECT 1 FROM subjects LIMIT 1')) {
+      if (!adminExists()) bridge.setAdminPassword('allen2026');
+      return;
+    }
     var seed = window.ALLEN_SEED || { settings: {}, subjects: [], chapters: [], lectures: [], announcements: [] };
     var stamp = nowIso();
     var statements = [];
@@ -103,6 +106,7 @@
       ['requireCode', s.requireCode === false ? '0' : '1'],
       ['accessCode', s.accessCode || 'ALNC-2026'],
       ['support', s.support || ''],
+      ['workspace', window.AllenCatalog ? JSON.stringify(window.AllenCatalog.defaults) : ''],
     ].forEach(function (pair) {
       statements.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', pair]);
     });
@@ -120,7 +124,7 @@
     });
     (seed.lectures || []).forEach(function (x) {
       statements.push([
-        'INSERT OR REPLACE INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT OR REPLACE INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           x.id,
           x.subjectId || '',
@@ -139,6 +143,7 @@
           Number(x.order) || 0,
           stamp,
           stamp,
+          x.classType || 'offline',
         ],
       ]);
     });
@@ -164,19 +169,33 @@
   /* -------------------------------------------------------------- state */
 
   var STUDENT_KEY = 'allenc.student';
+  var KV_PREFIX = 'client.';
   var adminSession = { ok: false, mustChange: false };
 
-  function readStudent() {
-    try {
-      return JSON.parse(localStorage.getItem(STUDENT_KEY) || 'null');
-    } catch (err) {
-      return null;
-    }
+  // SQLite is authoritative, including a tombstone after logout. Migrate a
+  // previous same-origin value once, never silently write only to Web Storage.
+  function kvGet(key) {
+    var row = DB.one('SELECT value FROM settings WHERE key = ?', [KV_PREFIX + key]);
+    if (row) return row.value || null;
+    var previous = null;
+    try { previous = localStorage.getItem(key); } catch (_) { /* optional */ }
+    if (previous !== null) kvSet(key, previous);
+    return previous;
   }
+  function kvSet(key, value) {
+    DB.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [KV_PREFIX + key, String(value)]);
+    try { localStorage.removeItem(key); } catch (_) { /* optional */ }
+  }
+  function kvRemove(key) { kvSet(key, ''); }
+  window.__nativeKV = { get: kvGet, set: kvSet, remove: kvRemove };
 
+  function readStudent() {
+    var stored = kvGet(STUDENT_KEY);
+    try { return stored ? JSON.parse(stored) : null; } catch (_) { return null; }
+  }
   function writeStudent(value) {
-    if (value) localStorage.setItem(STUDENT_KEY, JSON.stringify(value));
-    else localStorage.removeItem(STUDENT_KEY);
+    if (value) kvSet(STUDENT_KEY, JSON.stringify(value));
+    else kvRemove(STUDENT_KEY);
   }
 
   function settingsMap() {
@@ -190,6 +209,7 @@
       requireCode: out.requireCode !== '0',
       accessCode: out.accessCode || '',
       support: out.support || '',
+      workspace: out.workspace || '',
     };
   }
 
@@ -199,8 +219,8 @@
 
   function isUnlocked(settings) {
     var student = readStudent();
-    if (!student) return false;
     if (!settings.requireCode) return true;
+    if (!student) return false;
     return String(student.code || '').toLowerCase() === String(settings.accessCode).toLowerCase();
   }
 
@@ -262,6 +282,7 @@
           thumbnail: r.thumbnail,
           notesUrl: r.notes_url,
           sourceType: r.source_type,
+          classType: r.class_type,
           sourceUrl: r.source_url,
           free: Number(r.free) === 1,
           published: Number(r.published) === 1,
@@ -299,6 +320,7 @@
         appName: settings.appName,
         tagline: settings.tagline,
         support: settings.support,
+        workspace: settings.workspace,
         requireCode: settings.requireCode,
       },
       subjects: subjects.map(function (s) {
@@ -343,12 +365,24 @@
 
   /* ------------------------------------------------------- normalisers */
 
+  /* Subject artwork may be one of the extracted icon names, a file picked on
+     the phone (/uploads/...), or a remote https:// image. */
+  function cleanIcon(value, fallback) {
+    var s = String(value === undefined || value === null ? '' : value).trim();
+    if (!s) return fallback || 'general';
+    if (/^[a-z0-9-]{1,40}$/i.test(s)) return s;
+    if (/^\/(?:uploads|assets)\/[a-z0-9_.\/-]+$/i.test(s) && !s.includes('..')) return s.slice(0, 600);
+    if (/^https:\/\/[^\s"'`]+$/i.test(s)) return s.slice(0, 600);
+    return fallback || 'general';
+  }
+
   function subjectFields(body, existing) {
     var name = body.name === undefined ? (existing && existing.name) || '' : str(body.name, 60);
     if (!name) throw fail(400, 'Subject name is required');
     return {
       name: name,
-      icon: /^[a-z0-9-]{1,40}$/i.test(String(body.icon || '')) ? String(body.icon) : (existing && existing.icon) || 'general',
+      icon: body.icon === undefined ? (existing && existing.icon) || 'general'
+        : cleanIcon(body.icon, (existing && existing.icon) || 'general'),
       color: color(body.color, (existing && existing.color) || '#005AA9'),
       description: body.description === undefined ? (existing && existing.description) || '' : str(body.description, 300),
       visible: body.visible === undefined ? !(existing && existing.visible === false) : bool(body.visible),
@@ -371,7 +405,6 @@
   }
 
   var SOURCE_TYPES = ['none', 'youtube', 'mp4', 'hls', 'link', 'pdf'];
-  var DURATIONS = ['', 'pdf'];
 
   function lectureFields(body, existing) {
     var title = body.title === undefined ? (existing && existing.title) || '' : str(body.title, 160);
@@ -380,17 +413,25 @@
     if (subjectId && !DB.one('SELECT id FROM subjects WHERE id = ?', [subjectId])) {
       throw fail(400, 'Pick a valid subject for this lecture');
     }
+    if (!subjectId) throw fail(400, 'Pick a valid subject for this lecture');
     var chapterId = body.chapterId === undefined ? (existing && existing.chapterId) || '' : str(body.chapterId, 60);
+    if (chapterId && !DB.one('SELECT id FROM chapters WHERE id = ? AND subject_id = ?', [chapterId,subjectId])) chapterId = '';
     var sourceType = str(body.sourceType, 20) || (existing && existing.sourceType) || 'none';
     if (SOURCE_TYPES.indexOf(sourceType) === -1) sourceType = 'none';
+    var sourceUrl = body.sourceUrl === undefined ? (existing && existing.sourceUrl) || '' : cleanUrl(body.sourceUrl);
+    if ((!existing || body.sourceType !== undefined || body.sourceUrl !== undefined) && sourceType !== 'none' && !sourceUrl) {
+      throw fail(400, 'Add a link for the selected lecture format');
+    }
     return {
       title: title,
       subjectId: subjectId,
       chapterId: chapterId,
       faculty: body.faculty === undefined ? (existing && existing.faculty) || '' : str(body.faculty, 80),
       description: body.description === undefined ? (existing && existing.description) || '' : str(body.description, 2000),
+      classType: ['offline','recorded','live'].indexOf(body.classType) >= 0 ? body.classType :
+        ((existing && existing.classType) || (sourceType === 'none' ? 'offline' : 'recorded')),
       sourceType: sourceType,
-      sourceUrl: body.sourceUrl === undefined ? (existing && existing.sourceUrl) || '' : cleanUrl(body.sourceUrl),
+      sourceUrl: sourceUrl,
       thumbnail: body.thumbnail === undefined ? (existing && existing.thumbnail) || '' : cleanUrl(body.thumbnail),
       notesUrl: body.notesUrl === undefined ? (existing && existing.notesUrl) || '' : cleanUrl(body.notesUrl),
       durationMin: body.durationMin === undefined ? (existing && existing.durationMin) || 0 : Math.max(0, int(body.durationMin, 0)),
@@ -417,8 +458,7 @@
     var nextId = id || newId('sub');
     var order = f.order || (Number(DB.one('SELECT COUNT(*) AS n FROM subjects').n) || 0) + 1;
     DB.run(
-      'INSERT INTO subjects (id, name, icon, color, description, ord, visible) VALUES (?, ?, ?, ?, ?, ?, ?) ' +
-        'ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, color = excluded.color, description = excluded.description, ord = excluded.ord, visible = excluded.visible',
+      'INSERT OR REPLACE INTO subjects (id, name, icon, color, description, ord, visible) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [nextId, f.name, f.icon, f.color, f.description, order, f.visible ? 1 : 0]
     );
     return { id: nextId, name: f.name, icon: f.icon, color: f.color, description: f.description, order: order, visible: f.visible };
@@ -436,8 +476,7 @@
     var nextId = id || newId('chap');
     var order = f.order || (Number(DB.one('SELECT COUNT(*) AS n FROM chapters WHERE subject_id = ?', [f.subjectId]).n) || 0) + 1;
     DB.run(
-      'INSERT INTO chapters (id, subject_id, title, description, ord) VALUES (?, ?, ?, ?, ?) ' +
-        'ON CONFLICT(id) DO UPDATE SET subject_id = excluded.subject_id, title = excluded.title, description = excluded.description, ord = excluded.ord',
+      'INSERT OR REPLACE INTO chapters (id, subject_id, title, description, ord) VALUES (?, ?, ?, ?, ?)',
       [nextId, f.subjectId, f.title, f.description, order]
     );
     return { id: nextId, subjectId: f.subjectId, title: f.title, description: f.description, order: order };
@@ -453,6 +492,7 @@
       faculty: existing.faculty,
       description: existing.description,
       sourceType: existing.source_type,
+      classType: existing.class_type,
       sourceUrl: existing.source_url,
       thumbnail: existing.thumbnail,
       notesUrl: existing.notes_url,
@@ -466,9 +506,8 @@
     var nextId = id || newId('lec');
     var order = f.order || (Number(DB.one('SELECT COUNT(*) AS n FROM lectures').n) || 0) + 1;
     DB.run(
-      'INSERT INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
-        'ON CONFLICT(id) DO UPDATE SET subject_id = excluded.subject_id, chapter_id = excluded.chapter_id, title = excluded.title, description = excluded.description, faculty = excluded.faculty, duration_min = excluded.duration_min, thumbnail = excluded.thumbnail, notes_url = excluded.notes_url, source_type = excluded.source_type, source_url = excluded.source_url, free = excluded.free, published = excluded.published, scheduled_at = excluded.scheduled_at, ord = excluded.ord, updated_at = excluded.updated_at',
+      'INSERT OR REPLACE INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         nextId,
         f.subjectId,
@@ -487,6 +526,7 @@
         order,
         (existing && existing.created_at) || stamp,
         stamp,
+        f.classType,
       ]
     );
     return Object.assign({ id: nextId }, f, { order: order });
@@ -499,8 +539,7 @@
     if (!title) throw fail(400, 'Give the announcement a title.');
     var nextId = id || newId('ann');
     DB.run(
-      'INSERT INTO announcements (id, title, body, active, created_at) VALUES (?, ?, ?, ?, ?) ' +
-        'ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, active = excluded.active',
+      'INSERT OR REPLACE INTO announcements (id, title, body, active, created_at) VALUES (?, ?, ?, ?, ?)',
       [
         nextId,
         title,
@@ -646,8 +685,8 @@
 
     if (pathname === '/api/admin/settings' && method === 'POST') {
       requireAdmin();
-      var current = settingsMap();
       var patch = [];
+      if (body.workspace !== undefined) patch.push(['workspace', JSON.stringify(window.AllenCatalog.read(body.workspace))]);
       if (body.appName !== undefined) {
         var appName = str(body.appName, 40);
         if (!appName) throw fail(400, 'The app needs a name.');
@@ -662,7 +701,7 @@
         patch.push(['accessCode', code2]);
       }
       var statements = patch.map(function (pair) {
-        return ['INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', pair];
+        return ['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', pair];
       });
       if (statements.length) DB.batch(statements);
       return { ok: true, settings: settingsMap() };
@@ -681,17 +720,31 @@
       return { ok: true };
     }
 
-    /* student progress lives on the device */
-    if (pathname === '/api/progress' && method === 'GET') {
-      var st = readStudent();
-      var key = 'allenc.progress.' + ((st && st.name) || 'guest');
-      var rows = [];
-      try {
-        rows = JSON.parse(localStorage.getItem(key) || '[]');
-      } catch (err) {
-        rows = [];
+    if (pathname === '/api/admin/backup' && method === 'POST') {
+      requireAdmin();
+      var exported = parse(bridge.exportBackup());
+      if (exported.error || !exported.ok) throw fail(500, exported.error || 'Backup failed.');
+      return exported;
+    }
+
+    if (pathname === '/api/progress') {
+      if (!isUnlocked(settingsMap())) throw fail(401, 'Please enter your access code.');
+      var studentKey = (readStudent() || {}).name || 'guest';
+      if (method === 'GET') {
+        DB.run("UPDATE OR IGNORE progress SET student = ? WHERE student = ''", [studentKey]);
+        return { progress: DB.all('SELECT lecture_id, percent, seconds, updated_at FROM progress WHERE student = ?', [studentKey])
+          .map(function (r) { return { lectureId: r.lecture_id, percent: Number(r.percent), seconds: Number(r.seconds), watched: Number(r.percent) >= 100, updatedAt: r.updated_at }; }) };
       }
-      return { progress: rows };
+      if (method === 'POST' || method === 'PUT') {
+        if (!Array.isArray(body.entries) || body.entries.length > 100) throw fail(400, 'Invalid progress');
+        var updates = body.entries.filter(function (entry) {return entry && entry.lectureId;}).map(function (entry) {
+          var lecture = str(entry.lectureId,80);
+          return ['INSERT OR REPLACE INTO progress (id, lecture_id, student, percent, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+            [JSON.stringify([studentKey, lecture]), lecture, studentKey, entry.watched ? 100 : Math.max(0, Math.min(int(entry.percent, 0), 100)), Math.max(0,int(entry.seconds,0)), entry.updatedAt || nowIso()]];
+        });
+        if (updates.length) DB.batch(updates);
+        return { ok: true };
+      }
     }
 
     throw fail(404, 'Unknown API route.');
@@ -712,7 +765,11 @@
       }
     }
     return new Promise(function (resolve, reject) {
-      // keep the same promise timing as fetch so the UI behaves identically
+      // A pagehide/visibilitychange flush must reach SQLite before teardown.
+      if (pathname === '/api/progress') {
+        resolve(route(pathname, method, body));
+        return;
+      }
       setTimeout(function () {
         try {
           resolve(route(pathname, method, body));
@@ -738,6 +795,7 @@
 
   window.__pickNativeFile = function (kind, targetId) {
     return new Promise(function (resolve) {
+      if (pendingPick) { resolve({error: 'A file is already being imported.'}); return; }
       pendingPick = { resolve: resolve, targetId: targetId, kind: kind };
       try {
         bridge.pickFile(kind || 'any');
@@ -759,29 +817,17 @@
         input.dispatchEvent(new Event('input', { bubbles: true }));
       }
       if (window.appToast) window.appToast('Added from your phone');
-      else if (window.adminToast) window.adminToast('Added from your phone');
     } else if (data && data.error && window.appToast) {
       window.appToast(data.error);
     }
     if (pick) pick.resolve(data || {});
   };
 
-  /* ------------------------------------------------ admin panel chrome */
-
-  document.addEventListener('DOMContentLoaded', function () {
-    if (!/admin\.html$/.test(location.pathname)) return;
-    var back = document.createElement('a');
-    back.href = '/';
-    back.textContent = '\u2190 Back to app';
-    back.setAttribute('style', [
-      'position:fixed', 'z-index:9999', 'top:10px', 'left:10px',
-      'background:#ffffff', 'color:#005aa9', 'font:600 12.5px/1 system-ui,sans-serif',
-      'padding:9px 13px', 'border-radius:999px',
-      'box-shadow:0 4px 14px rgba(6,25,42,.18)', 'text-decoration:none',
-    ].join(';'));
-    document.body.appendChild(back);
-    document.body.style.paddingTop = document.body.style.paddingTop || '0px';
-  });
+  // /admin and /admin.html share the same document. Use a real link there,
+  // not a new browsing context (native APIs have no HTTP endpoints).
+  if (/^\/admin(?:\.html)?\/?$/.test(location.pathname) && bridge.setChrome) {
+    bridge.setChrome(kvGet('allenc.theme') === 'light', false);
+  }
 
   window.__nativeRequest = request;
   window.__nativeDB = DB;

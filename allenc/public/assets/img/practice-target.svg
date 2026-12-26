@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1022" height="480" viewBox="0 0 1022 480">
+  <defs>
+    <pattern id="graph" patternUnits="userSpaceOnUse" width="96.5" height="93.6" patternTransform="translate(142 27) skewX(-15)">
+      <path d="M0 0H96.5M.5 0V93.6" fill="none" stroke="#67a79d" stroke-width="2.5" stroke-opacity=".087"/>
+    </pattern>
+    <linearGradient id="rim" x1=".82" y1=".08" x2=".15" y2=".93">
+      <stop stop-color="#0ac57e"/><stop offset=".36" stop-color="#01ad6d"/><stop offset="1" stop-color="#076043"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".85" y1=".1" x2=".17" y2=".88">
+      <stop stop-color="white"/><stop offset=".48" stop-color="#9ee3c8"/><stop offset="1" stop-color="#268864"/>
+    </linearGradient>
+    <linearGradient id="inside" x1=".83" y1="0" x2=".19" y2="1">
+      <stop stop-color="#6cdaaf"/><stop offset="1" stop-color="#138560"/>
+    </linearGradient>
+    <radialGradient id="lens"><stop offset=".12" stop-color="white" stop-opacity="0"/><stop offset=".64" stop-color="white" stop-opacity=".065"/><stop offset="1" stop-color="#c5f9e1" stop-opacity=".42"/></radialGradient>
+    <linearGradient id="star" x1=".28" y1=".15" x2=".95" y2=".8"><stop stop-color="#fff"/><stop offset="1" stop-color="#c8f7e2"/></linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="220%"><feGaussianBlur stdDeviation="17"/></filter>
+    <path id="spark" d="M0 -1C.38 -.27 .23 -.39 1 0 .24 .36 .38 .28 0 1 -.36 .26 -.25 .37 -1 0 -.25 -.34 -.38 -.26 0 -1"/>
+    <path id="gem" d="M0-57C16-17 17-16 57 0 17 16 16 17 0 57 -16 17 -17 16 -57 0 -17-16 -16-17 0-57"/>
+  </defs>
+  <path fill="#0c3736" d="M0 0h1022v480H0z"/><path fill="url(#graph)" d="M0 0h1022v480H0z"/>
+  <g fill="#075246" opacity=".75"><use href="#spark" transform="translate(932 142) scale(24)"/><use href="#gem" transform="translate(1022 323) scale(1.1)"/></g>
+  <circle fill="#032824" opacity=".56" filter="url(#shadow)" cx="813" cy="262" r="121"/>
+  <circle cx="816" cy="249.5" r="125.5" fill="url(#rim)"/>
+  <circle cx="816" cy="249.5" r="85.5" fill="url(#glass)"/>
+  <circle cx="814.4" cy="251.5" r="80.9" fill="url(#inside)"/>
+  <circle cx="814.4" cy="251.5" r="80.9" fill="url(#lens)"/>
+  <use href="#gem" transform="translate(816 249.5)" fill="url(#star)"/>
+  <path d="M816 193C831 233 834 233 873 249.5L815 250Z" fill="white" opacity=".17"/>
+  <path d="m811 250 49 82 5 12-3 17c-1 5 4 7 8 4l17-11c2-1 1-4-1-5l-20-15-5-6-45-75Z" fill="#003e2d" opacity=".28"/>
+  <path d="m811 248.5 35 20.9" fill="none" stroke="#06654c" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="m811 249.5 16 12.2 4-4Z" fill="#22b67e"/>
+  <path d="m827 261 5-6 17 9-6 9Z" fill="#0bb779"/>
+  <path d="m844 271 6-7 21 13c5 .5 14-5 17 3 2 5-1 7-5 10 3 5-1 11-7 10-3 0-6-6-8-11Z" fill="#00472d"/>
+  <path d="M844 271q-1-7 6-8l7 5-6 8Z" fill="#008c59"/>
+  <use href="#spark" transform="translate(731 377) scale(10)" fill="#096d54"/>
+</svg>

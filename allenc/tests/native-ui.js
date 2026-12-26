@@ -106,7 +106,7 @@ function scriptTags(html) {
   const gate = doc.querySelector('.gate');
   check('access-code gate shown on first run', Boolean(gate), doc.body.textContent.slice(0, 120));
 
-  const codeInput = doc.querySelector('input[name="code"], #access-code, input.input');
+  const codeInput = doc.querySelector('input[name="code"]');
   if (codeInput) {
     codeInput.value = 'ALNC-2026';
     codeInput.dispatchEvent(new window.Event('input', { bubbles: true }));
@@ -116,35 +116,60 @@ function scriptTags(html) {
     await sleep(900);
   }
 
-  check('home renders after unlocking', doc.querySelectorAll('.subject-card').length >= 4, doc.querySelectorAll('.subject-card').length);
-  check('lecture rows render', doc.querySelectorAll('.lecture-row').length > 0);
-  check('bottom nav visible', doc.getElementById('nav') && !doc.getElementById('nav').hidden);
+  check('home renders after unlocking', doc.querySelectorAll('.qa-grid .qa').length >= 7, doc.querySelectorAll('.qa').length);
+  check('quick action NEW badges render', doc.querySelectorAll('.qa-new-tag').length >= 1);
+  check('whats new pill renders', Boolean(doc.querySelector('.whatsnew')));
+  check('custom practice hero renders', Boolean(doc.querySelector('.hero')));
+  check('schedule lecture cards render', doc.querySelectorAll('.sched-card').length > 0);
+  check('split-pill bottom nav with centered diamond', Boolean(doc.querySelector('.nav .nav-center')) && doc.querySelectorAll('.nav .nav-pill').length === 2);
+  check('student session persisted in SQLite settings', Boolean(db.prepare("SELECT value FROM settings WHERE key = 'client.allenc.student'").get()));
 
-  /* profile → settings → admin */
+  /* study planner */
+  window.location.hash = '#/planner';
+  await sleep(250);
+  check('planner has month header', doc.getElementById('view').textContent.includes('Study Planner'));
+  check('planner has a 7-day week strip', doc.querySelectorAll('.week-day').length === 7);
+  check('planner shows active-day indicator', Boolean(doc.querySelector('.week-day.active')));
+  check('planner shows time-slotted cards', doc.querySelectorAll('.slot-card').length > 0);
+
+  /* class detail */
+  const lec = db.prepare("SELECT id FROM lectures WHERE title = 'OFFLINE PHYSICS CLASS'").get();
+  window.location.hash = '#/class/' + lec.id;
+  await sleep(250);
+  check('class detail shows subject kicker + title', Boolean(doc.querySelector('.class-kicker')) && Boolean(doc.querySelector('.class-title')));
+  check('class detail shows metadata rows', doc.querySelectorAll('.meta-row').length >= 3);
+  check('class detail shows the date badge', Boolean(doc.querySelector('.date-badge')));
+  check('no phantom player for a classroom-only lesson', !doc.querySelector('.player,.note-row'));
+  check('offline reference class has correct faculty and range', doc.querySelector('.class-meta').textContent.includes('Neeraj Kumar') && doc.querySelector('.class-meta').textContent.includes('11:30 AM - 1:00 PM'));
+  await window.__nativeRequest('/api/admin/login', {method:'POST',body:{password:'allen2026'}});
+  await window.__nativeRequest('/api/admin/lectures/'+lec.id, {method:'PUT',body:{sourceType:'mp4',sourceUrl:'/uploads/test.mp4',notesUrl:'/uploads/test.pdf'}});
+  await window.StudyApp.boot();
+  check('attached lecture and PDF render real controls', doc.querySelector('video.player[controls]')?.getAttribute('src') === '/uploads/test.mp4' && doc.querySelector('.note-row a')?.getAttribute('href') === '/uploads/test.pdf');
+  doc.querySelector('[data-action=mark]').click();
+  const saved=db.prepare('SELECT percent,student FROM progress WHERE lecture_id=?').get(lec.id);
+  check('mark complete reaches the enrolled student in SQLite', saved && saved.percent===100 && saved.student==='Aarav');
+  check('no simulated phone status bar in the app', !doc.querySelector('.device'));
+
+  /* profile */
   window.location.hash = '#/profile';
   await sleep(250);
   const profileText = doc.querySelector('#view').textContent;
+  check('profile shows enrolled student', profileText.includes('ENROLLED STUDENT'));
+  check('profile offers App Theme', profileText.includes('App Theme'));
+  check('profile offers the admin panel', profileText.includes('Admin Panel'));
+  check('profile offers JSON backup export', Boolean(doc.querySelector('[data-action="export"]')));
   check('profile offers Settings', profileText.includes('Settings'));
-  check('profile offers the admin panel', profileText.includes('Admin panel'));
+  check('profile has full-width setting rows', doc.querySelectorAll('.rows .row').length >= 10);
 
-  window.location.hash = '#/settings';
-  await sleep(250);
-  const settingsView = doc.getElementById('view');
-  check('settings screen opens', settingsView.textContent.includes('Open admin panel'));
-  check('settings reports on-device SQLite', settingsView.textContent.includes('SQLite'));
-  check('settings has a backup action', Boolean(settingsView.querySelector('[data-action="export-backup"]')));
-  check('settings has the admin launch button', Boolean(settingsView.querySelector('[data-action="open-admin"]')));
-  check('settings mentions phone storage', settingsView.textContent.includes('on this phone'));
-  check('no admin password hash rendered', !settingsView.innerHTML.includes('passwordHash'));
+  const before = doc.documentElement.getAttribute('data-theme');
+  doc.querySelector('[data-action="theme"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  check('App Theme toggle switches the theme', doc.documentElement.getAttribute('data-theme') !== before);
+  check('theme choice is persisted to SQLite', Boolean(db.prepare("SELECT value FROM settings WHERE key = 'client.allenc.theme'").get()));
+  doc.querySelector('[data-action="theme"]').dispatchEvent(new window.Event('click', { bubbles: true }));
 
-  /* the admin launcher points at the bundled admin page */
-  const originalLocation = window.location;
-  check('admin launcher targets admin.html in native mode', window.ALLEN_NATIVE === true);
-
-  /* progress still works offline */
   window.location.hash = '#/home';
   await sleep(200);
-  check('home still renders after navigating back', doc.querySelectorAll('.subject-card').length >= 4);
+  check('home still renders after navigating back', doc.querySelectorAll('.qa-grid .qa').length >= 7);
 
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);

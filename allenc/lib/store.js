@@ -96,7 +96,6 @@ function load() {
     db = defaults(seedData(pw.salt, pw.passwordHash));
     dbLayer.writeState(handle, db);
     console.log(`\n  Created ${path.relative(path.join(__dirname, '..'), DB_FILE)} (SQLite) with starter content.`);
-    console.log(`  Admin password: ${process.env.ALLENC_ADMIN_PASSWORD || 'allen2026'}`);
     console.log('  Change it from Admin → Settings after your first login.\n');
     return db;
   }
@@ -149,8 +148,37 @@ function stats() {
   return handle ? dbLayer.stats(handle) : null;
 }
 
+function readProgress(owner) {
+  return handle.prepare('SELECT lecture_id AS lectureId, percent, seconds, updated_at AS updatedAt FROM progress WHERE student = ?')
+    .all(owner).map(row => ({ ...row, watched: row.percent >= 100 }));
+}
+
+function writeProgress(owner, entries) {
+  const upsert = handle.prepare(`INSERT OR REPLACE INTO progress
+    (id, lecture_id, student, percent, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)`);
+  handle.exec('BEGIN');
+  try {
+    for (const entry of entries) {
+      upsert.run(`${owner}:${entry.lectureId}`, entry.lectureId, owner, entry.percent, entry.seconds, entry.updatedAt);
+    }
+    handle.exec('COMMIT');
+  } catch (error) {
+    handle.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function writeUpload(file, mime, bytes) {
+  const dir = path.join(__dirname, '..', 'uploads');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, file), bytes);
+}
+
 module.exports = {
   load,
+  readProgress,
+  writeProgress,
+  writeUpload,
   save,
   saveNow,
   close,

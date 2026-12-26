@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS lectures (
   duration_min INTEGER NOT NULL DEFAULT 0,
   thumbnail    TEXT NOT NULL DEFAULT '',
   notes_url    TEXT NOT NULL DEFAULT '',
+  class_type   TEXT NOT NULL DEFAULT 'offline',
   source_type  TEXT NOT NULL DEFAULT 'none',
   source_url   TEXT NOT NULL DEFAULT '',
   free         INTEGER NOT NULL DEFAULT 0,
@@ -72,7 +73,10 @@ CREATE TABLE IF NOT EXISTS announcements (
 
 CREATE TABLE IF NOT EXISTS progress (
   id         TEXT PRIMARY KEY,
-  lecture_id TEXT NOT NULL UNIQUE,
+  lecture_id TEXT NOT NULL,
+  student    TEXT NOT NULL DEFAULT '',
+  seconds    INTEGER NOT NULL DEFAULT 0,
   percent    INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT
+  updated_at TEXT,
+  UNIQUE(student, lecture_id)
 );

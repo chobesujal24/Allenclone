@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 475 267">
+  <defs>
+    <linearGradient id="bg" x1="0" x2="0" y2="1"><stop stop-color="#0a7381"/><stop offset="1" stop-color="#083d40"/></linearGradient>
+    <marker id="arrow" markerUnits="userSpaceOnUse" refX="6" refY="4" orient="auto-start-reverse" markerWidth="8" markerHeight="8"><path d="M0 0 8 4 0 8 1.6 4Z" fill="#dbeae7"/></marker>
+  </defs>
+  <path fill="url(#bg)" d="M0 0h475v267H0z"/>
+  <g font-family="Georgia,serif" font-style="italic" fill="#e8eddf">
+    <g stroke="#dbeae7" marker-start="url(#arrow)" marker-end="url(#arrow)" fill="none" stroke-width="1.7"><path d="M116 132H355"/><path d="M183 233V38"/></g>
+    <path d="M192 236C209 205 221 87 239 92C257 97 266 183 288 191C306 198 314 94 326 86" stroke="#edc60e" stroke-width="1.65" fill="none"/>
+    <g font-size="14"><text x="178" y="32">Y</text><text x="102" y="137">X′</text><text x="360" y="137">X</text><text x="176" y="251">Y′</text><text x="214" y="152">α</text><text x="255" y="152">β</text><text x="316" y="152">γ</text></g>
+    <text x="208" y="65" font-size="20">y = a(x - α)(x - β)(x - γ)</text>
+    <g fill="#2ee5d4"><circle cx="218" cy="132" r="4"/><circle cx="258" cy="132" r="4"/><circle cx="319" cy="132" r="4"/></g>
+  </g>
+</svg>

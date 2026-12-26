@@ -1,7 +1,13 @@
 node_modules
-data/.session-secret
-uploads/*
-!uploads/.gitkeep
+data
+uploads
+android
+apk
+tests
 tools
-*.log
 .git
+.env*
+*.db*
+*.keystore
+*.jks
+*.log

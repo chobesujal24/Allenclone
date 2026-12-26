@@ -10,6 +10,11 @@ const path = require('path');
 const SECRET_PATH = path.join(__dirname, '..', 'data', '.session-secret');
 let cachedSecret = null;
 
+// Hosts without a writable application directory can supply a durable secret.
+function useStoredSecret(value) {
+  if (!cachedSecret) cachedSecret = process.env.SESSION_SECRET || value;
+}
+
 function secret() {
   if (cachedSecret) return cachedSecret;
   if (process.env.SESSION_SECRET) {
@@ -98,6 +103,7 @@ function serializeCookie(name, value, opts = {}) {
 const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 
 module.exports = {
+  useStoredSecret,
   hashPassword,
   verifyPassword,
   signToken,
