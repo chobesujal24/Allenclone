@@ -80,3 +80,13 @@ CREATE TABLE IF NOT EXISTS progress (
   updated_at TEXT,
   UNIQUE(student, lecture_id)
 );
+
+-- Allie AI doubts (one row per doubt; the conversation is JSON in `data`)
+CREATE TABLE IF NOT EXISTS doubts (
+  id         TEXT PRIMARY KEY,
+  student    TEXT NOT NULL DEFAULT '',
+  status     TEXT NOT NULL DEFAULT 'thinking',
+  data       TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS doubts_student ON doubts(student, updated_at);

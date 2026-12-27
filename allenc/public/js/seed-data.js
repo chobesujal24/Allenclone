@@ -41,18 +41,66 @@
   ];
 
   var CHAPTERS = [
-    { id: 'chap_phy_1', subjectId: 'sub_physics', title: 'Units & Measurements', order: 1 },
-    { id: 'chap_phy_2', subjectId: 'sub_physics', title: 'Kinematics', order: 2 },
-    { id: 'chap_phy_3', subjectId: 'sub_physics', title: 'Laws of Motion', order: 3 },
-    { id: 'chap_chem_1', subjectId: 'sub_chemistry', title: 'Some Basic Concepts', order: 1 },
-    { id: 'chap_chem_2', subjectId: 'sub_chemistry', title: 'Atomic Structure', order: 2 },
-    { id: 'chap_chem_3', subjectId: 'sub_chemistry', title: 'Chemical Bonding', order: 3 },
-    { id: 'chap_math_1', subjectId: 'sub_maths', title: 'Sets & Functions', order: 1 },
-    { id: 'chap_math_2', subjectId: 'sub_maths', title: 'Trigonometry', order: 2 },
-    { id: 'chap_math_3', subjectId: 'sub_maths', title: 'Differentiation', order: 3 },
-    { id: 'chap_bio_1', subjectId: 'sub_biology', title: 'Cell: The Unit of Life', order: 1 },
-    { id: 'chap_bio_2', subjectId: 'sub_biology', title: 'Plant Physiology', order: 2 },
-    { id: 'chap_bio_3', subjectId: 'sub_biology', title: 'Human Physiology', order: 3 },
+    { id: 'chap_phy_1', subjectId: 'sub_physics', title: "Units And Dimensions, Basic Mathematics And Vectors", order: 1 },
+    { id: 'chap_phy_4', subjectId: 'sub_physics', title: "Work, Energy And Power", order: 2 },
+    { id: 'chap_phy_5', subjectId: 'sub_physics', title: "Circular Motion", order: 3 },
+    { id: 'chap_phy_6', subjectId: 'sub_physics', title: "Elasticity, Heat And Thermodynamics", order: 4 },
+    { id: 'chap_phy_2', subjectId: 'sub_physics', title: "Kinematics", order: 5 },
+    { id: 'chap_phy_7', subjectId: 'sub_physics', title: "Center Of Mass, Momentum And Collision", order: 6 },
+    { id: 'chap_phy_8', subjectId: 'sub_physics', title: "Fluid Mechanics", order: 7 },
+    { id: 'chap_phy_3', subjectId: 'sub_physics', title: "Newton's Laws Of Motion And Friction", order: 8 },
+    { id: 'chap_phy_9', subjectId: 'sub_physics', title: "Rotational Dynamics", order: 9 },
+    { id: 'chap_phy_10', subjectId: 'sub_physics', title: "Simple Harmonic Motion (SHM)", order: 10 },
+    { id: 'chap_chem_4', subjectId: 'sub_chemistry', title: "The S-Block Elements", order: 1 },
+    { id: 'chap_chem_5', subjectId: 'sub_chemistry', title: "Chemical Equilibrium", order: 2 },
+    { id: 'chap_chem_3', subjectId: 'sub_chemistry', title: "Chemical Bonding", order: 3 },
+    { id: 'chap_chem_6', subjectId: 'sub_chemistry', title: "The P-Block Elements ( Group 13–14)", order: 4 },
+    { id: 'chap_chem_2', subjectId: 'sub_chemistry', title: "Atomic Structure", order: 5 },
+    { id: 'chap_chem_1', subjectId: 'sub_chemistry', title: "Mole Concept", order: 6 },
+    { id: 'chap_chem_7', subjectId: 'sub_chemistry', title: "Electronic Displacement Effect", order: 7 },
+    { id: 'chap_chem_8', subjectId: 'sub_chemistry', title: "Environmental Chemistry", order: 8 },
+    { id: 'chap_chem_9', subjectId: 'sub_chemistry', title: "Geometrical Isomerism And Conformations", order: 9 },
+    { id: 'chap_chem_10', subjectId: 'sub_chemistry', title: "Structural Isomerism", order: 10 },
+    { id: 'chap_chem_11', subjectId: 'sub_chemistry', title: "IUPAC Nomenclature", order: 11 },
+    { id: 'chap_chem_12', subjectId: 'sub_chemistry', title: "Periodic Table And Periodicity", order: 12 },
+    { id: 'chap_chem_13', subjectId: 'sub_chemistry', title: "Gaseous State", order: 13 },
+    { id: 'chap_chem_14', subjectId: 'sub_chemistry', title: "Thermodynamics", order: 14 },
+    { id: 'chap_chem_15', subjectId: 'sub_chemistry', title: "Thermochemistry", order: 15 },
+    { id: 'chap_chem_16', subjectId: 'sub_chemistry', title: "Ionic Equilibrium", order: 16 },
+    { id: 'chap_chem_17', subjectId: 'sub_chemistry', title: "Redox Reactions", order: 17 },
+    { id: 'chap_chem_18', subjectId: 'sub_chemistry', title: "Hydrogen And Its Compounds", order: 18 },
+    { id: 'chap_chem_19', subjectId: 'sub_chemistry', title: "Hydrocarbons", order: 19 },
+    { id: 'chap_chem_20', subjectId: 'sub_chemistry', title: "Aromatic Compounds", order: 20 },
+    { id: 'chap_chem_21', subjectId: 'sub_chemistry', title: "Purification And Analysis Of Organic Compounds", order: 21 },
+    { id: 'chap_math_4', subjectId: 'sub_maths', title: "Sets", order: 1 },
+    { id: 'chap_math_2', subjectId: 'sub_maths', title: "Trigonometric Ratios And Identities", order: 2 },
+    { id: 'chap_math_1', subjectId: 'sub_maths', title: "Relations And Functions NCERT", order: 3 },
+    { id: 'chap_math_5', subjectId: 'sub_maths', title: "Basic Maths And Logarithm", order: 4 },
+    { id: 'chap_math_6', subjectId: 'sub_maths', title: "Quadratic Equations", order: 5 },
+    { id: 'chap_math_7', subjectId: 'sub_maths', title: "Sequence And Series", order: 6 },
+    { id: 'chap_math_8', subjectId: 'sub_maths', title: "Trigonometric Equations", order: 7 },
+    { id: 'chap_math_9', subjectId: 'sub_maths', title: "Solutions Of Triangle", order: 8 },
+    { id: 'chap_math_10', subjectId: 'sub_maths', title: "Straight Line", order: 9 },
+    { id: 'chap_math_11', subjectId: 'sub_maths', title: "Circle", order: 10 },
+    { id: 'chap_math_12', subjectId: 'sub_maths', title: "Parabola", order: 11 },
+    { id: 'chap_math_13', subjectId: 'sub_maths', title: "Ellipse", order: 12 },
+    { id: 'chap_math_14', subjectId: 'sub_maths', title: "Hyperbola", order: 13 },
+    { id: 'chap_math_15', subjectId: 'sub_maths', title: "Permutation And Combination", order: 14 },
+    { id: 'chap_math_16', subjectId: 'sub_maths', title: "Binomial Theorem", order: 15 },
+    { id: 'chap_math_17', subjectId: 'sub_maths', title: "Complex Numbers", order: 16 },
+    { id: 'chap_math_18', subjectId: 'sub_maths', title: "Linear Inequalities", order: 17 },
+    { id: 'chap_math_19', subjectId: 'sub_maths', title: "Mathematical Reasoning", order: 18 },
+    { id: 'chap_math_20', subjectId: 'sub_maths', title: "Statistics", order: 19 },
+    { id: 'chap_math_21', subjectId: 'sub_maths', title: "Probability", order: 20 },
+    { id: 'chap_math_22', subjectId: 'sub_maths', title: "Introduction To 3D Geometry", order: 21 },
+    { id: 'chap_math_23', subjectId: 'sub_maths', title: "Limits", order: 22 },
+    { id: 'chap_math_24', subjectId: 'sub_maths', title: "Continuity", order: 23 },
+    { id: 'chap_math_3', subjectId: 'sub_maths', title: "Differentiation", order: 24 },
+    { id: 'chap_math_25', subjectId: 'sub_maths', title: "Heights And Distances", order: 25 },
+    { id: 'chap_math_26', subjectId: 'sub_maths', title: "Principle Of Mathematical Induction", order: 26 },
+    { id: 'chap_bio_1', subjectId: 'sub_biology', title: "Cell: The Unit of Life", order: 1 },
+    { id: 'chap_bio_2', subjectId: 'sub_biology', title: "Plant Physiology", order: 2 },
+    { id: 'chap_bio_3', subjectId: 'sub_biology', title: "Human Physiology", order: 3 },
   ];
 
   var LECTURES = [
@@ -195,19 +243,26 @@
     const pad = n => String(n).padStart(2, '0');
     return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${time}:00`;
   }
-  LECTURES[1].scheduledAt = onDay(1, '10:00');
-  LECTURES[4].scheduledAt = onDay(1, '11:30');
   LECTURES.push(
-    { id: 'lec_maths', subjectId: 'sub_maths', title: 'OFFLINE MATH CLASS',
-      faculty: 'Amit Sharma', durationMin: 100, scheduledAt: onDay(0, '09:40'),
-      thumbnail: '/assets/img/polynomial.svg', classType: 'live', order: 1 },
-    { id: 'lec_physics', subjectId: 'sub_physics', title: 'OFFLINE PHYSICS CLASS',
-      faculty: 'Neeraj Kumar', durationMin: 90, scheduledAt: onDay(0, '11:30'),
-      thumbnail: '/assets/img/motion.svg', classType: 'offline', order: 2 },
-    { id: 'lec_chemistry', subjectId: 'sub_chemistry', title: 'OFFLINE CHEMISTRY CLASS',
-      faculty: 'Sanjeev Kumar', durationMin: 90, scheduledAt: onDay(0, '08:00'),
-      classType: 'recorded', order: 3 }
+    { id: 'lec_functions', subjectId: 'sub_maths', chapterId: 'chap_math_1', title: 'Understanding Functions: Types And Examples',
+      faculty: 'Mr. K. Verma', durationMin: 1, sourceType: 'mp4', sourceUrl: '/assets/lessons/functions.mp4', classType: 'recorded',
+      description: 'A one-minute sample recap: domain, codomain, one-one, onto and bijective functions.', thumbnail: '/assets/art/functions.webp', free: true, order: 3 },
+    { id: 'lec_backbonding', subjectId: 'sub_chemistry', chapterId: 'chap_chem_6', title: 'A-L01-Backbonding: Concept And Lewis Acids',
+      faculty: 'Ms. R. Iyer', durationMin: 1, sourceType: 'mp4', sourceUrl: '/assets/lessons/backbonding.mp4', classType: 'recorded',
+      description: 'A one-minute sample recap: back bonding in boron halides and trisilylamine.', thumbnail: '/assets/art/pblock.webp', free: true, order: 3 }
   );
+  // Three daily classroom slots for today and the next two days.
+  [0, 1, 2].forEach(function (day) {
+    var suffix = day ? '_d' + day : '';
+    LECTURES.push(
+      { id: 'lec_maths' + suffix, subjectId: 'sub_maths', title: 'OFFLINE MATH CLASS', faculty: 'Amit Sharma', durationMin: 100,
+        scheduledAt: onDay(day, day ? '09:45' : '09:40'), thumbnail: '/assets/art/maths-graph.webp', classType: 'live', order: 11 },
+      { id: 'lec_physics' + suffix, subjectId: 'sub_physics', title: 'OFFLINE PHYSICS CLASS', faculty: 'Neeraj Kumar', durationMin: 90,
+        scheduledAt: onDay(day, day ? '08:00' : '11:30'), thumbnail: '/assets/art/physics-track.webp', classType: 'offline', order: 10 },
+      { id: 'lec_chemistry' + suffix, subjectId: 'sub_chemistry', title: 'OFFLINE CHEMISTRY CLASS', faculty: 'Sanjeev Kumar', durationMin: 90,
+        scheduledAt: onDay(day, day ? '11:30' : '08:00'), thumbnail: '/assets/art/chemistry-atom.webp', classType: 'recorded', order: 12 }
+    );
+  });
   return {
     settings: {
       appName: 'ALLEN',

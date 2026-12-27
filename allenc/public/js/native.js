@@ -210,6 +210,9 @@
       accessCode: out.accessCode || '',
       support: out.support || '',
       workspace: out.workspace || '',
+      allie: out.allie || '',
+      feedback: out.feedback || '',
+      requests: out.requests || '',
     };
   }
 
@@ -335,8 +338,42 @@
     };
   }
 
+  function nativeActivity(rawSettings) {
+    ensureDoubts();
+    var rows = DB.all('SELECT lecture_id, student, percent FROM progress');
+    var lectureIds = new Set(DB.all('SELECT id FROM lectures').map(function (r) { return r.id; }));
+    var students = new Set(), byLecture = {}, completions = 0, entries = 0;
+    rows.forEach(function (r) {
+      if (!lectureIds.has(r.lecture_id)) return;
+      entries += 1;
+      if (r.student) students.add(r.student);
+      var pct = Number(r.percent) || 0;
+      if (pct >= 100) completions += 1;
+      var slot = byLecture[r.lecture_id] || (byLecture[r.lecture_id] = { viewers: 0, completed: 0, sum: 0, avgPercent: 0 });
+      slot.viewers += 1;
+      if (pct >= 100) slot.completed += 1;
+      slot.sum += pct;
+    });
+    Object.keys(byLecture).forEach(function (k) {
+      byLecture[k].avgPercent = Math.round(byLecture[k].sum / byLecture[k].viewers);
+      delete byLecture[k].sum;
+    });
+    var doubtsTotal = Number((DB.one('SELECT COUNT(*) AS n FROM doubts') || {}).n) || 0;
+    var doubtsWaiting = Number((DB.one("SELECT COUNT(*) AS n FROM doubts WHERE status = 'sent'") || {}).n) || 0;
+    var fb = [];
+    try { fb = JSON.parse((rawSettings && rawSettings.feedback) || '[]'); } catch (_) { fb = []; }
+    if (!Array.isArray(fb)) fb = [];
+    var ratingCount = fb.length;
+    var ratingAvg = ratingCount ? Number((fb.reduce(function (n, f) { return n + (Number(f.rating) || 0); }, 0) / ratingCount).toFixed(1)) : 0;
+    return { students: students.size, entries: entries, completions: completions, byLecture: byLecture, doubtsTotal: doubtsTotal, doubtsWaiting: doubtsWaiting, ratingCount: ratingCount, ratingAvg: ratingAvg };
+  }
+
   function adminPayload() {
-    var settings = settingsMap();
+    var rawSettings = settingsMap();
+    var activity = nativeActivity(rawSettings);
+    var settings = Object.assign({}, rawSettings);
+    if (window.AllieCore) settings.allie = JSON.stringify(window.AllieCore.masked(window.AllieCore.read(settings.allie)));
+    delete settings.feedback; delete settings.requests;
     var stats = {
       subjects: Number(DB.one('SELECT COUNT(*) AS n FROM subjects').n) || 0,
       chapters: Number(DB.one('SELECT COUNT(*) AS n FROM chapters').n) || 0,
@@ -351,6 +388,7 @@
       lectures: lecturesQuery(true),
       announcements: announcementsQuery(true),
       admin: { mustChange: adminSession.mustChange },
+      activity: activity,
       meta: {
         updatedAt: nowIso(),
         version: 1,
@@ -456,7 +494,7 @@
       order: Number(existing.ord),
     });
     var nextId = id || newId('sub');
-    var order = f.order || (Number(DB.one('SELECT COUNT(*) AS n FROM subjects').n) || 0) + 1;
+    var order = (body.order !== undefined || existing) ? f.order : (Number(DB.one('SELECT COUNT(*) AS n FROM subjects').n) || 0) + 1;
     DB.run(
       'INSERT OR REPLACE INTO subjects (id, name, icon, color, description, ord, visible) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [nextId, f.name, f.icon, f.color, f.description, order, f.visible ? 1 : 0]
@@ -474,7 +512,7 @@
       order: Number(existing.ord),
     });
     var nextId = id || newId('chap');
-    var order = f.order || (Number(DB.one('SELECT COUNT(*) AS n FROM chapters WHERE subject_id = ?', [f.subjectId]).n) || 0) + 1;
+    var order = (body.order !== undefined || existing) ? f.order : (Number(DB.one('SELECT COUNT(*) AS n FROM chapters WHERE subject_id = ?', [f.subjectId]).n) || 0) + 1;
     DB.run(
       'INSERT OR REPLACE INTO chapters (id, subject_id, title, description, ord) VALUES (?, ?, ?, ?, ?)',
       [nextId, f.subjectId, f.title, f.description, order]
@@ -504,7 +542,7 @@
     });
     var stamp = nowIso();
     var nextId = id || newId('lec');
-    var order = f.order || (Number(DB.one('SELECT COUNT(*) AS n FROM lectures').n) || 0) + 1;
+    var order = (body.order !== undefined || existing) ? f.order : (Number(DB.one('SELECT COUNT(*) AS n FROM lectures').n) || 0) + 1;
     DB.run(
       'INSERT OR REPLACE INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type) ' +
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -558,8 +596,8 @@
     var match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
     if (!match) throw fail(400, 'Unsupported file.');
     var mime = match[1].toLowerCase();
-    var allowed = { 'image/png': 1, 'image/jpeg': 1, 'image/jpg': 1, 'image/webp': 1, 'image/gif': 1, 'application/pdf': 1 };
-    if (!allowed[mime]) throw fail(415, 'Only PNG, JPG, WEBP, GIF or PDF files are supported.');
+    var allowed = { 'image/png': 1, 'image/jpeg': 1, 'image/jpg': 1, 'image/webp': 1, 'image/gif': 1, 'application/pdf': 1, 'video/mp4': 1, 'video/webm': 1, 'audio/mpeg': 1, 'audio/mp4': 1 };
+    if (!allowed[mime]) throw fail(415, 'Only PNG, JPG, WEBP, GIF, PDF, MP4, WEBM or MP3 files are supported.');
     var res = parse(bridge.saveUpload(String(body.filename || 'upload'), dataUrl));
     if (res.error) throw fail(400, res.error);
     return res;
@@ -611,7 +649,9 @@
     if (pathname === '/api/content' && method === 'GET') {
       var set = settingsMap();
       if (!isUnlocked(set)) throw fail(401, 'locked');
-      return publicContent();
+      var content = publicContent();
+      if (window.AllieCore) content.allie = window.AllieCore.publicView(window.AllieCore.read(set.allie));
+      return content;
     }
 
     if (pathname === '/api/admin/login' && method === 'POST') {
@@ -648,7 +688,7 @@
       var entity = crud[i];
       var single = new RegExp('^' + entity.match + '/([\\w-]+)$');
       var hit = single.exec(pathname);
-      if (hit) {
+      if (hit && hit[1] !== 'bulk') {
         requireAdmin();
         if (method === 'DELETE') {
           if (entity.table === 'subjects') {
@@ -704,7 +744,7 @@
         return ['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', pair];
       });
       if (statements.length) DB.batch(statements);
-      return { ok: true, settings: settingsMap() };
+      return { ok: true, settings: adminPayload().settings };
     }
 
     if (pathname === '/api/admin/password' && method === 'POST') {
@@ -725,6 +765,138 @@
       var exported = parse(bridge.exportBackup());
       if (exported.error || !exported.ok) throw fail(500, exported.error || 'Backup failed.');
       return exported;
+    }
+
+    if (pathname === '/api/admin/reorder' && method === 'POST') {
+      requireAdmin();
+      var table = { subjects: 'subjects', chapters: 'chapters', lectures: 'lectures' }[body.kind];
+      if (!table || !Array.isArray(body.ids)) throw fail(400, 'Invalid reorder request.');
+      var ordStmts = body.ids.map(function (rawId, i) {
+        return ['UPDATE ' + table + ' SET ord = ? WHERE id = ?', [i + 1, str(rawId, 80)]];
+      });
+      if (ordStmts.length) DB.batch(ordStmts);
+      return { ok: true };
+    }
+
+    if (pathname === '/api/admin/lectures/bulk' && method === 'POST') {
+      requireAdmin();
+      var idsArr = (Array.isArray(body.ids) ? body.ids : []).map(function (v) { return str(v, 80); }).filter(Boolean);
+      if (!idsArr.length) throw fail(400, 'Select at least one lecture.');
+      var act = str(body.action, 24);
+      var bulkStmts = [];
+      if (act === 'delete') {
+        idsArr.forEach(function (lid) { bulkStmts.push(['DELETE FROM lectures WHERE id = ?', [lid]]); });
+      } else if (act === 'publish' || act === 'unpublish') {
+        var pub = act === 'publish' ? 1 : 0;
+        idsArr.forEach(function (lid) { bulkStmts.push(['UPDATE lectures SET published = ?, updated_at = ? WHERE id = ?', [pub, nowIso(), lid]]); });
+      } else if (act === 'shift-days') {
+        var delta = Math.max(-365, Math.min(365, int(body.days, 1)));
+        idsArr.forEach(function (lid) {
+          var row = DB.one('SELECT scheduled_at FROM lectures WHERE id = ?', [lid]);
+          if (row && row.scheduled_at) {
+            var dt = new Date(row.scheduled_at);
+            if (isFinite(dt.getTime())) {
+              dt.setDate(dt.getDate() + delta);
+              bulkStmts.push(['UPDATE lectures SET scheduled_at = ?, updated_at = ? WHERE id = ?', [dt.toISOString(), nowIso(), lid]]);
+            }
+          }
+        });
+      } else {
+        throw fail(400, 'Unsupported bulk action.');
+      }
+      if (bulkStmts.length) DB.batch(bulkStmts);
+      return { ok: true, affected: bulkStmts.length };
+    }
+
+    if (pathname === '/api/admin/import' && method === 'POST') {
+      requireAdmin();
+      return nativeImportBackup(body.backup || body, body.mode === 'merge' ? 'merge' : 'replace');
+    }
+
+    if (pathname === '/api/admin/reset' && method === 'POST') {
+      requireAdmin();
+      var tgt = str(body.target, 24);
+      if (tgt === 'progress') {
+        var plid = str(body.lectureId, 80);
+        if (plid) DB.run('DELETE FROM progress WHERE lecture_id = ?', [plid]);
+        else DB.run('DELETE FROM progress', []);
+        return { ok: true };
+      }
+      if (tgt === 'doubts') {
+        ensureDoubts();
+        DB.run('DELETE FROM doubts', []);
+        return { ok: true };
+      }
+      if (tgt === 'feedback') {
+        setSetting('feedback', '[]');
+        return { ok: true };
+      }
+      if (tgt === 'demo') {
+        var seed = window.ALLEN_SEED || {};
+        var st = nowIso();
+        var demoStmts = [
+          ['DELETE FROM subjects', []],
+          ['DELETE FROM chapters', []],
+          ['DELETE FROM lectures', []],
+          ['DELETE FROM announcements', []],
+          ['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['workspace', JSON.stringify(window.AllenCatalog.defaults)]],
+        ];
+        (seed.subjects || []).forEach(function (x, i) {
+          demoStmts.push(['INSERT INTO subjects (id, name, icon, color, description, ord, visible) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [x.id, x.name, x.icon || 'general', x.color || '#005AA9', x.description || '', x.order || i + 1, x.visible === false ? 0 : 1]]);
+        });
+        (seed.chapters || []).forEach(function (x, i) {
+          demoStmts.push(['INSERT INTO chapters (id, subject_id, title, description, ord) VALUES (?, ?, ?, ?, ?)',
+            [x.id, x.subjectId, x.title, x.description || '', x.order || i + 1]]);
+        });
+        (seed.lectures || []).forEach(function (x, i) {
+          demoStmts.push(['INSERT INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [x.id, x.subjectId, x.chapterId || '', x.title, x.description || '', x.faculty || '', x.durationMin || 0, x.thumbnail || '', x.notesUrl || '', x.sourceType || 'none', x.sourceUrl || '', x.free ? 1 : 0, x.published === false ? 0 : 1, x.scheduledAt || '', x.order || i + 1, st, st, x.classType || (x.sourceType === 'none' ? 'offline' : 'recorded')]]);
+        });
+        (seed.announcements || []).forEach(function (x) {
+          demoStmts.push(['INSERT INTO announcements (id, title, body, active, created_at) VALUES (?, ?, ?, ?, ?)',
+            [x.id, x.title, x.body || '', x.active === false ? 0 : 1, st]]);
+        });
+        DB.batch(demoStmts);
+        return { ok: true };
+      }
+      throw fail(400, 'Choose a valid reset target.');
+    }
+
+    var fbDel = /^\/api\/admin\/feedback\/([\w-]+)$/.exec(pathname);
+    if (fbDel && method === 'DELETE') {
+      requireAdmin();
+      var fbCur = [];
+      try { fbCur = JSON.parse(settingsMap().feedback || '[]'); } catch (_) { fbCur = []; }
+      setSetting('feedback', JSON.stringify((Array.isArray(fbCur) ? fbCur : []).filter(function (f) { return f && f.id !== fbDel[1]; })));
+      return { ok: true };
+    }
+
+    if (pathname === '/api/requests' && method === 'POST') {
+      var rset = settingsMap();
+      if (!isUnlocked(rset)) throw fail(401, 'Please enter your access code.');
+      var kind = str(body.kind, 20);
+      if (kind !== 'counsellor' && kind !== 'friend') throw fail(400, 'Unknown request.');
+      if (kind === 'friend' && !str(body.note, 400)) throw fail(400, 'Add a short note first.');
+      var rlist = [];
+      try { rlist = JSON.parse(rset.requests || '[]'); } catch (_) { rlist = []; }
+      if (!Array.isArray(rlist)) rlist = [];
+      rlist.unshift({ id: newId('req'), kind: kind, name: kind === 'friend' ? 'Anonymous' : ((readStudent() || {}).name || str(body.name, 60) || 'Student'), who: str(body.who, 80), slot: str(body.slot, 60), note: str(body.note, 400), createdAt: nowIso() });
+      setSetting('requests', JSON.stringify(rlist.slice(0, 200)));
+      return { ok: true };
+    }
+    var reqDel = /^\/api\/admin\/requests\/([\w-]+)$/.exec(pathname);
+    if (reqDel && method === 'DELETE') {
+      requireAdmin();
+      var rcur = [];
+      try { rcur = JSON.parse(settingsMap().requests || '[]'); } catch (_) { rcur = []; }
+      setSetting('requests', JSON.stringify(rcur.filter(function (r) { return r.id !== reqDel[1]; })));
+      return { ok: true };
+    }
+    if (pathname === '/api/session/revoke' && method === 'POST') { writeStudent(null); return { ok: true }; }
+
+    if (window.AllieCore && (pathname.indexOf('/api/doubts') === 0 || pathname === '/api/feedback' || pathname.indexOf('/api/admin/allie') === 0 || pathname.indexOf('/api/admin/doubts') === 0)) {
+      return allieRoute(pathname, method, body);
     }
 
     if (pathname === '/api/progress') {
@@ -751,6 +923,257 @@
   }
 
   /* --------------------------------------------------------------- boot */
+
+  /* ------------------------------------------------- Allie AI doubts */
+
+  function ensureDoubts() {
+    if (ensureDoubts.done) return;
+    DB.run("CREATE TABLE IF NOT EXISTS doubts (id TEXT PRIMARY KEY, student TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'thinking', data TEXT NOT NULL DEFAULT '{}', updated_at TEXT)", []);
+    ensureDoubts.done = true;
+  }
+  function saveDoubt(d) {
+    DB.run('INSERT OR REPLACE INTO doubts (id, student, status, data, updated_at) VALUES (?, ?, ?, ?, ?)', [d.id, d.owner, d.status, JSON.stringify(d), d.updatedAt]);
+  }
+  function getDoubt(id) {
+    var row = DB.one('SELECT data FROM doubts WHERE id = ?', [id]);
+    return row ? JSON.parse(row.data) : null;
+  }
+  function listDoubts(owner) {
+    return DB.all('SELECT data FROM doubts' + (owner ? ' WHERE student = ?' : '') + ' ORDER BY updated_at DESC LIMIT 500', owner ? [owner] : [])
+      .map(function (r) { return JSON.parse(r.data); });
+  }
+  function setSetting(key, value) {
+    DB.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [key, String(value)]);
+  }
+  function nativeImportBackup(raw, mode) {
+    if (!raw || typeof raw !== 'object') throw fail(400, 'Choose a valid JSON backup file.');
+    var settingsIn = raw.settings;
+    if (Array.isArray(settingsIn)) {
+      var smap = {};
+      settingsIn.forEach(function (r) { if (r && typeof r.key === 'string' && r.key.indexOf('client.') !== 0) smap[r.key] = r.value; });
+      settingsIn = smap;
+    }
+    var hasAny = Array.isArray(raw.subjects) || Array.isArray(raw.chapters) || Array.isArray(raw.lectures) || Array.isArray(raw.announcements) || (settingsIn && typeof settingsIn === 'object');
+    if (!hasAny) throw fail(400, 'Backup JSON does not contain subjects, lectures or settings.');
+    var st = nowIso();
+    var stmts = mode === 'replace' ? [
+      ['DELETE FROM subjects', []],
+      ['DELETE FROM chapters', []],
+      ['DELETE FROM lectures', []],
+      ['DELETE FROM announcements', []],
+    ] : [];
+    var subjectIds = new Set(mode === 'merge' ? DB.all('SELECT id FROM subjects').map(function (r) { return r.id; }) : []);
+    if (Array.isArray(raw.subjects)) {
+      raw.subjects.slice(0, 200).forEach(function (s, i) {
+        if (!s || !str(s.name, 60)) return;
+        var sid = str(s.id, 60) || newId('sub');
+        subjectIds.add(sid);
+        stmts.push(['INSERT OR REPLACE INTO subjects (id, name, icon, color, description, ord, visible) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [sid, str(s.name, 60), cleanIcon(s.icon, 'general'), color(s.color, '#005AA9'), str(s.description, 300), int(s.order !== undefined ? s.order : s.ord, i + 1), s.visible === false || s.visible === 0 ? 0 : 1]]);
+      });
+    }
+    var chapterSubjects = {};
+    if (mode === 'merge') DB.all('SELECT id, subject_id FROM chapters').forEach(function (r) { chapterSubjects[r.id] = r.subject_id; });
+    if (Array.isArray(raw.chapters)) {
+      raw.chapters.slice(0, 1000).forEach(function (c, i) {
+        var csub = str(c && (c.subjectId || c.subject_id), 60);
+        if (!c || !str(c.title, 120) || !subjectIds.has(csub)) return;
+        var cid = str(c.id, 60) || newId('chap');
+        chapterSubjects[cid] = csub;
+        stmts.push(['INSERT OR REPLACE INTO chapters (id, subject_id, title, description, ord) VALUES (?, ?, ?, ?, ?)',
+          [cid, csub, str(c.title, 120), str(c.description, 600), int(c.order !== undefined ? c.order : c.ord, i + 1)]]);
+      });
+    }
+    if (Array.isArray(raw.lectures)) {
+      raw.lectures.slice(0, 3000).forEach(function (l, i) {
+        var lsub = str(l && (l.subjectId || l.subject_id), 60);
+        if (!l || !str(l.title, 160) || !subjectIds.has(lsub)) return;
+        var lid = str(l.id, 60) || newId('lec');
+        var lchap = str(l.chapterId || l.chapter_id, 60);
+        if (chapterSubjects[lchap] !== lsub) lchap = '';
+        var surl = cleanUrl(l.sourceUrl !== undefined ? l.sourceUrl : l.source_url);
+        var stype = surl ? str(l.sourceType || l.source_type, 20) : 'none';
+        if (SOURCE_TYPES.indexOf(stype) === -1) stype = 'none';
+        var ctype = str(l.classType || l.class_type, 20);
+        if (['offline', 'recorded', 'live'].indexOf(ctype) === -1) ctype = stype === 'none' ? 'offline' : 'recorded';
+        stmts.push(['INSERT OR REPLACE INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [lid, lsub, lchap, str(l.title, 160), str(l.description, 2000), str(l.faculty, 80), Math.max(0, int(l.durationMin !== undefined ? l.durationMin : l.duration_min, 0)), cleanUrl(l.thumbnail), cleanUrl(l.notesUrl !== undefined ? l.notesUrl : l.notes_url), stype, surl, bool(l.free) ? 1 : 0, l.published === false || l.published === 0 ? 0 : 1, str(l.scheduledAt !== undefined ? l.scheduledAt : l.scheduled_at, 40), int(l.order !== undefined ? l.order : l.ord, i + 1), str(l.createdAt || l.created_at, 40) || st, st, ctype]]);
+      });
+    }
+    if (Array.isArray(raw.announcements)) {
+      raw.announcements.slice(0, 500).forEach(function (a) {
+        if (!a || !str(a.title, 140)) return;
+        stmts.push(['INSERT OR REPLACE INTO announcements (id, title, body, active, created_at) VALUES (?, ?, ?, ?, ?)',
+          [str(a.id, 60) || newId('ann'), str(a.title, 140), str(a.body, 1200), a.active === false || a.active === 0 ? 0 : 1, str(a.createdAt || a.created_at, 40) || st]]);
+      });
+    }
+    if (settingsIn && typeof settingsIn === 'object') {
+      if (settingsIn.appName && str(settingsIn.appName, 40)) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['appName', str(settingsIn.appName, 40)]]);
+      if (settingsIn.tagline !== undefined) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['tagline', str(settingsIn.tagline, 160)]]);
+      if (settingsIn.support !== undefined) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['support', str(settingsIn.support, 400)]]);
+      if (settingsIn.requireCode !== undefined) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['requireCode', bool(settingsIn.requireCode) ? '1' : '0']]);
+      if (settingsIn.accessCode) {
+        var ac = str(settingsIn.accessCode, 40).replace(/[^A-Za-z0-9-_ ]/g, '');
+        if (ac) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['accessCode', ac]]);
+      }
+      if (settingsIn.workspace !== undefined && window.AllenCatalog) {
+        stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['workspace', JSON.stringify(window.AllenCatalog.read(settingsIn.workspace))]]);
+      }
+      if (settingsIn.allie !== undefined && window.AllieCore) {
+        var inc = settingsIn.allie;
+        if (typeof inc === 'string') { try { inc = JSON.parse(inc); } catch (_) { inc = null; } }
+        if (inc && typeof inc === 'object') {
+          var safe = Object.assign({}, inc);
+          delete safe.clearKey;
+          if (!safe.apiKey || /^\u2022/.test(String(safe.apiKey))) delete safe.apiKey;
+          stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['allie', JSON.stringify(window.AllieCore.merge(settingsMap().allie, safe))]]);
+        }
+      }
+    }
+    if (stmts.length) DB.batch(stmts);
+    return {
+      ok: true,
+      mode: mode,
+      counts: {
+        subjects: Number(DB.one('SELECT COUNT(*) AS n FROM subjects').n) || 0,
+        chapters: Number(DB.one('SELECT COUNT(*) AS n FROM chapters').n) || 0,
+        lectures: Number(DB.one('SELECT COUNT(*) AS n FROM lectures').n) || 0,
+        announcements: Number(DB.one('SELECT COUNT(*) AS n FROM announcements').n) || 0,
+      },
+    };
+  }
+  function nativeAnswer(set, doubt) {
+    var AC = window.AllieCore, cfg = AC.read(set.allie), content = publicContent();
+    var question = doubt.messages.filter(function (m) { return m.role === 'student'; }).map(function (m) { return m.text; }).join('\n');
+    if (cfg.provider === 'library') {
+      doubt.messages.push(AC.message('allie', AC.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
+      doubt.status = 'answered';
+      return Promise.resolve();
+    }
+    var hits = AC.libraryMatches(question, content, 3, doubt.subjectId);
+    var system = AC.systemPrompt(cfg, { appName: set.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise,
+      library: hits.map(function (h) { return '- ' + h.title + ' (' + [h.subject, h.chapter].filter(Boolean).join(', ') + ')'; }).join('\n') });
+    return AC.ask(cfg, [{ role: 'system', content: system }].concat(AC.history(doubt))).then(function (result) {
+      doubt.messages.push(AC.message('allie', result.text, { model: result.model }));
+      doubt.status = 'answered';
+      delete doubt.lastError;
+    }, function (error) {
+      doubt.lastError = error.message;
+      doubt.messages.push(AC.message('system', AC.COPY.checkFailed, { kind: 'check-failed' }));
+      if (hits.length) doubt.messages.push(AC.message('allie', AC.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
+      doubt.messages.push(AC.message('system', AC.COPY.sentToTeacher, { kind: 'sent' }));
+      doubt.status = 'sent';
+    });
+  }
+  function allieRoute(pathname, method, body) {
+    var AC = window.AllieCore;
+    return Promise.resolve().then(function () {
+      ensureDoubts();
+      var set = settingsMap();
+      var cfg = AC.read(set.allie);
+      var stamp = nowIso();
+      if (pathname.indexOf('/api/admin/') === 0) {
+        requireAdmin();
+        if (pathname === '/api/admin/allie' && method === 'GET') return { config: AC.masked(cfg), providers: AC.PROVIDERS, languages: AC.LANGUAGES };
+        if (pathname === '/api/admin/allie' && method === 'POST') {
+          var next = AC.merge(set.allie, body);
+          setSetting('allie', JSON.stringify(next));
+          return { ok: true, config: AC.masked(next) };
+        }
+        if (pathname === '/api/admin/allie/test' && method === 'POST') {
+          var tcfg = body.draft ? AC.merge(set.allie, body.draft) : cfg;
+          var q = str(body.question, 400) || 'In one sentence, what is Newton\u2019s second law?';
+          if (tcfg.provider === 'library') return { ok: true, text: AC.libraryAnswer(q, publicContent()), model: 'library', ms: 0 };
+          return AC.ask(tcfg, [{ role: 'system', content: AC.systemPrompt(tcfg, { appName: set.appName }) }, { role: 'user', content: q }], { timeout: 40000 })
+            .then(function (r) { return { ok: true, text: r.text, model: r.model, ms: r.ms }; }, function (e) { return { ok: false, error: e.message }; });
+        }
+        if (pathname === '/api/admin/doubts' && method === 'GET') {
+          var fb = [];
+          try { fb = JSON.parse(set.feedback || '[]'); } catch (_) { fb = []; }
+          return { doubts: listDoubts('').map(function (d) { var v = AC.studentView(d); v.summary = AC.summary(d); return v; }), feedback: Array.isArray(fb) ? fb : [], requests: JSON.parse(set.requests || '[]') };
+        }
+        var ad = /^\/api\/admin\/doubts\/([\w-]+)(?:\/(reply|close))?$/.exec(pathname);
+        if (ad) {
+          var item = getDoubt(ad[1]);
+          if (!item) throw fail(404, 'Doubt not found.');
+          if (!ad[2] && method === 'DELETE') { DB.run('DELETE FROM doubts WHERE id = ?', [item.id]); return { ok: true }; }
+          if (ad[2] === 'reply' && method === 'POST') {
+            var reply = str(body.text, 3000);
+            if (!reply) throw fail(400, 'Write a reply first.');
+            item.messages.push(AC.message('teacher', reply, { name: cfg.teacher }));
+            item.status = 'replied'; item.updatedAt = stamp; saveDoubt(item);
+            return { ok: true, doubt: AC.studentView(item) };
+          }
+          if (ad[2] === 'close' && method === 'POST') {
+            item.status = 'closed'; item.messages.push(AC.message('system', AC.COPY.closed, { kind: 'closed' }));
+            item.updatedAt = stamp; saveDoubt(item);
+            return { ok: true, doubt: AC.studentView(item) };
+          }
+        }
+        throw fail(404, 'Unknown API route.');
+      }
+      if (!isUnlocked(set)) throw fail(401, 'Please enter your access code.');
+      var student = readStudent();
+      var owner = 'device:' + ((student && student.name) || 'guest');
+      if (pathname === '/api/feedback' && method === 'POST') {
+        var rating = int(body.rating, 0);
+        if (rating < 1 || rating > 5) throw fail(400, 'Choose a rating from 1 to 5 stars.');
+        var list = [];
+        try { list = JSON.parse(set.feedback || '[]'); } catch (_) { list = []; }
+        if (!Array.isArray(list)) list = [];
+        list.unshift({ id: newId('fb'), rating: rating, comment: str(body.comment, 600), name: (student && student.name) || 'Student', createdAt: stamp });
+        setSetting('feedback', JSON.stringify(list.slice(0, 200)));
+        return { ok: true };
+      }
+      if (pathname === '/api/doubts' && method === 'GET') return { doubts: listDoubts(owner).map(AC.summary), config: AC.publicView(cfg) };
+      if (pathname === '/api/doubts' && method === 'POST') {
+        if (!cfg.enabled) throw fail(403, AC.COPY.disabled);
+        var text = str(body.text, 1500);
+        var image = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? body.image : '';
+        if (!text && !image) throw fail(400, 'Explain your question clearly so we can give a better answer');
+        if (AC.profane(text)) throw fail(400, AC.COPY.profanity);
+        var subject = subjectsQuery(false).filter(function (s) { return s.id === body.subjectId; })[0];
+        var doubt = { id: newId('dbt'), owner: owner, name: bool(body.anonymous) ? 'Anonymous' : ((student && student.name) || 'Student'), anonymous: bool(body.anonymous),
+          subjectId: subject ? subject.id : '', subject: subject ? subject.name : '', language: AC.LANGUAGES.indexOf(body.language) !== -1 ? body.language : 'English',
+          course: str(body.course, 120), concise: body.mode === 'concise', status: 'thinking', followUps: 0, createdAt: stamp, updatedAt: stamp,
+          messages: [AC.message('student', text, image ? { image: image } : null)] };
+        return nativeAnswer(set, doubt).then(function () { doubt.updatedAt = nowIso(); saveDoubt(doubt); return { doubt: AC.studentView(doubt) }; });
+      }
+      var one = /^\/api\/doubts\/([\w-]+)(?:\/(messages|resolve|escalate))?$/.exec(pathname);
+      if (!one) throw fail(404, 'Unknown API route.');
+      var d = getDoubt(one[1]);
+      if (!d || d.owner !== owner) throw fail(404, 'This doubt is not available.');
+      if (!one[2] && method === 'GET') return { doubt: AC.studentView(d) };
+      if (one[2] === 'messages' && method === 'POST') {
+        var msg = str(body.text, 1500);
+        if (!msg) throw fail(400, 'Type your message first.');
+        if (d.status === 'replied') throw fail(409, AC.COPY.followUpClosed);
+        if (d.status === 'resolved' || d.status === 'closed') throw fail(409, AC.COPY.replyNotAllowed);
+        if ((d.followUps || 0) >= cfg.followUps) throw fail(429, AC.COPY.followUpLimit);
+        if (AC.profane(msg)) throw fail(400, AC.COPY.profanity);
+        var fimg = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? body.image : '';
+        d.messages.push(AC.message('student', msg, fimg ? { image: fimg } : null));
+        d.followUps = (d.followUps || 0) + 1;
+        var wait = d.status === 'sent' ? Promise.resolve() : nativeAnswer(set, d);
+        return wait.then(function () { d.updatedAt = nowIso(); saveDoubt(d); return { doubt: AC.studentView(d) }; });
+      }
+      if (one[2] === 'resolve' && method === 'POST') {
+        if (d.status === 'closed') throw fail(409, AC.COPY.closed);
+        if (d.status !== 'resolved') { d.status = 'resolved'; d.messages.push(AC.message('system', AC.COPY.resolved, { kind: 'resolved' })); d.updatedAt = stamp; saveDoubt(d); }
+        return { doubt: AC.studentView(d) };
+      }
+      if (one[2] === 'escalate' && method === 'POST') {
+        if (d.status === 'resolved' || d.status === 'closed') throw fail(409, AC.COPY.replyNotAllowed);
+        if (d.status !== 'sent') { d.status = 'sent'; d.messages.push(AC.message('system', AC.COPY.sentToTeacher, { kind: 'sent' })); d.updatedAt = stamp; saveDoubt(d); }
+        return { doubt: AC.studentView(d) };
+      }
+      throw fail(405, 'Method not allowed.');
+    }).catch(function (err) {
+      err.status = err.status || 500;
+      err.data = { error: err.message };
+      throw err;
+    });
+  }
 
   function request(path, options) {
     options = options || {};

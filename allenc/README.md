@@ -5,8 +5,8 @@
 ## Before upgrading
 
 - **Do not uninstall your old app to get around an Android signing error.** Android clears its private database and files on uninstall. For an in-place update you must build with the original signing certificate and keep `com.allenc.study`. Back up first.
-- The debug APK built in this workspace has a different certificate from the 1.1 APK committed in the original repository. `apk/ALLEN-1.2-preview.apk` uses **`com.allenc.study.preview`** and installs separately for safe testing. It starts with its own fresh database; it cannot read your old app’s files.
-- `apk/ALLEN-1.2-debug.apk` uses the normal **`com.allenc.study`** package. Use it for a fresh installation or a matching signing identity only. Keep one signing key for future builds. Neither package includes private signing keys.
+- The debug APK built in this workspace has a different certificate from the 1.1 APK committed in the original repository. `apk/ALLEN-1.4-preview.apk` uses **`com.allenc.study.preview`** and installs separately for safe testing. It starts with its own fresh database; it cannot read your old app’s files.
+- `apk/ALLEN-1.4-debug.apk` uses the normal **`com.allenc.study`** package. Use it for a fresh installation or a matching signing identity only. Keep one signing key for future builds. Neither package includes private signing keys.
 - On the server, stop the old process, copy `data/` and `uploads/` to a safe place, and replace only the source files. The SQLite upgrade adds class types and per-student watch positions transactionally. It retains the existing library; it does not insert demo lessons into an existing database. Already-lost WebView data from an unreachable origin is not retrievable by a new install.
 
 ## Start the standalone web app
@@ -69,9 +69,31 @@ The tests run the native JS against real SQLite databases, exercise a port chang
 npm install --no-save playwright
 npx playwright install --with-deps chromium
 node tools/verify-flows.js
-node tools/verify-apk.js apk/ALLEN-1.2-debug.apk
+node tools/verify-apk.js apk/ALLEN-1.4-debug.apk
 ```
 
 With a **fresh** server running, run `node tools/capture-screens.js` or `REFERENCE_SCALE=1 SCREEN_DIR=../screenshots/scale node tools/capture-screens.js`. A fresh library seeds classes on the day of the first run. The tests expect those classes. Set `PREVIEW_BASE` and, if applicable, `STUDENT_CODE` to test a different server. See [UI-PARITY.md](UI-PARITY.md) for asset provenance, browser measurements and device-only checks. `tools/build-lesson.js` regenerates the sample recording and handout with Playwright and ffmpeg.
 
 The ALLEN wordmark and original icon artwork belong to their respective owners. This project is for private testing with your own educational content, not an official service. It never contacts an ALLEN account backend.
+
+## 1.3 · Allie AI doubts and screens from ALLEN 6.27.2
+
+The reference is `ALLEN.zip` from the `apk-here` release (SHA-256 `1248e4d0…c708d`, matches the GitHub digest). It contains `ALLEN-6.27.2.apk` and the `config.*` splits. The older `base.zip` and `digital.allen.study_aee-signed.zip` in `main` are not used. Tools: REA (`npx rea-agents`, which has `inspect-android-package`), Apktool 3.0.3 resources (`strings.xml`), Compose `.cvr` string tables, and DEX string tables. Full JADX ran out of memory on the 3 GB build host. Copy below is taken from those tables.
+
+- **Allie AI (centre button → Your doubts).** Filters, a subject sheet, New doubt (subject, photo, response language, anonymous) and the conversation. While Allie works it plays `in_class_allie_thinking` (Lottie). Students can answer *Did this clear it up?* with **Got it** (resolves the doubt) or **No, ask teacher**. Quick replies and the follow-up limit are included, and banned words are rejected. If no answer comes back, the app says *Couldn’t check for an answer.*, shows matching library lectures and sends the doubt to the teacher. Doubts live in the `doubts` table (SQLite, Android SQLite or hosted Postgres).
+- **Admin → Allie AI.** Choose the provider. The **free AI wrapper** (Pollinations, no key) is a shared, rate-limited free tier. **Your API key** works with any OpenAI-compatible API, with presets for OpenAI, Groq, OpenRouter, Gemini and Ollama. **Offline library** makes no AI calls. You can also set the teacher name, follow-up limit, creativity, extra instructions, doubts hero title/subtitle, default language, photo/anonymous toggles, quick-reply chips and doubt guidelines, run **Test connection**, manage the teacher inbox (reply, close, delete) and moderate student ratings. The key is stored server-side only; it is masked in `/api/admin/data` and backups and never sent to students.
+- **Full Student App & Catalog control in Admin.** **Student app** now has four panes (**Enrollment**, **Home & Nav**, **Profile & Support**, **Questions**) to customize and reorder courses, Home sections/headings, Quick Actions, bottom navigation labels/center button target & badge, Profile menu rows and system links, Help & Support FAQs, Focus/Break timer presets, Refer/Leave copy, and the Question Bank (search, filter, duplicate, bulk JSON import/export). **Subjects**, **Chapters** (including descriptions), and **Lectures** support 1-click reordering, duplication, bulk publish/unpublish/schedule shifts, direct browser upload of MP4/WEBM/MP3/PDF files, and per-lecture completion metrics. **Settings** includes JSON backup **Import / Restore** (`replace` or `merge`, compatible with both web and Android SQLite exports) and safe **Maintenance & reset** actions.
+- **Also added:** the Pop Quiz result sheet (with the APK’s `success.mp3`/`error.mp3`), the *Connection lost! / Connected Again* banner, Rate the app, Delete Account, and player Speed/Quality sheets with long-press 2x.
+- **Assets that were missing:** the real Plus Jakarta Sans fonts (`shell.css` and the service-worker precache referenced them), app icons from `ic_allen_logo_round`, and the sample lesson (rebuilt with `tools/build-lesson.js`).
+- **Hosted preview:** `src/lib/allenc.ts` serves `allenc/public` and passes every `/api/*` call to `server.js` `dispatch()`, using a Postgres store (`src/db/schema.ts`). It is the same UI and API as the Node/SQLite server.
+- The `apk/` builds predate 1.3. Rebuild with `gradle assembleDebug` (or the GitHub workflow) to get these features on Android.
+
+## 1.4 · Screens rebuilt against the blueprint captures
+
+- Sizes in `public/css/screens.css` are measured from the 720 px reference captures (16 px = 1rem). To compare, capture at 360×798 with scale 2; that is the same 720×1596 frame.
+- `public/assets/art/` holds the mascot from the APK and illustrations cut from the reference captures by `tools/extract-blueprint-art.py` (coordinates in `tools/blueprint-crops.txt`). `tools/build-recaps.js` makes the two one-minute sample videos.
+- Nothing on screen is invented. Watch times, chapter ticks, mistakes and mock scores come from the student or from Admin. Missing answer keys and notice files say so.
+- **Admin:** Chapters → Edit sets *Ongoing* or *Completed*. Student app → Tests & Mentor sets tests, answer key links, PYQ papers, notices and the mentor. Allie AI also lists counsellor requests and anonymous notes.
+- *Log out of all devices* ends every session opened with that student name (web server; the phone app has one session).
+- **Fixed on Android:** the saved Allie provider, key, limits and ratings were written to SQLite but never read back.
+- Flow checks need a fresh server and Google Chrome (for H.264): `CHANNEL=chrome PREVIEW_BASE=http://localhost:3000 node tools/verify-blueprint.js`.

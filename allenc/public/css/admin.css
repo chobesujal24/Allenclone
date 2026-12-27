@@ -932,8 +932,8 @@ tbody tr:hover { background: #fbfaff; }
   .upload-row {display:flex;align-items:center;flex-wrap:wrap}
   .upload-row .input{flex:1 1 140px;min-width:0}
   .sheet-body{padding:16px}
-  .tool-edit {display:grid;grid-template-columns:34px minmax(0,1fr) 56px 54px;gap:7px}
-  .tool-edit .editor-field{min-width:0}
+  .tool-edit {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .tool-edit .editor-field{flex:1 1 130px;min-width:0}
   .tool-edit .input{padding:0 6px;font-size:12px}
   .check-option{font-size:11px;gap:2px}
   .editor-switch button{flex:auto;padding:10px 8px;font-size:12px}
@@ -994,3 +994,26 @@ tbody tr:hover { background: #fbfaff; }
   .admin-nav .side-btn .icon {display:none}
   .admin-nav .side-btn {font-size:clamp(10px,3vw,11.5px)}
 }
+
+/* Allie AI tab */
+.allie-providers {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
+.allie-provider {align-items:flex-start;padding:14px;border-radius:14px;border:1px solid var(--line, rgba(127,127,127,.25));cursor:pointer;white-space:normal}
+.allie-provider span {display:grid;gap:4px;min-width:0;white-space:normal}
+.allie-provider.selected {border-color:#5b45f5;box-shadow:0 0 0 2px rgba(91,69,245,.25)}
+.allie-tabs {display:flex;flex-wrap:wrap;gap:8px}
+.allie-doubt {border:1px solid var(--line, rgba(127,127,127,.25));border-radius:14px;overflow:hidden}
+.allie-doubt-head {width:100%;display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 14px;text-align:left;background:none;border:0;color:inherit;cursor:pointer}
+.allie-doubt-head span:first-child {display:grid;gap:3px;min-width:0}
+.allie-doubt-head b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allie-thread {display:grid;gap:10px;padding:0 14px 14px}
+.allie-msg {padding:10px 12px;border-radius:12px;background:rgba(127,127,127,.1)}
+.allie-msg.student {border-left:3px solid #5b45f5}
+.allie-msg.teacher {border-left:3px solid #2ea05a}
+.allie-msg p {white-space:pre-wrap;margin:4px 0 0}
+.allie-msg img {max-width:240px;border-radius:10px;margin-top:6px}
+.allie-sys {font-size:12px;opacity:.7;text-align:center}
+.allie-reply {display:grid;gap:8px}
+#editor-tools,#editor-profile-items,#editor-faqs {display:grid;gap:10px}
+.editor-item-actions {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tool-move {display:inline-flex;gap:4px;margin-left:auto}
+.tool-edit {align-items:center}

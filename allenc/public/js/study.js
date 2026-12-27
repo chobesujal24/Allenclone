@@ -25,7 +25,7 @@
     const last=lecture(state.progress.__last);
     return `<div class="home-library body-block">
       ${last && ids().has(last.id) && !app.watched(last.id) ? `<h2>Continue learning</h2>${lesson(last)}` : ''}
-      <div class="shelf-head"><h2>My subjects</h2><button data-go="#/lectures">All lectures ${icon('ic_chevron_left','next')}</button></div>
+      <div class="shelf-head"><h2>${esc(state.ui.subjectsTitle || 'My subjects')}</h2><button data-go="#/lectures">All lectures ${icon('ic_chevron_left','next')}</button></div>
       <div class="subjects">${subjects().map(courseSubject).join('')}</div>
       ${button('Open my library','#/library',false)}
     </div>`;
@@ -37,7 +37,7 @@
     const chapters=state.content.chapters.filter(c=>c.subjectId===id);
     const grouped=chapters.map(c=>{
       const list=rows.filter(l=>l.chapterId===c.id);
-      return list.length ? `<h2>${esc(c.title)}</h2>${lessonList(list)}` : '';
+      return list.length ? `<h2>${esc(c.title)}</h2>${c.description?`<p class="copy">${esc(c.description)}</p>`:''}${lessonList(list)}` : '';
     }).join('');
     const other=rows.filter(l=>!chapters.some(c=>c.id===l.chapterId));
     return page(subject.name,`<p class="copy">${esc(subject.description)}</p>${grouped}${other.length?`<h2>Classes</h2>${lessonList(other)}`:''}${!rows.length?app.empty('No classes published yet.'):''}`,'#/subjects');
@@ -114,17 +114,21 @@
       ${kind==='tests'?`<h2>Test results</h2>${load('scores',[]).map(t=>`<div class="list-line"><span>${esc(t.date)}</span><b>${esc(t.score)} / ${esc(t.count)}</b></div>`).join('')||app.empty('Completed tests will appear here.')}`:''}`);
   }
   let round=null;
-  function startRound(subjectId) {
-    const kind=state.page==='round'?'practice':state.page;
-    const qs=shuffle(choices(kind).filter(q=>!subjectId||q.subjectId===subjectId));
-    if (!qs.length) return;
-    round={kind,ids:qs.map(q=>q.id),at:0,score:0,chosen:null,options:shuffle(qs[0].options.map((_,i)=>i)),revealed:false};
+  function startRound(subjectId) { return begin({kind:state.page==='round'?'practice':state.page,subjectId}); }
+  // exam limits the round to one paper; returns false when the bank has nothing for it.
+  function begin({kind,subjectId,exam,label,limit}) {
+    let qs=shuffle(choices(kind).filter(q=>(!subjectId||q.subjectId===subjectId) && (!exam||exam.test(q.exam))));
+    if (limit) qs=qs.slice(0,limit);
+    if (!qs.length) return false;
+    round={kind,label,ids:qs.map(q=>q.id),at:0,score:0,chosen:null,options:shuffle(qs[0].options.map((_,i)=>i)),revealed:false};
     app.go('#/round');
+    return true;
   }
+  app.startRound=begin;
   function currentQuestion(){return round && questions().find(q=>q.id===round.ids[round.at]);}
   function roundPage() {
     if (!round) return practice('practice');
-    const main=round.kind==='tests'?'Test':title(round.kind);
+    const main=round.label || (round.kind==='tests'?'Test':title(round.kind));
     const route=`#/${round.kind}`;
     if (round.at>=round.ids.length) return page(main,`<section class="panel intro">${icon('ic_tick_circle')}<h2>${round.score} / ${round.ids.length} correct</h2>
       <p>${round.score===round.ids.length ? 'All correct. Your review list is up to date.' : 'Revisit any missed questions in your Improvement Book.'}</p>
@@ -150,13 +154,17 @@
     if (!index) {round.score++;wrong.delete(q.id);} else wrong.add(q.id);
     store('mistakes',Array.from(wrong));
     store('attempts',[...stats(),{id:q.id,ok:!index,day:dayKey(new Date())}].slice(-2500));
-    if (round.kind==='flashcards') nextQuestion(); else app.render();
+    if (round.kind==='flashcards') nextQuestion();
+    else {
+      app.render();
+      if (round.kind!=='tests' && app.popQuiz) app.popQuiz({correct:!index,reason:q.reason,score:round.score,answered:round.at+1,last:round.at+1>=round.ids.length});
+    }
   }
   function nextQuestion() {
     if (!round || round.chosen===null) return;
     round.at++;round.chosen=null;round.revealed=false;
     if (currentQuestion()) round.options=shuffle(currentQuestion().options.map((_,i)=>i));
-    else if (round.kind==='tests') store('scores',[{date:new Date().toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}),count:round.ids.length,score:round.score},...load('scores',[])].slice(0,30));
+    else if (round.kind==='tests') store('scores',[{label:round.label||'Mock test',date:new Date().toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}),count:round.ids.length,score:round.score},...load('scores',[])].slice(0,30));
     app.render();
   }
 
@@ -164,20 +172,21 @@
   // countdown stays correct after backgrounding the WebView.
   let interval;
   const timeText = sec => `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+  const timerPresets = focus => (focus ? state.ui?.focusPresets : state.ui?.breakPresets) || (focus ? [25,45,60] : [5,10,15]);
   function timerState() {
     const key=`timer-${state.page}`;
-    const mins=state.page==='break'?5:25;
+    const mins=timerPresets(state.page!=='break-timer')[0];
     const timer=load(key,{total:mins*60,left:mins*60,end:0});
     if (timer.end) timer.left=Math.max(0,Math.ceil((timer.end-Date.now())/1000));
     if (timer.end && !timer.left) {timer.end=0;store(key,timer);}
     return timer;
   }
   function timerScreen(focus) {
-    const t=timerState();
+    const t=timerState(), opts=timerPresets(focus);
     return page(focus?'ALLEN Focus':'Break',`<div class="timer-panel"><div class="timer-dial" style="--remaining:${t.left/t.total*100}%"><div>${icon(focus?'ic_allen_selected':'ic_break_filled')}<b id="time-left">${timeText(t.left)}</b><small>${t.left ? focus?'Focus session':'Rest your eyes' : 'Session complete'}</small></div></div>
-      <div class="timer-options">${(focus?[25,45,60]:[5,10,15]).map(m=>`<button class="seg-btn ${m*60===t.total?'active':''}" data-action="duration" data-mins="${m}">${m} min</button>`).join('')}</div>
+      <div class="timer-options">${opts.map(m=>`<button class="seg-btn ${m*60===t.total?'active':''}" data-action="duration" data-mins="${m}">${m} min</button>`).join('')}</div>
       <div class="button-grid"><button class="secondary" data-action="restart">Reset</button><button class="primary" data-action="run-timer">${t.end?'Pause':t.left!==t.total&&t.left?'Resume':'Start'}</button></div>
-      <button class="text-button" data-go="${focus?'#/break':'#/focus'}">${focus?'Take a break':'Start a focus session'}</button></div>`);
+      <button class="text-button" data-go="${focus?'#/break-timer':'#/focus'}">${focus?'Take a break':'Start a focus session'}</button></div>`);
   }
   function timerAction(action,btn) {
     const t=timerState();
@@ -223,17 +232,16 @@
     return page('Personal details',`<div class="panel">${rows.filter(([,v])=>v).map(([k,v])=>`<div class="list-line"><small>${k}</small><span>${esc(v)}</span></div>`).join('')}</div><button class="secondary" data-action="change-course">Change course</button>`,'#/profile');
   }
   function leaves() {
-    return page('My leaves',`<form class="panel" id="leave-form"><h2>Record a leave</h2><p>Keep a personal record on this device. Contact your mentor for approval.</p>
+    return page('My leaves',`<form class="panel" id="leave-form"><h2>Record a leave</h2><p>${esc(state.ui.leaveNote || 'Keep a personal record on this device. Contact your mentor for approval.')}</p>
       <label>Date<input name="date" type="date" value="${dayKey(new Date())}" required></label>
       <label>Reason<input name="reason" maxlength="160" required></label><button type="submit" class="primary">Save leave</button></form>
       ${load('leaves',[]).map((l,i)=>`<div class="panel"><div class="list-line"><b>${esc(l.date)}</b><button data-action="delete-leave" data-index="${i}">Remove</button></div><p>${esc(l.reason)}</p>${supportEmail()?`<a class="text-button" href="${esc(mail('Leave request',l.date+' · '+l.reason))}">Email mentor</a>`:''}</div>`).join('')}`,'#/profile');
   }
   function help() {
+    const faqs = state.ui.faqs || [];
     return page('Help & Support',`<div class="panel"><p>${esc(state.content.settings.support || 'Contact your mentor for course support.')}</p>
       ${supportEmail()?`<a class="text-button" href="${esc(mail('Study help',''))}">${esc(supportEmail())}</a>`:''}</div>
-      <details class="panel"><summary>Where are my classes?</summary><p>Tap the calendar beside Schedule, then select a day or use the arrows to move between weeks.</p></details>
-      <details class="panel"><summary>How do I save a note?</summary><p>Open Revision Notes, tap Save note and find it in Downloads. Linked videos and remote PDFs still require a connection.</p></details>
-      <details class="panel"><summary>Why is a recording missing?</summary><p>Offline classes show the recording only after it is attached to the class by the course owner.</p></details>
+      ${faqs.map(f=>`<details class="panel"><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
       ${button('Report an issue','#/report-an-issue',false)}`,'#/profile');
   }
   function report() {
@@ -258,13 +266,13 @@
       case 'search':case 'lectures':case 'buddy':return search(id==='buddy');
       case 'practice':case 'improvement':case 'booster':case 'tests':case 'pyq':case 'flashcards':return practice(id);
       case 'round':return roundPage();
-      case 'focus':case 'break':return timerScreen(id==='focus');
+      case 'focus':case 'break-timer':return timerScreen(id==='focus');
       case 'whats-new':return announcements("What's New");
       case 'notifications':return announcements('Notifications');
       case 'noticeboard':return announcements('Noticeboard');
       case 'personal-details':return personal();
       case 'my-leaves':return leaves();
-      case 'order-details':return page('Order details',`<div class="panel"><small>ENROLLED STUDENT</small><h2>${esc(profile().batch)}</h2><p>${esc(course().mode)}</p><p>${esc(state.ui.order || 'There are no orders on file for this course.')}</p></div>${button('Help & Support','#/help-support',false)}`,'#/profile');
+      case 'order-details':return page('Order details',`<div class="panel"><small>${esc(state.ui.enrolledBadge || 'ENROLLED STUDENT')}</small><h2>${esc(profile().batch)}</h2><p>${esc(course().mode)}</p><p>${esc(state.ui.order || 'There are no orders on file for this course.')}</p></div>${button('Help & Support','#/help-support',false)}`,'#/profile');
       case 'report-an-issue':return report();
       case 'help-support':return help();
       default:return page('Page unavailable',button('Return home','#/home'));
@@ -289,7 +297,7 @@
       case 'focus':if (state.ui.focusUrl) {if(!app.external(state.ui.focusUrl)) window.open(state.ui.focusUrl,'_blank','noopener');} else app.go('#/focus');break;
       case 'delete-leave':store('leaves',load('leaves',[]).filter((_,i)=>i!==Number(btn.dataset.index)));app.render();break;
       case 'share-report':return share('Report an issue',load('reports',[])[Number(btn.dataset.index)].body);
-      case 'refer':return share('Refer a Friend',`Join my ${course().exam} course on ${state.content.settings.appName}. ${app.native?'Ask your mentor for the app and access code.':location.origin+'/'}`);
+      case 'refer':return share('Refer a Friend',state.ui.referMessage || `Join my ${course().exam} course on ${state.content.settings.appName}. ${app.native?'Ask your mentor for the app and access code.':location.origin+'/'}`);
     }
   }
   app.tools={screen,homeLibrary,handle,bind,dispose(){clearInterval(interval);},reset(){round=null;clearInterval(interval);}};

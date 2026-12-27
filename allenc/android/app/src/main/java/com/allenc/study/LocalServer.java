@@ -346,7 +346,7 @@ final class LocalServer {
                     .append("font-src 'self' data:; ")
                     .append("connect-src 'self' https:; ")
                     .append("frame-src 'none'; worker-src 'self' blob:; object-src 'none'; ")
-                    .append("base-uri 'none'; form-action 'none'\r\n");
+                    .append("base-uri 'none'; form-action 'self'\r\n");
         }
         if (status == 206 && span != null) {
             head.append("Content-Range: bytes ").append(span[0]).append("-").append(span[1])

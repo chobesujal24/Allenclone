@@ -85,6 +85,7 @@ const win = dom.window;
 win.AllenNative = bridge;
 win.eval(fs.readFileSync(path.join(APP, 'public/js/catalog.js'), 'utf8'));
 win.eval(fs.readFileSync(path.join(APP, 'public/js/seed-data.js'), 'utf8'));
+win.eval(fs.readFileSync(path.join(APP, 'public/js/allie-core.js'), 'utf8'));
 win.eval(fs.readFileSync(path.join(APP, 'public/js/native.js'), 'utf8'));
 
 const api = win.__nativeRequest;
@@ -95,7 +96,7 @@ const call = async (p, method = 'GET', body) =>
   console.log('\nOn-device backend (SQLite via bridge)');
 
   check('seeds 4 subjects on first run', Number(db.prepare('SELECT COUNT(*) AS n FROM subjects').get().n) === 4);
-  check('seeds chapters with titles', String(db.prepare('SELECT title FROM chapters ORDER BY ord LIMIT 1').get().title) === 'Units & Measurements');
+  check('seeds chapters with titles', String(db.prepare('SELECT title FROM chapters ORDER BY ord LIMIT 1').get().title) === 'Units And Dimensions, Basic Mathematics And Vectors');
   check('seeds an admin password (allen2026)', bridge.checkAdminPassword('allen2026') === '1');
   check('ALLEN_NATIVE flag set', win.ALLEN_NATIVE === true);
 
@@ -139,9 +140,9 @@ const call = async (p, method = 'GET', body) =>
 
   const content = await call('/api/content');
   check('content: 4 subjects', content.subjects.length === 4);
-  check('content: 12 chapters', content.chapters.length === 12, content.chapters.length);
-  check('content: all 7 published library lessons retained', content.lectures.filter(l => !l.title.startsWith('OFFLINE ')).length === 7);
-  check('content: 3 scheduled reference classes', content.lectures.filter(l => l.title.startsWith('OFFLINE ') && l.scheduledAt).length === 3);
+  check('content: full chapter lists', content.chapters.length === 60, content.chapters.length);
+  check('content: 9 published library lessons', content.lectures.filter(l => !l.title.startsWith('OFFLINE ')).length === 9);
+  check('content: 3 classes on each of 3 days', content.lectures.filter(l => l.title.startsWith('OFFLINE ') && l.scheduledAt).length === 9);
   check('content: announcement visible', content.announcements.length === 1);
   check('content: lecture keeps durationMin', content.lectures.some((l) => l.durationMin === 42));
   check('content: no admin secrets leak', content.subjects.every((s) => !('passwordHash' in s)));
@@ -158,7 +159,7 @@ const call = async (p, method = 'GET', body) =>
   check('admin login works', login.ok === true && login.mustChange === true);
 
   const adminData = await call('/api/admin/data');
-  check('admin payload counts lectures', adminData.lectures.length === 11, adminData.lectures.length);
+  check('admin payload counts lectures', adminData.lectures.length === 19, adminData.lectures.length);
   check('admin payload exposes sqlite storage', adminData.meta.storage === 'sqlite');
   check('admin payload has no password hash', !('passwordHash' in adminData.settings));
 
@@ -258,6 +259,22 @@ const call = async (p, method = 'GET', body) =>
   check('content lives in a real SQLite file',
     onDisk.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table'").get().n >= 8);
   onDisk.close();
+
+  /* Allie settings, ratings and requests saved on the phone must be read back. */
+  await call('/api/admin/allie', 'POST', { provider: 'custom', apiKey: 'sk-native-4321', teacher: 'Neeraj', followUps: 3 });
+  const nativeCfg = (await call('/api/admin/allie')).config;
+  check('native: Allie provider, key and teacher survive a reload', nativeCfg.provider === 'custom' && nativeCfg.hasKey && nativeCfg.teacher === 'Neeraj' && nativeCfg.followUps === 3, nativeCfg);
+  check('native: students see the saved Allie limits', (await call('/api/content')).allie.followUps === 3);
+  const adminJson = JSON.stringify([await call('/api/admin/data'), await call('/api/admin/settings', 'POST', { tagline: 'Again' })]);
+  check('native: API key is never returned', !adminJson.includes('sk-native-4321'));
+  await call('/api/feedback', 'POST', { rating: 5 }); await call('/api/feedback', 'POST', { rating: 3 });
+  await call('/api/requests', 'POST', { kind: 'counsellor', slot: 'Evening', note: 'Stress' });
+  await call('/api/requests', 'POST', { kind: 'friend', who: 'Batch B', note: 'Please check in' });
+  const nativeInbox = await call('/api/admin/doubts');
+  check('native: ratings accumulate instead of overwriting', nativeInbox.feedback.length === 2, nativeInbox.feedback.length);
+  check('native: requests arrive, friend notes stay anonymous', nativeInbox.requests.length === 2 && nativeInbox.requests[0].name === 'Anonymous' && nativeInbox.requests[1].name === 'Aarav');
+  await call('/api/admin/requests/' + nativeInbox.requests[0].id, 'DELETE');
+  check('native: a handled request is removed', (await call('/api/admin/doubts')).requests.length === 1);
 
   await require('./partial-put')(check);
 

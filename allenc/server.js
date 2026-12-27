@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const store = require('./lib/store');
 const catalog = require('./public/js/catalog');
 const auth = require('./lib/auth');
+const allie = require('./public/js/allie-core');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -47,6 +48,8 @@ const MIME = {
   '.pdf': 'application/pdf',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
   '.vtt': 'text/vtt; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
@@ -136,6 +139,10 @@ function adminFromReq(req, db) {
   return payload;
 }
 
+function revocations(db) {
+  try { return JSON.parse(db.settings.revoked || '{}') || {}; } catch { return {}; }
+}
+
 function studentFromReq(req, db) {
   const token = auth.parseCookies(req.headers.cookie).stu;
   const payload = auth.verifyToken(token);
@@ -144,6 +151,9 @@ function studentFromReq(req, db) {
     const expected = auth.sha256(`${db.settings.accessCode}`);
     if (payload.codeHash !== expected) return null; // code changed by admin
   }
+  // "Log out of all devices" rejects every session this student opened earlier.
+  const cut = revocations(db)[auth.sha256(String(payload.name))];
+  if (cut && !(payload.iat > cut)) return null;
   return payload;
 }
 
@@ -207,7 +217,7 @@ function publicContent(db) {
     chapters: db.chapters
       .filter((c) => subjectIds.has(c.subjectId))
       .sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.title).localeCompare(String(b.title)))
-      .map((c) => ({ id: c.id, subjectId: c.subjectId, title: c.title, order: c.order || 0 })),
+      .map((c) => ({ id: c.id, subjectId: c.subjectId, title: c.title, description: c.description || '', order: c.order || 0 })),
     lectures: lectures.map((l) => ({
       id: l.id,
       subjectId: l.subjectId,
@@ -235,7 +245,8 @@ function publicContent(db) {
 
 function adminPayload(db) {
   return {
-    settings: db.settings,
+    // The Allie API key never leaves the server, not even in backups.
+    settings: { ...db.settings, allie: JSON.stringify(allie.masked(allie.read(db.settings.allie))), feedback: undefined, requests: undefined, revoked: undefined },
     subjects: sortByOrder(db.subjects.map((s) => ({ ...s }))),
     chapters: sortByOrder(db.chapters.map((c) => ({ ...c }))),
     lectures: db.lectures
@@ -277,6 +288,7 @@ function chapterFields(body, db, existing = {}) {
   return {
     title,
     subjectId,
+    description: body.description === undefined ? existing.description || '' : str(body.description, 600),
     order: body.order === undefined ? existing.order || 0 : int(body.order, 0),
   };
 }
@@ -495,7 +507,7 @@ async function dispatch(req, store) {
       }
     }
     const token = auth.signToken(
-      { role: 'student', name, codeHash: auth.sha256(`${db.settings.accessCode}`) },
+      { role: 'student', name, iat: Date.now(), codeHash: auth.sha256(`${db.settings.accessCode}`) },
       30 * 24 * 3600
     );
     headers.set('Set-Cookie', auth.serializeCookie('stu', token, { maxAge: 30 * 24 * 3600 }));
@@ -503,6 +515,18 @@ async function dispatch(req, store) {
   }
 
   if (pathname === '/api/session' && req.method === 'DELETE') {
+    headers.set('Set-Cookie', auth.serializeCookie('stu', '', { maxAge: 0 }));
+    return reply(200, { ok: true });
+  }
+
+  if (pathname === '/api/session/revoke' && req.method === 'POST') {
+    const student = studentFromReq(req, db);
+    if (student) {
+      const cut = revocations(db);
+      cut[auth.sha256(String(student.name))] = Date.now();
+      db.settings = { ...db.settings, revoked: JSON.stringify(Object.fromEntries(Object.entries(cut).slice(-2000))) };
+      store.saveNow();
+    }
     headers.set('Set-Cookie', auth.serializeCookie('stu', '', { maxAge: 0 }));
     return reply(200, { ok: true });
   }
@@ -517,7 +541,7 @@ async function dispatch(req, store) {
     if (!contentUnlocked(req, db)) {
       return reply(401, { error: 'locked', requireCode: Boolean(db.settings.requireCode) });
     }
-    return reply(200, publicContent(db));
+    return reply(200, { ...publicContent(db), allie: allie.publicView(allie.read(db.settings.allie)) });
   }
 
   if (pathname === '/api/progress') {
@@ -573,7 +597,8 @@ async function dispatch(req, store) {
 
   if (pathname === '/api/admin/data' && req.method === 'GET') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
-    return reply(200, adminPayload(db));
+    const activity = await buildActivity(store, db);
+    return reply(200, { ...adminPayload(db), activity });
   }
 
   /* ---------------- admin uploads ---------------- */
@@ -592,12 +617,16 @@ async function dispatch(req, store) {
       'image/webp': '.webp',
       'image/gif': '.gif',
       'application/pdf': '.pdf',
+      'video/mp4': '.mp4',
+      'video/webm': '.webm',
+      'audio/mpeg': '.mp3',
+      'audio/mp4': '.m4a',
     };
     const ext = allowed[mime];
-    if (!ext) return reject(415, 'Only PNG, JPG, WEBP, GIF or PDF files are supported.');
+    if (!ext) return reject(415, 'Only PNG, JPG, WEBP, GIF, PDF, MP4, WEBM or MP3 files are supported.');
     const buffer = Buffer.from(match[2], 'base64');
     if (!buffer.length) return reject(400, 'That file looks empty.');
-    if (buffer.length > 12 * 1024 * 1024) return reject(413, 'Keep uploads under 12 MB.');
+    if (buffer.length > 14 * 1024 * 1024) return reject(413, 'Keep uploads under 14 MB.');
     const file = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}${ext}`;
     await store.writeUpload(file, mime, buffer);
     return reply(201, { ok: true, url: `/uploads/${file}`, size: buffer.length });
@@ -689,7 +718,7 @@ async function dispatch(req, store) {
   }
 
   const lectureMatch = /^\/api\/admin\/lectures\/([\w-]+)$/.exec(pathname);
-  if (lectureMatch) {
+  if (lectureMatch && lectureMatch[1] !== 'bulk') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
     const lecture = db.lectures.find((l) => l.id === lectureMatch[1]);
     if (!lecture) return reject(404, 'Lecture not found.');
@@ -772,7 +801,7 @@ async function dispatch(req, store) {
     s.updatedAt = store.now();
     db.settings = s;
     store.saveNow();
-    return reply(200, { ok: true, settings: s });
+    return reply(200, { ok: true, settings: adminPayload(db).settings });
   }
 
   if (pathname === '/api/admin/password' && req.method === 'POST') {
@@ -796,7 +825,559 @@ async function dispatch(req, store) {
     return reply(200, { ok: true });
   }
 
+  /* ---------------- Allie AI doubts ---------------- */
+
+  if (pathname === '/api/doubts' || pathname.startsWith('/api/doubts/')) {
+    if (!contentUnlocked(req, db)) return reject(401, 'Please enter your access code.');
+    const owner = doubtOwner(req, db);
+    if (!owner) return req.method === 'GET' && pathname === '/api/doubts' ? reply(200, { doubts: [], config: allie.publicView(allie.read(db.settings.allie)) }) : reject(400, 'Missing device profile.');
+    const cfg = allie.read(db.settings.allie);
+    if (pathname === '/api/doubts' && req.method === 'GET') {
+      const list = await store.listDoubts(owner);
+      return reply(200, { doubts: list.map(allie.summary), config: allie.publicView(cfg) });
+    }
+    if (pathname === '/api/doubts' && req.method === 'POST') {
+      if (!cfg.enabled) return reject(403, allie.COPY.disabled);
+      if (allieLimited(owner)) return reject(429, 'You have asked a lot of doubts in the last hour. Please try again a little later.');
+      const body = await req.read(6 * 1024 * 1024);
+      const text = str(body.text, 1500);
+      const { image, imageData, error } = await doubtImage(body, cfg, store);
+      if (error) return reject(...error);
+      if (!text && !image) return reject(400, 'Explain your question clearly so we can give a better answer');
+      if (allie.profane(text)) return reject(400, allie.COPY.profanity);
+      const subject = db.subjects.find((s) => s.id === body.subjectId && s.visible !== false);
+      const student = studentFromReq(req, db);
+      const stamp = store.now();
+      const doubt = {
+        id: store.newId('dbt'), owner, name: bool(body.anonymous) ? 'Anonymous' : (student?.name || 'Student'), anonymous: bool(body.anonymous),
+        subjectId: subject?.id || '', subject: subject?.name || '', language: allie.LANGUAGES.includes(body.language) ? body.language : 'English',
+        course: str(body.course, 120), concise: body.mode === 'concise', status: 'thinking', followUps: 0, createdAt: stamp, updatedAt: stamp,
+        messages: [allie.message('student', text, image ? { image } : null)],
+      };
+      await allieAnswer(db, doubt, { imageData });
+      doubt.updatedAt = store.now();
+      await store.saveDoubt(doubt);
+      return reply(201, { doubt: allie.studentView(doubt) });
+    }
+    const one = /^\/api\/doubts\/([\w-]+)(?:\/(messages|resolve|escalate))?$/.exec(pathname);
+    if (!one) return reject(404, 'Unknown API route.');
+    const doubt = await store.getDoubt(one[1]);
+    if (!doubt || doubt.owner !== owner) return reject(404, 'This doubt is not available.');
+    if (!one[2] && req.method === 'GET') return reply(200, { doubt: allie.studentView(doubt) });
+    if (req.method !== 'POST') return reject(405, 'Method not allowed.');
+    if (one[2] === 'messages') {
+      const body = await req.read(6 * 1024 * 1024);
+      const text = str(body.text, 1500);
+      if (!text) return reject(400, 'Type your message first.');
+      if (doubt.status === 'replied') return reject(409, allie.COPY.followUpClosed);
+      if (doubt.status === 'resolved' || doubt.status === 'closed') return reject(409, allie.COPY.replyNotAllowed);
+      if ((doubt.followUps || 0) >= cfg.followUps) return reject(429, allie.COPY.followUpLimit);
+      if (allie.profane(text)) return reject(400, allie.COPY.profanity);
+      if (doubt.status !== 'sent' && allieLimited(owner)) return reject(429, 'You have asked a lot of doubts in the last hour. Please try again a little later.');
+      const { image, imageData, error } = await doubtImage(body, cfg, store);
+      if (error) return reject(...error);
+      doubt.messages.push(allie.message('student', text, image ? { image } : null));
+      doubt.followUps = (doubt.followUps || 0) + 1;
+      if (doubt.status !== 'sent') await allieAnswer(db, doubt, { imageData });
+      doubt.updatedAt = store.now();
+      await store.saveDoubt(doubt);
+      return reply(200, { doubt: allie.studentView(doubt) });
+    }
+    if (one[2] === 'resolve') {
+      if (doubt.status === 'closed') return reject(409, allie.COPY.closed);
+      if (doubt.status !== 'resolved') {
+        doubt.status = 'resolved';
+        doubt.messages.push(allie.message('system', allie.COPY.resolved, { kind: 'resolved' }));
+        doubt.updatedAt = store.now();
+        await store.saveDoubt(doubt);
+      }
+      return reply(200, { doubt: allie.studentView(doubt) });
+    }
+    if (one[2] === 'escalate') {
+      if (doubt.status === 'resolved' || doubt.status === 'closed') return reject(409, allie.COPY.replyNotAllowed);
+      if (doubt.status !== 'sent') {
+        doubt.status = 'sent';
+        doubt.messages.push(allie.message('system', allie.COPY.sentToTeacher, { kind: 'sent' }));
+        doubt.updatedAt = store.now();
+        await store.saveDoubt(doubt);
+      }
+      return reply(200, { doubt: allie.studentView(doubt) });
+    }
+  }
+
+  if (pathname === '/api/feedback' && req.method === 'POST') {
+    if (!contentUnlocked(req, db)) return reject(401, 'Please enter your access code.');
+    const body = await req.read();
+    const rating = int(body.rating, 0);
+    if (rating < 1 || rating > 5) return reject(400, 'Choose a rating from 1 to 5 stars.');
+    let list = [];
+    try { list = JSON.parse(db.settings.feedback || '[]'); } catch { list = []; }
+    if (!Array.isArray(list)) list = [];
+    const student = studentFromReq(req, db);
+    list.unshift({ id: store.newId('fb'), rating, comment: str(body.comment, 600), name: student?.name || 'Student', createdAt: store.now() });
+    db.settings = { ...db.settings, feedback: JSON.stringify(list.slice(0, 200)) };
+    store.saveNow();
+    return reply(201, { ok: true });
+  }
+
+  if (pathname === '/api/requests' && req.method === 'POST') {
+    if (!contentUnlocked(req, db)) return reject(401, 'Please enter your access code.');
+    const body = await req.read();
+    const kind = str(body.kind, 20);
+    if (!['counsellor', 'friend'].includes(kind)) return reject(400, 'Unknown request.');
+    if (kind === 'friend' && !str(body.note, 400)) return reject(400, 'Add a short note first.');
+    if (allieLimited(`requests:${ip}`)) return reject(429, 'Too many requests. Please try again later.');
+    const list = readList(db.settings.requests);
+    // "Help a friend" is anonymous, so the sender's name is never stored.
+    list.unshift({ id: store.newId('req'), kind, name: kind === 'friend' ? 'Anonymous' : (studentFromReq(req, db)?.name || str(body.name, 60) || 'Student'), who: str(body.who, 80), slot: str(body.slot, 60), note: str(body.note, 400), createdAt: store.now() });
+    db.settings = { ...db.settings, requests: JSON.stringify(list.slice(0, 200)) };
+    store.saveNow();
+    return reply(201, { ok: true });
+  }
+  const reqMatch = /^\/api\/admin\/requests\/([\w-]+)$/.exec(pathname);
+  if (reqMatch && req.method === 'DELETE') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    db.settings = { ...db.settings, requests: JSON.stringify(readList(db.settings.requests).filter((r) => r.id !== reqMatch[1])) };
+    store.saveNow();
+    return reply(200, { ok: true });
+  }
+
+  if (pathname === '/api/admin/allie' || pathname === '/api/admin/allie/test') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    if (pathname === '/api/admin/allie' && req.method === 'GET') {
+      return reply(200, { config: allie.masked(allie.read(db.settings.allie)), providers: allie.PROVIDERS, languages: allie.LANGUAGES });
+    }
+    if (pathname === '/api/admin/allie' && req.method === 'POST') {
+      const cfg = allie.merge(db.settings.allie, await req.read());
+      db.settings = { ...db.settings, allie: JSON.stringify(cfg), updatedAt: store.now() };
+      store.saveNow();
+      return reply(200, { ok: true, config: allie.masked(cfg) });
+    }
+    if (pathname === '/api/admin/allie/test' && req.method === 'POST') {
+      const body = await req.read();
+      const cfg = body.draft ? allie.merge(db.settings.allie, body.draft) : allie.read(db.settings.allie);
+      const question = str(body.question, 400) || 'In one sentence, what is Newton\u2019s second law?';
+      if (cfg.provider === 'library') return reply(200, { ok: true, text: allie.libraryAnswer(question, publicContent(db)), model: 'library', ms: 0 });
+      try {
+        const result = await allie.ask(cfg, [{ role: 'system', content: allie.systemPrompt(cfg, { appName: db.settings.appName }) }, { role: 'user', content: question }], { timeout: 40000 });
+        return reply(200, { ok: true, ...result });
+      } catch (error) {
+        return reply(200, { ok: false, error: error.message });
+      }
+    }
+  }
+
+  if (pathname === '/api/admin/doubts' && req.method === 'GET') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    const list = await store.allDoubts();
+    let feedback = [];
+    try { feedback = JSON.parse(db.settings.feedback || '[]'); } catch { feedback = []; }
+    return reply(200, { doubts: list.map((d) => ({ ...allie.studentView(d), summary: allie.summary(d) })), feedback: Array.isArray(feedback) ? feedback : [], requests: readList(db.settings.requests) });
+  }
+
+  const adminDoubt = /^\/api\/admin\/doubts\/([\w-]+)(?:\/(reply|close))?$/.exec(pathname);
+  if (adminDoubt) {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    const doubt = await store.getDoubt(adminDoubt[1]);
+    if (!doubt) return reject(404, 'Doubt not found.');
+    if (!adminDoubt[2] && req.method === 'DELETE') {
+      await store.deleteDoubt(doubt.id);
+      return reply(200, { ok: true });
+    }
+    if (adminDoubt[2] === 'reply' && req.method === 'POST') {
+      const text = str((await req.read()).text, 3000);
+      if (!text) return reject(400, 'Write a reply first.');
+      const cfg = allie.read(db.settings.allie);
+      doubt.messages.push(allie.message('teacher', text, { name: cfg.teacher }));
+      doubt.status = 'replied';
+      doubt.updatedAt = store.now();
+      await store.saveDoubt(doubt);
+      return reply(200, { ok: true, doubt: allie.studentView(doubt) });
+    }
+    if (adminDoubt[2] === 'close' && req.method === 'POST') {
+      doubt.status = 'closed';
+      doubt.messages.push(allie.message('system', allie.COPY.closed, { kind: 'closed' }));
+      doubt.updatedAt = store.now();
+      await store.saveDoubt(doubt);
+      return reply(200, { ok: true, doubt: allie.studentView(doubt) });
+    }
+  }
+
+  /* ---------------- admin: reorder, bulk, import, reset, feedback ---------------- */
+
+  if (pathname === '/api/admin/reorder' && req.method === 'POST') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    const body = await req.read();
+    const list = { subjects: db.subjects, chapters: db.chapters, lectures: db.lectures }[body.kind];
+    if (!list || !Array.isArray(body.ids)) return reject(400, 'Invalid reorder request.');
+    const byId = new Map(list.map((item) => [item.id, item]));
+    let idx = 1;
+    for (const rawId of body.ids) {
+      const item = byId.get(String(rawId));
+      if (item) { item.order = idx; idx += 1; }
+    }
+    store.saveNow();
+    return reply(200, { ok: true });
+  }
+
+  if (pathname === '/api/admin/lectures/bulk' && req.method === 'POST') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    const body = await req.read();
+    const idSet = new Set((Array.isArray(body.ids) ? body.ids : []).map((v) => str(v, 60)).filter(Boolean));
+    if (!idSet.size) return reject(400, 'Select at least one lecture.');
+    const action = str(body.action, 24);
+    let affected = 0;
+    if (action === 'delete') {
+      const before = db.lectures.length;
+      db.lectures = db.lectures.filter((l) => !idSet.has(l.id));
+      affected = before - db.lectures.length;
+    } else if (action === 'publish' || action === 'unpublish') {
+      const target = action === 'publish';
+      for (const l of db.lectures) {
+        if (idSet.has(l.id)) { l.published = target; l.updatedAt = store.now(); affected += 1; }
+      }
+    } else if (action === 'shift-days') {
+      const days = Math.max(-365, Math.min(365, int(body.days, 1)));
+      for (const l of db.lectures) {
+        if (idSet.has(l.id) && l.scheduledAt) {
+          const d = new Date(l.scheduledAt);
+          if (Number.isFinite(d.getTime())) {
+            d.setDate(d.getDate() + days);
+            l.scheduledAt = d.toISOString();
+            l.updatedAt = store.now();
+            affected += 1;
+          }
+        }
+      }
+    } else {
+      return reject(400, 'Unsupported bulk action.');
+    }
+    store.saveNow();
+    return reply(200, { ok: true, affected });
+  }
+
+  if (pathname === '/api/admin/import' && req.method === 'POST') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    const body = await req.read(6 * 1024 * 1024);
+    const mode = body.mode === 'merge' ? 'merge' : 'replace';
+    const counts = applyBackupImport(db, body.backup || body, mode, store);
+    store.saveNow();
+    return reply(200, { ok: true, mode, counts });
+  }
+
+  if (pathname === '/api/admin/reset' && req.method === 'POST') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    const body = await req.read();
+    const target = str(body.target, 24);
+    if (target === 'progress') {
+      if (store.clearProgress) await store.clearProgress(str(body.lectureId, 60) || undefined);
+      return reply(200, { ok: true });
+    }
+    if (target === 'doubts') {
+      if (store.clearDoubts) await store.clearDoubts();
+      return reply(200, { ok: true });
+    }
+    if (target === 'feedback') {
+      db.settings = { ...db.settings, feedback: '[]', updatedAt: store.now() };
+      store.saveNow();
+      return reply(200, { ok: true });
+    }
+    if (target === 'demo') {
+      const shared = require('./public/js/seed-data.js');
+      const stamp = store.now();
+      db.subjects = (shared.subjects || []).map((s, i) => ({ ...s, order: s.order ?? i + 1, visible: s.visible !== false }));
+      db.chapters = (shared.chapters || []).map((c, i) => ({ ...c, description: c.description || '', order: c.order ?? i + 1 }));
+      db.lectures = (shared.lectures || []).map((l, i) => ({
+        ...l,
+        classType: l.classType || (l.sourceType === 'none' ? 'offline' : 'recorded'),
+        order: l.order ?? i + 1,
+        free: Boolean(l.free),
+        published: l.published !== false,
+        scheduledAt: l.scheduledAt || '',
+        thumbnail: l.thumbnail || '',
+        notesUrl: l.notesUrl || '',
+        description: l.description || '',
+        faculty: l.faculty || '',
+        sourceUrl: l.sourceUrl || '',
+        createdAt: stamp,
+        updatedAt: stamp,
+      }));
+      db.announcements = (shared.announcements || []).map((a) => ({ ...a, active: a.active !== false, createdAt: stamp }));
+      db.settings = { ...db.settings, workspace: JSON.stringify(catalog.defaults), updatedAt: stamp };
+      store.saveNow();
+      return reply(200, { ok: true });
+    }
+    return reject(400, 'Choose a valid reset target.');
+  }
+
+  const fbMatch = /^\/api\/admin\/feedback\/([\w-]+)$/.exec(pathname);
+  if (fbMatch && req.method === 'DELETE') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    let list = [];
+    try { list = JSON.parse(db.settings.feedback || '[]'); } catch { list = []; }
+    db.settings = { ...db.settings, feedback: JSON.stringify((Array.isArray(list) ? list : []).filter((f) => f && f.id !== fbMatch[1])), updatedAt: store.now() };
+    store.saveNow();
+    return reply(200, { ok: true });
+  }
+
   return reject(404, 'Unknown API route.');
+}
+
+/* ---------------- admin analytics + backup import helpers ---------------- */
+
+async function buildActivity(store, db) {
+  const lectureIds = new Set((db.lectures || []).map((l) => l.id));
+  const rows = store.allProgress ? await store.allProgress() : [];
+  const students = new Set();
+  const byLecture = {};
+  let completions = 0;
+  let entries = 0;
+  for (const r of rows) {
+    if (!lectureIds.has(r.lectureId)) continue;
+    entries += 1;
+    if (r.student) students.add(r.student);
+    const pct = Number(r.percent) || 0;
+    if (pct >= 100) completions += 1;
+    const slot = byLecture[r.lectureId] || (byLecture[r.lectureId] = { viewers: 0, completed: 0, sum: 0, avgPercent: 0 });
+    slot.viewers += 1;
+    if (pct >= 100) slot.completed += 1;
+    slot.sum += pct;
+  }
+  for (const k of Object.keys(byLecture)) {
+    byLecture[k].avgPercent = Math.round(byLecture[k].sum / byLecture[k].viewers);
+    delete byLecture[k].sum;
+  }
+  const doubts = store.allDoubts ? await store.allDoubts() : [];
+  let feedback = [];
+  try { feedback = JSON.parse(db.settings.feedback || '[]'); } catch { feedback = []; }
+  if (!Array.isArray(feedback)) feedback = [];
+  const ratingCount = feedback.length;
+  const ratingAvg = ratingCount ? Number((feedback.reduce((n, f) => n + (Number(f.rating) || 0), 0) / ratingCount).toFixed(1)) : 0;
+  return {
+    students: students.size,
+    entries,
+    completions,
+    byLecture,
+    doubtsTotal: doubts.length,
+    doubtsWaiting: doubts.filter((d) => d.status === 'sent').length,
+    ratingCount,
+    ratingAvg,
+  };
+}
+
+function applyBackupImport(db, raw, mode, store) {
+  if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Choose a valid JSON backup file.'), { status: 400 });
+  let settingsIn = raw.settings;
+  // Android raw export stores settings as [{ key, value }, ...].
+  if (Array.isArray(settingsIn)) {
+    const map = {};
+    for (const row of settingsIn) if (row && typeof row.key === 'string' && !row.key.startsWith('client.')) map[row.key] = row.value;
+    settingsIn = map;
+  }
+  const hasCatalog = Array.isArray(raw.subjects) || Array.isArray(raw.chapters) || Array.isArray(raw.lectures) || Array.isArray(raw.announcements) || (settingsIn && typeof settingsIn === 'object');
+  if (!hasCatalog) throw Object.assign(new Error('Backup JSON does not contain subjects, lectures or settings.'), { status: 400 });
+
+  const stamp = store.now();
+  const nextSubjects = mode === 'merge' ? db.subjects.map((x) => ({ ...x })) : [];
+  const upsert = (arr, item) => {
+    const i = arr.findIndex((x) => x.id === item.id);
+    if (i >= 0) arr[i] = item; else arr.push(item);
+  };
+
+  if (Array.isArray(raw.subjects)) {
+    raw.subjects.slice(0, 200).forEach((s, idx) => {
+      if (!s || typeof s !== 'object') return;
+      const normalized = subjectFields({
+        name: s.name,
+        icon: s.icon,
+        color: s.color,
+        description: s.description,
+        visible: s.visible,
+        order: s.order !== undefined ? s.order : s.ord !== undefined ? s.ord : idx + 1,
+      });
+      upsert(nextSubjects, { id: str(s.id, 60) || store.newId('sub'), ...normalized });
+    });
+  }
+
+  const tempDb = { subjects: nextSubjects, chapters: [] };
+  const nextChapters = mode === 'merge' ? db.chapters.filter((c) => nextSubjects.some((s) => s.id === c.subjectId)).map((x) => ({ ...x })) : [];
+  if (Array.isArray(raw.chapters)) {
+    raw.chapters.slice(0, 1000).forEach((c, idx) => {
+      if (!c || typeof c !== 'object') return;
+      const subjectId = str(c.subjectId || c.subject_id, 60);
+      if (!nextSubjects.some((s) => s.id === subjectId)) return;
+      const normalized = chapterFields({
+        title: c.title,
+        subjectId,
+        description: c.description,
+        order: c.order !== undefined ? c.order : c.ord !== undefined ? c.ord : idx + 1,
+      }, tempDb);
+      upsert(nextChapters, { id: str(c.id, 60) || store.newId('chap'), ...normalized });
+    });
+  }
+  tempDb.chapters = nextChapters;
+
+  const nextLectures = mode === 'merge' ? db.lectures.filter((l) => nextSubjects.some((s) => s.id === l.subjectId)).map((x) => ({ ...x })) : [];
+  if (Array.isArray(raw.lectures)) {
+    raw.lectures.slice(0, 3000).forEach((l, idx) => {
+      if (!l || typeof l !== 'object') return;
+      const subjectId = str(l.subjectId || l.subject_id, 60);
+      if (!nextSubjects.some((s) => s.id === subjectId)) return;
+      const srcType = l.sourceType || l.source_type || 'none';
+      const srcUrl = l.sourceUrl !== undefined ? l.sourceUrl : l.source_url || '';
+      const normalized = lectureFields({
+        title: l.title,
+        subjectId,
+        chapterId: l.chapterId || l.chapter_id || '',
+        faculty: l.faculty,
+        description: l.description,
+        classType: l.classType || l.class_type,
+        sourceType: srcUrl ? srcType : 'none',
+        sourceUrl: srcUrl,
+        thumbnail: l.thumbnail,
+        notesUrl: l.notesUrl !== undefined ? l.notesUrl : l.notes_url,
+        durationMin: l.durationMin !== undefined ? l.durationMin : l.duration_min,
+        free: l.free,
+        published: l.published,
+        scheduledAt: l.scheduledAt !== undefined ? l.scheduledAt : l.scheduled_at,
+        order: l.order !== undefined ? l.order : l.ord !== undefined ? l.ord : idx + 1,
+      }, tempDb);
+      upsert(nextLectures, {
+        id: str(l.id, 60) || store.newId('lec'),
+        ...normalized,
+        createdAt: str(l.createdAt || l.created_at, 40) || stamp,
+        updatedAt: stamp,
+      });
+    });
+  }
+
+  const nextAnnouncements = mode === 'merge' ? db.announcements.map((x) => ({ ...x })) : [];
+  if (Array.isArray(raw.announcements)) {
+    raw.announcements.slice(0, 500).forEach((a) => {
+      if (!a || typeof a !== 'object') return;
+      const title = str(a.title, 140);
+      if (!title) return;
+      upsert(nextAnnouncements, {
+        id: str(a.id, 60) || store.newId('ann'),
+        title,
+        body: str(a.body, 1200),
+        active: a.active === undefined ? true : bool(a.active),
+        createdAt: str(a.createdAt || a.created_at, 40) || stamp,
+      });
+    });
+  }
+
+  db.subjects = nextSubjects;
+  db.chapters = nextChapters;
+  db.lectures = nextLectures;
+  db.announcements = nextAnnouncements;
+
+  if (settingsIn && typeof settingsIn === 'object') {
+    const nextSettings = { ...db.settings };
+    if (settingsIn.appName) nextSettings.appName = str(settingsIn.appName, 40) || nextSettings.appName;
+    if (settingsIn.tagline !== undefined) nextSettings.tagline = str(settingsIn.tagline, 160);
+    if (settingsIn.support !== undefined) nextSettings.support = str(settingsIn.support, 400);
+    if (settingsIn.requireCode !== undefined) nextSettings.requireCode = bool(settingsIn.requireCode);
+    if (settingsIn.accessCode) {
+      const code = str(settingsIn.accessCode, 40).replace(/[^A-Za-z0-9-_ ]/g, '');
+      if (code) nextSettings.accessCode = code;
+    }
+    if (settingsIn.workspace !== undefined) nextSettings.workspace = JSON.stringify(catalog.read(settingsIn.workspace));
+    if (settingsIn.allie !== undefined) {
+      let incoming = settingsIn.allie;
+      if (typeof incoming === 'string') { try { incoming = JSON.parse(incoming); } catch { incoming = null; } }
+      if (incoming && typeof incoming === 'object') {
+        const safe = { ...incoming };
+        delete safe.clearKey;
+        if (!safe.apiKey || /^\u2022/.test(String(safe.apiKey))) delete safe.apiKey;
+        nextSettings.allie = JSON.stringify(allie.merge(db.settings.allie, safe));
+      }
+    }
+    nextSettings.updatedAt = stamp;
+    db.settings = nextSettings;
+  }
+
+  return {
+    subjects: db.subjects.length,
+    chapters: db.chapters.length,
+    lectures: db.lectures.length,
+    announcements: db.announcements.length,
+  };
+}
+
+/* ---------------- Allie helpers ---------------- */
+
+function doubtOwner(req, db) {
+  const device = req.headers['x-study-device'] || '';
+  if (!/^[a-f0-9-]{32,64}$/i.test(device)) return null;
+  const session = studentFromReq(req, db);
+  return auth.sha256(`doubts:${device}:${session?.name || 'guest'}`);
+}
+
+function readList(raw) {
+  try { const list = JSON.parse(raw || '[]'); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+
+async function doubtImage(body, cfg, store) {
+  if (typeof body.image !== 'string' || !body.image) return { image: '', imageData: '' };
+  if (!cfg.allowImages) return { error: [403, 'Photo doubts are turned off.'] };
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([a-z0-9+/=\s]+)$/i.exec(body.image);
+  if (!match) return { error: [415, 'Attach a PNG, JPG or WEBP photo of your doubt.'] };
+  const buffer = Buffer.from(match[2], 'base64');
+  if (!buffer.length || buffer.length > 4 * 1024 * 1024) return { error: [413, 'Keep the photo under 4 MB.'] };
+  const ext = { 'image/png': '.png', 'image/webp': '.webp' }[match[1].toLowerCase()] || '.jpg';
+  const file = `doubt-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+  await store.writeUpload(file, match[1].toLowerCase(), buffer);
+  return { image: `/uploads/${file}`, imageData: body.image };
+}
+
+const allieHits = new Map();
+function allieLimited(owner) {
+  const since = Date.now() - 3600 * 1000;
+  const hits = (allieHits.get(owner) || []).filter((t) => t > since);
+  hits.push(Date.now());
+  allieHits.set(owner, hits);
+  return hits.length > 40;
+}
+
+async function allieAnswer(db, doubt, opts) {
+  const cfg = allie.read(db.settings.allie);
+  const content = publicContent(db);
+  const question = doubt.messages.filter((m) => m.role === 'student').map((m) => m.text).join('\n');
+  if (cfg.provider === 'library') {
+    doubt.messages.push(allie.message('allie', allie.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
+    doubt.status = 'answered';
+    return;
+  }
+  const hits = allie.libraryMatches(question, content, 3, doubt.subjectId);
+  const system = allie.systemPrompt(cfg, {
+    appName: db.settings.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise,
+    library: hits.map((h) => `- ${h.title} (${[h.subject, h.chapter].filter(Boolean).join(', ')})`).join('\n'),
+  });
+  const messages = [{ role: 'system', content: system }, ...allie.history(doubt)];
+  let withImage = messages;
+  if (opts.imageData && cfg.provider === 'custom') {
+    const last = messages[messages.length - 1];
+    withImage = [...messages.slice(0, -1), { role: 'user', content: [{ type: 'text', text: last.content }, { type: 'image_url', image_url: { url: opts.imageData } }] }];
+  }
+  try {
+    let result;
+    try {
+      result = await allie.ask(cfg, withImage);
+    } catch (error) {
+      if (withImage === messages || !(error.providerStatus >= 400 && error.providerStatus < 500)) throw error;
+      result = await allie.ask(cfg, messages);
+    }
+    doubt.messages.push(allie.message('allie', result.text, { model: result.model }));
+    doubt.status = 'answered';
+    delete doubt.lastError;
+  } catch (error) {
+    doubt.lastError = error.message;
+    doubt.messages.push(allie.message('system', allie.COPY.checkFailed, { kind: 'check-failed' }));
+    if (hits.length) doubt.messages.push(allie.message('allie', allie.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
+    doubt.messages.push(allie.message('system', allie.COPY.sentToTeacher, { kind: 'sent' }));
+    doubt.status = 'sent';
+  }
 }
 
 module.exports = { dispatch, MIME };

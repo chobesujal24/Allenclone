@@ -179,6 +179,32 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   doc.querySelector('#sheet-submit').click();await sleep(90);
   check('Export JSON uses on-device storage',bridge.didExport===true);
 
+  /* exercise extended Student App panes, reorder, duplicate & import in native mode */
+  doc.querySelector('.side-btn[data-tab=workspace]').click();await sleep(90);
+  const wsForm=doc.querySelector('#student-settings');
+  wsForm.querySelector('[data-pane="home"]').click();
+  wsForm.querySelector('input[name="nav_home"]').value='Hub';
+  wsForm.querySelector('#editor-tools [data-tool]:nth-child(2) [data-editor="up"]').click();
+  wsForm.querySelector('[data-pane="profile"]').click();
+  wsForm.querySelector('input[name="focus_1"]').value='30';
+  wsForm.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(140);
+  const wsSaved2=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value);
+  check('reordered Quick Actions, nav label and timer presets save in SQLite',wsSaved2.tools[0].id==='practice' && wsSaved2.navLabels.home==='Hub' && wsSaved2.focusPresets[0]===30);
+
+  doc.querySelector('.side-btn[data-tab=allie]').click();await sleep(180);
+  check('Allie AI tab renders in native admin',Boolean(doc.querySelector('#allie-form')));
+  doc.querySelector('#allie-hero-title').value='Ask Physics Mentor';
+  doc.querySelector('#allie-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(140);
+  const allieSaved=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='allie'").get().value);
+  check('Allie AI customization persists in SQLite',allieSaved.heroTitle==='Ask Physics Mentor');
+
+  doc.querySelector('.side-btn[data-tab=settings]').click();await sleep(90);
+  doc.querySelector('[data-act="import-json"]').click();await sleep(80);
+  setValue('imp-mode','merge');
+  setValue('imp-raw',JSON.stringify({announcements:[{id:'ann_merged',title:'Merged Notice',body:'From JSON',active:true}]}));
+  doc.getElementById('sheet-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(160);
+  check('native backup merge imports announcement into SQLite',db.prepare("SELECT COUNT(*) AS n FROM announcements WHERE id='ann_merged'").get().n===1);
+
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);
   console.log('\n' + pass + ' passed, ' + fails.length + ' failed');

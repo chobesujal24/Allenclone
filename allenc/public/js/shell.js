@@ -5,7 +5,7 @@
     course,profile,lectures,lecture,subjectOf,subjectName,dayKey,shift,monday,when,scheduled,range } = app;
   const days = ['M','T','W','T','F','S','S'];
   const monthTitle = d => `${d.toLocaleString('en-US',{month:'long'})}, ${d.getFullYear()}`;
-  const navPages = ['home','tests','break','buddy'];
+  const navPages = ['home','study-home','tests','break','buddy','doubts'];
   const adminPath = native ? '/admin.html' : '/admin';
   const empty = message => `<p class="empty">${esc(message)}</p>`;
   function header(title, fallback='#/home', extra='') {
@@ -13,11 +13,15 @@
       ${title ? `<h1>${esc(title)}</h1>` : ''}${extra ? `<span class="spacer"></span>${extra}` : ''}</header>`;
   }
   function nav() {
-    const button = (page, name, glyph) => `<button class="nav-btn ${state.page===page?'active':''}" data-go="#/${page}" ${state.page===page?'aria-current="page"':''}>${icon(glyph)}<span>${name}</span></button>`;
+    const labels = state.ui?.navLabels || {};
+    const target = state.ui?.centerTarget || 'doubts';
+    const showBadge = state.ui?.allieNavBadge !== false;
+    const badgeText = state.ui?.allieNavBadgeText || 'NEW';
+    const button = (page, name, glyph) => `<button class="nav-btn ${state.page===page?'active':''}" data-go="#/${page}" ${state.page===page?'aria-current="page"':''}>${icon(glyph)}<span>${esc(name)}</span></button>`;
     return `<nav class="nav" aria-label="Main" id="nav">
-      <div class="nav-pill">${button('home','Home','ic_allen_selected')}${button('planner','Study','ic_todo_selected')}</div>
-      <button class="nav-center" aria-label="Study buddy" data-go="#/buddy"><span class="nav-diamond"></span>${icon('ic_doubt_v2_selected')}<span class="nav-new">NEW</span></button>
-      <div class="nav-pill">${button('tests','Tests','ic_test_selected')}${button('break','Break','ic_break_filled')}</div>
+      <div class="nav-pill">${button('home',labels.home||'Home','ic_allen_selected')}${button('study-home',labels.planner||'Study','ic_todo_selected')}</div>
+      <button class="nav-center ${state.page===target?'active':''}" aria-label="Allie, ask a doubt" data-go="#/${esc(target)}"><span class="nav-diamond"></span>${state.page===target?'<img class="nav-allie" src="/assets/art/allie-avatar.png" alt="">':icon('ic_doubt_v2_selected')}${showBadge?`<span class="nav-new">${esc(badgeText)}</span>`:''}</button>
+      <div class="nav-pill">${button('tests',labels.tests||'Tests','ic_test_selected')}${button('break',labels.break||'Break','ic_break_filled')}</div>
     </nav>`;
   }
   function chips(c) {
@@ -29,43 +33,59 @@
   }
   function quickTile(t,i) {
     if (!t.visible) return '';
+    const art = window.AllenCatalog?.toolArt?.[t.id] ?? i;
     return `<button class="qa" data-go="#/${t.id}">
       <span class="qa-tile${t.badge?' is-new':''}"><span class="qa-face">
-        <span class="qa-art" style="--art:${i}"></span>${t.badge?'<span class="qa-new-tag">NEW</span>':''}
+        <span class="qa-art" style="--art:${art}"></span>${t.badge?'<span class="qa-new-tag">NEW</span>':''}
       </span></span><span class="qa-label">${esc(t.title)}</span></button>`;
   }
   function scheduleCard(l) {
     const subject = subjectOf(l);
     const src = app.resource(l.thumbnail);
     const color = /^#[a-f0-9]{6}$/i.test(subject?.color) ? subject.color : '#086772';
-    return `<button class="sched-card" data-go="#/class/${esc(l.id)}">
+    const tone = /phys/i.test(subject?.name) ? 'physics' : /math/i.test(subject?.name) ? 'maths' : /chem/i.test(subject?.name) ? 'chemistry' : '';
+    const d = when(l), start = d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}), day = d.toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+    return `<button class="sched-card ${tone}" data-go="#/class/${esc(l.id)}">
       <span class="sched-thumb" style="--cover:${color}">${src ? `<img src="${esc(src)}" alt="" class="poster">` : subjectMark(subject)}</span>
-      <span class="sched-info"><span class="sched-kicker">${esc(subjectName(l))} Lecture</span>
-      <span class="sched-title">${esc(l.title)}</span><span class="sched-time">${icon('ic_clock')}${range(l)}</span></span></button>`;
+      <span class="sched-title">${esc(l.title)}</span><span class="sched-time">Starts ${start}, ${day}</span>
+      <span class="sched-go">View Details</span></button>`;
+  }
+  // Today / Tomorrow until the last class of the day ends, then Tomorrow / Day after tomorrow.
+  function firstDay() {
+    const now=Date.now();
+    return scheduled(new Date()).some(l=>when(l).getTime()+60000*(l.durationMin||60)>now) ? 0 : 1;
   }
   function schedule() {
-    const list = scheduled(shift(new Date(), state.tab),false);
-    return `<div class="seg" aria-label="Day">${['Today','Tomorrow'].map((label,i)=>`<button data-action="tab-${label.toLowerCase()}" class="hit seg-btn${state.tab===i?' active':''}" aria-pressed="${state.tab===i}">${label}</button>`).join('')}</div>
-      ${list.length ? `<div class="sched-scroll">${list.map(scheduleCard).join('')}</div>` : empty(`No classes scheduled ${state.tab ? 'tomorrow' : 'today'}.`)}`;
+    const from = firstDay();
+    if (state.tab<from || state.tab>from+1) state.tab=from;
+    const list = scheduled(shift(new Date(), state.tab)), names=['Today','Tomorrow','Day after tomorrow'];
+    return `<div class="seg" aria-label="Day">${[from,from+1].map(i=>`<button data-action="tab-day" data-day="${i}" class="hit seg-btn${state.tab===i?' active':''}" aria-pressed="${state.tab===i}">${names[i]}</button>`).join('')}</div>
+      ${list.length ? `<div class="sched-scroll">${list.map(scheduleCard).join('')}</div>` : empty(`No classes scheduled ${names[state.tab].toLowerCase()}.`)}`;
   }
   function home() {
     const ui = state.ui;
-    return `<header class="home-head">
-      <div class="news-row"><button class="whatsnew" data-go="#/whats-new">${icon('ui-whats-new')}WHAT'S NEW</button></div>
+    const practiceTool = ui.tools.find(t=>t.id==='practice');
+    const bp = app.blueprint || {};
+    return `${ui.showWhatsNew !== false && bp.whatsNewDrawer ? bp.whatsNewDrawer() : ''}<header class="home-head">
+      ${ui.showWhatsNew !== false ? `<div class="news-row"><button class="whatsnew" data-action="wn-toggle">${icon('ui-whats-new')}${esc(ui.whatsNewLabel || "WHAT'S NEW")}</button></div>` : ''}
       <div class="course"><div class="course-details">${chips(course())}
         <button class="change-course hit" data-action="change-course">Change course ${icon('ic_arrow_right_bold_2')}</button></div>
         <div class="actions"><button class="icon-button bell" data-go="#/notifications" aria-label="Notifications">${icon('ui-bell')}</button>
           <button class="icon-button" data-go="#/profile" aria-label="Profile">${icon('ic_profile')}</button></div></div>
     </header>
-    ${ui.tools.some(t=>t.visible) ? `<section class="quick"><h2 class="home-title">Quick Actions<svg viewBox="0 0 114 11" aria-hidden="true"><path d="M2 8C26 6 88-1 109 1Q122 2 109 9Q98 12 105 8L110 5C82 3 43 9 2 10Q-1 10 2 8Z"/></svg></h2>
+    ${ui.tools.some(t=>t.visible) ? `<section class="quick"><h2 class="home-title">${esc(ui.quickTitle || 'Quick Actions')}<svg viewBox="0 0 114 11" aria-hidden="true"><path d="M2 8C26 6 88-1 109 1Q122 2 109 9Q98 12 105 8L110 5C82 3 43 9 2 10Q-1 10 2 8Z"/></svg></h2>
       <div class="qa-grid">${ui.tools.map(quickTile).join('')}</div></section>` : ''}
-    ${ui.tools.find(t=>t.id==='practice').visible ? `<button class="hero" data-go="#/practice">
-      <span class="hero-kicker">${esc(ui.tools.find(t=>t.id==='practice').title)}</span>
+    ${practiceTool?.visible && ui.showHero !== false ? `<button class="hero" data-go="#/practice">
+      <span class="hero-kicker">${esc(ui.heroKicker || practiceTool.title)}</span>
       <span class="goal">Practice ${ui.goal}Qs / Week</span><span class="slogan">${esc(ui.slogan)}</span>
       <span class="hero-btn">${esc(ui.cta)}${icon('ic_arrow_right')}</span></button>` : ''}
-    <section class="schedule"><div class="section-head"><h2 class="home-title">Schedule</h2>
+    ${ui.showSchedule !== false ? `<section class="schedule"><div class="section-head"><h2 class="home-title">${esc(ui.scheduleTitle || 'Schedule')}</h2>
       <button class="calendar-btn icon-button" data-action="calendar" aria-label="Calendar" title="Study Planner">${icon('calender_filled')}</button></div>
-      <div id="schedule-body">${schedule()}</div></section>${app.tools.homeLibrary()}`;
+      <div id="schedule-body">${schedule()}</div></section>` : ''}
+    ${ui.showTestsWidget !== false && bp.yourTestsWidget ? bp.yourTestsWidget(false) : ''}
+    ${ui.showHowToUse !== false && bp.howToUseSection ? bp.howToUseSection() : ''}
+    ${ui.showPromoBanners !== false && bp.promoBannersSection ? bp.promoBannersSection() : ''}
+    ${ui.showHomeLibrary !== false ? app.tools.homeLibrary() : ''}`;
   }
 
   // The selected date is a local calendar date, not a month offset. This
@@ -125,36 +145,36 @@
       <span class="theme-toggle"><span class="theme-knob">${icon('ic_moon','moon')}${icon('ic_sun_filled','sun')}</span></span></button>`;
   }
   function settingsRows() {
-    return row('ic_settings','Admin Panel','admin',true) + row('ic_download','Export JSON backup','export') +
-      (state.session.hasBuilds ? `<a class="row" href="/verification">${icon('ic_document')}<span class="row-label">Builds &amp; screenshots</span>${icon('ic_arrow_diagonal_top_right','external')}</a>` : '') +
-      (state.install ? row('ic_plus','Install app','install') : '') + row('ic_logout_v2','Log out','logout');
+    const ui = state.ui || {};
+    return (ui.showAdminLink !== false ? row('ic_settings','Admin Panel','admin',true) : '') +
+      (ui.showBackupExport !== false ? row('ic_download','Export JSON backup','export') : '') +
+      (state.install ? row('ic_plus','Install app','install') : '');
   }
   function profileScreen() {
-    const p = profile();
+    const p = profile(), ui = state.ui || {};
+    const meta = window.AllenCatalog?.profileMeta || {};
+    const items = (ui.profileItems || []).filter(item => item.visible !== false && meta[item.id]);
     return `${header('Your Profile')}<div class="profile">
       <div class="profile-card"><h2 class="profile-name">${esc(p.name)}</h2>
         ${p.phone ? `<p class="profile-line">${esc(p.phone)}</p>` : ''}
         ${p.email ? `<p class="profile-line">${esc(p.email)}</p>` : ''}
         ${icon('ic_profile_placeholder','avatar')}
-        <p class="profile-batch">${esc(p.batch)}</p><span class="enrolled">ENROLLED STUDENT</span></div>
+        <p class="profile-batch">${esc(p.batch)}</p><span class="enrolled">${esc(ui.enrolledBadge || 'ENROLLED STUDENT')}</span></div>
       ${themeCard()}
       <div class="rows">
-        ${row('ic_download','Downloads','#/downloads')}
-        ${row('ic_personal_profile','Personal details','#/personal-details')}
-        ${row('ic_document','Noticeboard','#/noticeboard')}
-        ${row('ic_allen_selected','Study with ALLEN Focus','focus',true)}
-        ${row('ui-leave','My leaves','#/my-leaves')}
-        ${row('ic_receipt','Order details','#/order-details')}
-        ${row('ui-gift','Refer a Friend','refer')}
-        ${row('ui-report','Report an issue','#/report-an-issue')}
-        ${row('ic_24_support','Help &amp; Support','#/help-support')}
-        ${row('ic_setting','Settings','#/settings')}${settingsRows()}
-      </div></div>`;
+        ${items.map(item => { const m = meta[item.id]; return row(m.icon, esc(item.label), m.action, m.external); }).join('')}${row('ic_logout','Logout','logout')}
+      </div>
+      <p class="app-version">App Version ${esc(ui.appVersion || '6.27.2')}</p></div>`;
   }
   function settings() {
-    return `${header('Settings','#/profile')}<div class="body-block">${themeCard()}
-      <div class="rows">${row('ic_calendar_outline','Study Planner','#/planner')}${row('ic_book_filled','My library','#/library')}${row('ic_profile','Change course','change-course')}${settingsRows()}</div>
-      <p class="copy">${native?'Classes and watch progress are stored in SQLite on this phone.':'Sign in to the Admin Panel to manage classes and export your library.'}</p></div>`;
+    const perms = load('permissions', {});
+    const perm = (key, label) => `<button class="set-row" role="switch" aria-checked="${perms[key]===true}" data-action="toggle-perm" data-perm="${key}"><span>${label}</span><i class="switch"></i></button>`;
+    const owner = settingsRows();
+    return `${header('Settings','#/profile')}<div class="settings"><h2>App permissions</h2>
+      ${perm('notification','Notification')}${perm('location','Location')}${perm('camera','Camera')}${perm('microphone','Microphone')}
+      <h2>Account settings</h2><button class="set-row" data-action="logout-all"><span>Log out of all devices</span></button>
+      ${state.ui?.showDeleteAccount !== false ? '<button class="set-row" data-action="delete-account"><span>Delete Account</span></button>' : ''}
+      ${owner ? `<h2>For the course owner</h2><div class="rows">${owner}</div>` : ''}</div>`;
   }
 
   // Keep history on the current origin. Explicit back buttons also work when
@@ -162,7 +182,7 @@
   function route() {
     const [path,query=''] = (location.hash || '#/home').slice(1).split('?');
     const [page='home',id=''] = path.split('/').filter(Boolean);
-    return {page:({study:'planner',lecture:'class',course:'subjects'})[page] || page,id,params:new URLSearchParams(query)};
+    return {page:({study:'study-home',lecture:'class',course:'subjects'})[page] || page,id,params:new URLSearchParams(query)};
   }
   let goingForward = false;
   function go(hash, replace=false) {
@@ -179,6 +199,7 @@
   function back(fallback='#/home') {
     if (history.state?.inApp && history.length>1) history.back(); else go(fallback,true);
   }
+  let last='';
   function render(restore=false) {
     if (!state.content) return;
     app.disposePlayer();
@@ -190,6 +211,7 @@
       const parsed = new Date(params.get('date')+'T12:00:00');
       if (Number.isFinite(parsed.getTime())) state.day=parsed;
     }
+    const prevPage=state.page;
     state.page=page;
     document.documentElement.dataset.page=page;
     app.applyTheme(state.theme);
@@ -202,7 +224,12 @@
     else if (page==='profile') html=profileScreen();
     else if (page==='settings') html=settings();
     else html=app.tools.screen(page,id,params);
-    view.innerHTML=html+(navbar?nav():'');
+    // The bar is a sibling of the page: a transformed ancestor would break its
+    // fixed position, and keeping it still avoids a flash on every tap.
+    const same=last===location.hash, y=window.scrollY || 0, had=view.querySelector('.nav');
+    const motion=!prevPage || prevPage===page ? '' : navPages.includes(prevPage) && navbar ? 'anim-tab' : restore ? 'anim-pop' : 'anim-push';
+    view.innerHTML=`<div class="page ${motion}">${html}</div>${navbar?nav():''}`;
+    if (had && navbar) view.querySelector('.nav').classList.add('still');
     const name=state.content.settings.appName;
     const title=view.querySelector('h1')?.textContent;
     document.title=title ? title+' · '+name : name;
@@ -218,7 +245,8 @@
     }
     app.tools.bind();
     if (restore && history.state?.carousel && view.querySelector('.sched-scroll')) view.querySelector('.sched-scroll').scrollLeft=history.state.carousel;
-    window.scrollTo(0,restore ? history.state?.scroll || 0 : 0);
+    window.scrollTo(0,same && page!=='round' ? y : restore ? history.state?.scroll || 0 : 0);
+    last=location.hash;
   }
   function selectDay(date) {
     state.day=date;
@@ -237,8 +265,8 @@
       case 'theme':app.applyTheme(state.theme==='dark'?'light':'dark',true);break;
       case 'change-course':showCourses();break;
       case 'course':state.course=Number(btn.dataset.index);store('course',state.course);state.tab=0;app.tools.reset();go('#/home',true);break;
-      case 'tab-today':case 'tab-tomorrow':
-        state.tab=Number(action==='tab-tomorrow');
+      case 'tab-day':
+        state.tab=Number(btn.dataset.day);
         document.getElementById('schedule-body').innerHTML=schedule();break;
       case 'calendar':state.day=shift(new Date(),state.tab);go(state.tab ? '#/planner?date='+dayKey(state.day) : '#/planner');break;
       case 'month':picker(state.day);break;
@@ -259,6 +287,7 @@
       default:await app.tools.handle(action,btn);
     }
   }
+  document.addEventListener('allen-signout',()=>handle('confirm-logout'));
   document.addEventListener('click',event=>{
     const btn=event.target.closest('[data-go],[data-back],[data-action],[data-open]');
     if (!btn) return;
