@@ -39,7 +39,7 @@
   var DEFAULT_RULES = ['Only academic doubts are allowed', 'Misuse of this feature will lead to strict action', 'Chat is private between you & your teacher', 'Ask one doubt at once'];
   var DEFAULTS = {
     enabled: true, provider: 'free', baseUrl: '', model: '', apiKey: '', prompt: '',
-    followUps: 5, teacher: 'Teacher', temperature: 0.4,
+    followUps: 5, teacher: 'Teacher', temperature: 0.4, timeoutSec: 45, maxTokens: 900,
     heroTitle: 'Ask your doubt',
     heroSubtitle: 'Explain your question clearly so we can give a better answer',
     allowAnonymous: true, allowImages: true, defaultLanguage: 'English',
@@ -56,6 +56,14 @@
     if (!isFinite(n)) n = fallback;
     return Math.max(min, Math.min(max, n));
   }
+  /** Optional provider headers as a JSON object string. Invalid JSON is ignored, not saved. */
+  function readHeaders(raw) {
+    if (raw && typeof raw === 'object') { try { return JSON.stringify(raw); } catch (e) { return ''; } }
+    var s = str(raw, 800);
+    if (!s) return '';
+    try { var o = JSON.parse(s); return o && typeof o === 'object' && !Array.isArray(o) ? JSON.stringify(o) : ''; } catch (e) { return ''; }
+  }
+
   function read(raw) {
     var parsed = {};
     if (raw && typeof raw === 'object') parsed = raw;
@@ -73,6 +81,9 @@
     cfg.teacher = str(cfg.teacher, 40) || 'Teacher';
     cfg.followUps = Math.round(num(cfg.followUps, 5, 0, 50));
     cfg.temperature = num(cfg.temperature, 0.4, 0, 1.5);
+    cfg.timeoutSec = Math.round(num(cfg.timeoutSec, 45, 5, 180));
+    cfg.maxTokens = Math.round(num(cfg.maxTokens, 900, 100, 4000));
+    cfg.extraHeaders = readHeaders(parsed.extraHeaders);
     cfg.heroTitle = str(cfg.heroTitle, 60) || DEFAULTS.heroTitle;
     cfg.heroSubtitle = str(cfg.heroSubtitle, 160) || DEFAULTS.heroSubtitle;
     cfg.allowAnonymous = cfg.allowAnonymous !== false && cfg.allowAnonymous !== '0' && cfg.allowAnonymous !== 'false';
@@ -124,6 +135,9 @@
     if (body.teacher !== undefined) cfg.teacher = str(body.teacher, 40) || 'Teacher';
     if (body.followUps !== undefined) cfg.followUps = Math.round(num(body.followUps, 5, 0, 50));
     if (body.temperature !== undefined) cfg.temperature = num(body.temperature, 0.4, 0, 1.5);
+    if (body.timeoutSec !== undefined) cfg.timeoutSec = Math.round(num(body.timeoutSec, 45, 5, 180));
+    if (body.maxTokens !== undefined) cfg.maxTokens = Math.round(num(body.maxTokens, 900, 100, 4000));
+    if (body.extraHeaders !== undefined) cfg.extraHeaders = readHeaders(body.extraHeaders);
     if (body.heroTitle !== undefined) cfg.heroTitle = str(body.heroTitle, 60) || DEFAULTS.heroTitle;
     if (body.heroSubtitle !== undefined) cfg.heroSubtitle = str(body.heroSubtitle, 160) || DEFAULTS.heroSubtitle;
     if (body.allowAnonymous !== undefined) cfg.allowAnonymous = isOn(body.allowAnonymous);
@@ -141,7 +155,11 @@
     return words.some(function (w) { return BANNED.indexOf(w) !== -1; });
   }
   function endpoint(cfg) {
-    if (cfg.provider === 'free') return PROVIDERS.free.baseUrl;
+    if (cfg.provider === 'free') {
+      if (!cfg.baseUrl) return PROVIDERS.free.baseUrl;
+      var fbase = cfg.baseUrl.replace(/\/+$/, '');
+      return /\/(openai|chat\/completions)$/.test(fbase) ? fbase : fbase + '/chat/completions';
+    }
     var base = (cfg.baseUrl || PROVIDERS.custom.baseUrl).replace(/\/+$/, '');
     return /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
   }
@@ -220,10 +238,11 @@
     var started = Date.now();
     var headers = { 'Content-Type': 'application/json' };
     if (cfg.provider === 'custom' && cfg.apiKey) headers.Authorization = 'Bearer ' + cfg.apiKey;
-    var body = { model: modelOf(cfg), messages: messages, temperature: cfg.temperature, max_tokens: 900 };
+    if (cfg.provider === 'custom' && cfg.extraHeaders) { try { Object.assign(headers, JSON.parse(cfg.extraHeaders)); } catch (e) { /* saved config is always valid JSON */ } }
+    var body = { model: modelOf(cfg), messages: messages, temperature: cfg.temperature, max_tokens: cfg.maxTokens };
     if (cfg.provider === 'free') { body.private = true; body.referrer = 'allenc'; }
     var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = controller ? setTimeout(function () { controller.abort(); }, options.timeout || 45000) : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, Math.min(options.timeout || cfg.timeoutSec * 1000, cfg.timeoutSec * 1000)) : null;
     return fetchImpl(endpoint(cfg), {
       method: 'POST', headers: headers, body: JSON.stringify(body), signal: controller ? controller.signal : undefined,
     }).then(function (res) {

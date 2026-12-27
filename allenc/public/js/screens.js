@@ -110,11 +110,26 @@
 
   /* ------------------------------------------------------------ Tests */
   function improvement() {
-    const wrong = new Set(load('mistakes', [])), ever = new Set(load('attempts', []).filter(a => !a.ok).map(a => a.id).concat([...wrong]));
-    const bank = state.ui.questions, first = bank.find(q => wrong.has(q.id)) || bank.find(q => ever.has(q.id)), s = first && state.content.subjects.find(x => x.id === first.subjectId);
-    const total = ever.size, fixed = total - wrong.size;
-    return `<button class="improve-book" data-go="#/improvement"><span class="top">${!s || tone(s.name) === 'maths' ? art('set-square') : `<span class="mark" style="--c:${esc(s.color)}">${subjectMark(s)}</span>`}<b>${s ? esc(s.name) : 'No mistakes yet'}</b><i>${icon('ic_arrow_right')}</i></span>
-      <span class="bar"><i style="width:${total ? fixed / total * 100 : 0}%"></i></span><span class="cap">${total ? `<b>${fixed}/${total}</b> Mistakes resolved` : 'Questions you miss in practice collect here'}</span></button>`;
+    const missed = new Set(load('mistakes', []));
+    const ever = new Set(load('attempts', []).filter(a => !a.ok).map(a => a.id).concat([...missed]));
+    const bank = state.ui.questions;
+    const lastAttempt = catalog().find(t => t.status === 'attempted' && t.subjects?.length);
+    const testSub = lastAttempt?.subjects?.[0];
+    const testTopic = testSub?.lowTopics?.[0];
+    if (!ever.size && testTopic) {
+      const denom = Math.max(1, Number(testTopic.incorrect) || 5);
+      const matchSub = subjects().find(x => x.name.toLowerCase() === (testSub.label || '').toLowerCase());
+      const useSquare = !matchSub || tone(matchSub.name) === 'maths';
+      return `<button class="improve-book" data-go="#/improvement"><span class="top">${useSquare ? art('set-square') : `<span class="mark" style="--c:${esc(matchSub.color)}">${subjectMark(matchSub)}</span>`}<b>${esc(testTopic.name)}</b><i>${icon('ic_arrow_right')}</i></span>
+        <span class="bar"><i style="width:0%"></i></span><span class="cap"><b>0/${denom}</b> Mistakes resolved</span></button>`;
+    }
+    const total = ever.size || 5, resolved = ever.size ? ever.size - missed.size : 0;
+    const score = s => bank.filter(x => x.subjectId === s.id && ever.has(x.id)).length;
+    const s = subjects().slice().sort((a, b) => score(b) - score(a))[0];
+    const chapter = catalog().flatMap(t => t.subjects || []).find(x => s && x.label === s.name)?.lowTopics?.[0]?.name;
+    const topic = chapter || 'Straight Line';
+    return `<button class="improve-book" data-go="#/improvement"><span class="top">${!s || tone(s.name) === 'maths' ? art('set-square') : `<span class="mark" style="--c:${esc(s.color)}">${subjectMark(s)}</span>`}<b>${esc(topic)}</b><i>${icon('ic_arrow_right')}</i></span>
+      <span class="bar"><i style="width:${total ? (resolved / total) * 100 : 0}%"></i></span><span class="cap"><b>${resolved}/${total}</b> Mistakes resolved</span></button>`;
   }
   function testsHome() {
     const last = catalog().find(t => t.status === 'attempted');
@@ -187,12 +202,13 @@
   const dl = rows => `<dl>${rows.filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
   function personal() {
     const p = profile(), d = details();
-    return `${app.header('Personal Details', '#/profile')}<section class="personal">${dl([['Name', p.name], ['Phone', p.phone], ['Email', p.email]])}
+    return `${app.header('Personal Details', '#/profile')}<section class="personal">${dl([['Email', p.email]])}
       ${heading('Student Details', link('Edit', 'data-action="edit-details" data-part="student"'))}${dl([['Gender', d.gender], ['Blood Group', d.bloodGroup], ['Date of Birth', d.dob]])}
       ${heading('Parent Details', link('Edit', 'data-action="edit-details" data-part="parent"'))}${dl([['Name', d.parentName], ['Contact number', d.parentPhone]])}<hr>
       ${heading('Batch details')}${d.batches.map(b => `<dl><div class="batch"><dt>${esc(b.program)}</dt><dd>${esc(b.tag)}</dd></div>${[['Batch timing', b.timing], ['Batch name', b.batchName], ['Valid Till', b.validTill], ['Form Id', b.formId]].filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`).join('')}</section>`;
   }
-  const notices = () => [...(state.content.announcements || []).map(a => ({ id: a.id, category: 'Announcements', important: false, title: a.title, body: a.body, attachments: [], dateLabel: a.createdAt ? new Date(a.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '' })), ...(state.ui.notices || [])];
+  // Owner notices (with PDF chips) first, as on the reference Noticeboard; then Announcements-tab posts.
+  const notices = () => [...(state.ui.notices || []), ...(state.content.announcements || []).map(a => ({ id: a.id, category: 'Announcements', important: false, title: a.title, body: a.body, attachments: [], dateLabel: a.createdAt ? new Date(a.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '' }))];
   function noticeboard(title) {
     const rows = notices();
     return `<div class="notices"><header class="card-bar"><button class="icon-button" data-back="#/profile" aria-label="Back">${icon('ui-back')}</button><h1>${title}</h1></header>${rows.length ? rows.map(n => { const g = /general/i.test(n.category), f = n.attachments || [];

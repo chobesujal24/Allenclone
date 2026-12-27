@@ -251,7 +251,7 @@ function adminPayload(db) {
     chapters: sortByOrder(db.chapters.map((c) => ({ ...c }))),
     lectures: db.lectures
       .map((l) => ({ ...l }))
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+      .sort((a, b) => (a.order || 0) - (b.order || 0) || String(b.createdAt).localeCompare(String(a.createdAt))),
     announcements: db.announcements
       .map((a) => ({ ...a }))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
@@ -949,6 +949,7 @@ async function dispatch(req, store) {
     }
     if (pathname === '/api/admin/allie' && req.method === 'POST') {
       const cfg = allie.merge(db.settings.allie, await req.read());
+      if (cfg.extraHeaders && /^(authorization|host|content-length|connection|transfer-encoding)$/im.test(Object.keys(JSON.parse(cfg.extraHeaders)).join('\n'))) return reject(400, 'Authorization and host headers are set by the app and cannot be overridden.');
       db.settings = { ...db.settings, allie: JSON.stringify(cfg), updatedAt: store.now() };
       store.saveNow();
       return reply(200, { ok: true, config: allie.masked(cfg) });
