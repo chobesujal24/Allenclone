@@ -153,6 +153,15 @@ function readProgress(owner) {
     .all(owner).map(row => ({ ...row, watched: row.percent >= 100 }));
 }
 
+function allProgress() {
+  return handle.prepare('SELECT lecture_id AS lectureId, student, percent, seconds, updated_at AS updatedAt FROM progress').all();
+}
+
+function clearProgress(lectureId) {
+  if (lectureId) handle.prepare('DELETE FROM progress WHERE lecture_id = ?').run(lectureId);
+  else handle.prepare('DELETE FROM progress').run();
+}
+
 function writeProgress(owner, entries) {
   const upsert = handle.prepare(`INSERT OR REPLACE INTO progress
     (id, lecture_id, student, percent, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)`);
@@ -168,6 +177,32 @@ function writeProgress(owner, entries) {
   }
 }
 
+function listDoubts(owner) {
+  return handle.prepare('SELECT data FROM doubts WHERE student = ? ORDER BY updated_at DESC LIMIT 200').all(owner).map(r => JSON.parse(r.data));
+}
+
+function allDoubts() {
+  return handle.prepare('SELECT data FROM doubts ORDER BY updated_at DESC LIMIT 500').all().map(r => JSON.parse(r.data));
+}
+
+function getDoubt(id) {
+  const row = handle.prepare('SELECT data FROM doubts WHERE id = ?').get(id);
+  return row ? JSON.parse(row.data) : null;
+}
+
+function saveDoubt(doubt) {
+  handle.prepare('INSERT OR REPLACE INTO doubts (id, student, status, data, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(doubt.id, doubt.owner, doubt.status, JSON.stringify(doubt), doubt.updatedAt);
+}
+
+function deleteDoubt(id) {
+  handle.prepare('DELETE FROM doubts WHERE id = ?').run(id);
+}
+
+function clearDoubts() {
+  handle.prepare('DELETE FROM doubts').run();
+}
+
 function writeUpload(file, mime, bytes) {
   const dir = path.join(__dirname, '..', 'uploads');
   fs.mkdirSync(dir, { recursive: true });
@@ -176,7 +211,16 @@ function writeUpload(file, mime, bytes) {
 
 module.exports = {
   load,
+  defaults,
+  listDoubts,
+  allDoubts,
+  getDoubt,
+  saveDoubt,
+  deleteDoubt,
+  clearDoubts,
   readProgress,
+  allProgress,
+  clearProgress,
   writeProgress,
   writeUpload,
   save,

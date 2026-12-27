@@ -156,8 +156,6 @@ function scriptTags(html) {
   const profileText = doc.querySelector('#view').textContent;
   check('profile shows enrolled student', profileText.includes('ENROLLED STUDENT'));
   check('profile offers App Theme', profileText.includes('App Theme'));
-  check('profile offers the admin panel', profileText.includes('Admin Panel'));
-  check('profile offers JSON backup export', Boolean(doc.querySelector('[data-action="export"]')));
   check('profile offers Settings', profileText.includes('Settings'));
   check('profile has full-width setting rows', doc.querySelectorAll('.rows .row').length >= 10);
 
@@ -167,9 +165,54 @@ function scriptTags(html) {
   check('theme choice is persisted to SQLite', Boolean(db.prepare("SELECT value FROM settings WHERE key = 'client.allenc.theme'").get()));
   doc.querySelector('[data-action="theme"]').dispatchEvent(new window.Event('click', { bubbles: true }));
 
+  /* 1:1 blueprint screens across categories 01-07 */
+  check('profile displays App Version 6.27.2', profileText.includes('App Version 6.27.2'));
+
+  window.location.hash = '#/personal-details'; await sleep(200);
+  check('personal details shows Student, Parent and Batch cards', doc.body.textContent.includes('Student Details') && doc.body.textContent.includes('Parent Details') && doc.body.textContent.includes('Mentorship'));
+
+  window.location.hash = '#/noticeboard'; await sleep(200);
+  check('noticeboard renders IMPORTANT pills and PDF chips', Boolean(doc.querySelector('.notices .m em')) && Boolean(doc.querySelector('.files i')));
+
+  window.location.hash = '#/settings'; await sleep(200);
+  check('settings renders 4 app permission toggles', doc.querySelectorAll('.set-row[role="switch"]').length === 4);
+  check('settings holds the admin panel and backup links', Boolean(doc.querySelector('[data-action="admin"]')) && Boolean(doc.querySelector('[data-action="export"]')));
+  window.Notification = { requestPermission: async () => 'denied' };
+  doc.querySelector('[data-perm="notification"]').click(); await sleep(60);
+  check('a denied permission stays off', doc.querySelector('[data-perm="notification"]').getAttribute('aria-checked') === 'false');
+  window.Notification = { requestPermission: async () => 'granted' };
+  doc.querySelector('[data-perm="notification"]').click(); await sleep(60);
+  check('a granted permission is saved in SQLite', JSON.parse(window.__nativeKV.get('allenc.permissions.Aarav')).notification === true);
+
+  window.location.hash = '#/study'; await sleep(200);
+  check('study tab renders Ongoing Topics, Browse tiles and Continue learning', doc.body.textContent.includes('Ongoing') && doc.querySelectorAll('.book').length === 3 && doc.body.textContent.includes('Continue learning'));
+
+  window.location.hash = '#/subject/sub_chemistry'; await sleep(200);
+  check('subject chapters renders All Chapters accordion and checkmarks', doc.body.textContent.includes('All Chapters') && doc.querySelectorAll('.tick').length === 3);
+
+  window.location.hash = '#/doubts'; await sleep(200);
+  check('allie landing renders the mascot, composer and Module Solutions CTA', Boolean(doc.querySelector('.allie-orb2 img')) && Boolean(doc.querySelector('#allie-quick-text')) && doc.body.textContent.includes('Search Module Solutions'));
+
+  window.location.hash = '#/tests'; await sleep(200);
+  check('tests tab renders Performance Report, Mock Test zone and PYQ Solutions', doc.body.textContent.includes('Test Performance Report') && doc.body.textContent.includes('JEE MAINS') && doc.querySelectorAll('.pyqs button').length === 7);
+
+  window.location.hash = '#/test-result/test_minor_nov30'; await sleep(200);
+  check('test result analytics renders score ring, rank carousel and Marks Summary', Boolean(doc.querySelector('.ring')) && doc.querySelectorAll('.ranks > div').length === 5 && doc.body.textContent.includes('Where can you improve?'));
+  doc.querySelector('[data-action="res-tab"][data-tab="subjects"]').click(); await sleep(100);
+  check('test result Subjects tab renders color-coded subject report card', doc.querySelectorAll('.report-card').length === 3 && doc.body.textContent.includes('Low scoring topics'));
+
+  window.location.hash = '#/test-missed/test_minor_dec27'; await sleep(200);
+  check('missed test screen renders 20% improvement copy and Answer key', doc.body.textContent.includes('Looks like you missed this test') && doc.body.textContent.includes('Answer key'));
+
+  window.location.hash = '#/break'; await sleep(200);
+  check('break tab renders Personal Mentor and Recharge and reset cards', doc.body.textContent.includes('Guidance and Support') && doc.body.textContent.includes('Mental health survey') && doc.body.textContent.includes('Professional help'));
+
   window.location.hash = '#/home';
   await sleep(200);
   check('home still renders after navigating back', doc.querySelectorAll('.qa-grid .qa').length >= 7);
+  doc.querySelector('[data-action="wn-toggle"]').click();
+  check('WHAT\'S NEW pill expands the New ALLIE drawer', doc.querySelector('#wn-drawer')?.classList.contains('open') === true);
+  check('home renders Your tests, How to use and Referral/Tablet banners', doc.body.textContent.includes('How to use ALLEN app') && Boolean(doc.querySelector('.refer')) && Boolean(doc.querySelector('.tablet')));
 
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);

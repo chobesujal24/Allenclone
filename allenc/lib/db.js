@@ -159,6 +159,10 @@ function writeState(db, state) {
       accessCode: s.accessCode || '',
       support: s.support || '',
       workspace: s.workspace || '',
+      allie: s.allie || '',
+      feedback: s.feedback || '',
+      requests: s.requests || '',
+      revoked: s.revoked || '',
     })) {
       setSetting.run(key, String(value));
     }

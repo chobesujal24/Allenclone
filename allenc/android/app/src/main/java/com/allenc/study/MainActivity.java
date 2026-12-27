@@ -32,6 +32,9 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_FILE = 4701;
     private static final int REQ_FILE_CHOOSER = 4702;
     private static final int REQ_SAVE_BACKUP = 4703;
+    private static final int REQ_APP_PERM = 4704;
+    private static final int REQ_WEB_PERM = 4705;
+    private static final int REQ_GEO_PERM = 4706;
     private static final String TAG = "ALLEN";
     private static final String KEY_ROUTE = "allen.route";
     private final ExecutorService copies = Executors.newSingleThreadExecutor();
@@ -45,6 +48,10 @@ public class MainActivity extends Activity {
     private LocalServer server;
 
     private ValueCallback<Uri[]> chooserCallback;
+    private android.webkit.PermissionRequest pendingWebPerm;
+    private android.webkit.GeolocationPermissions.Callback pendingGeoCallback;
+    private String pendingGeoOrigin;
+    private String pendingPermKind = "";
     private String pickerKind = "any";
     private volatile boolean closing;
     private long lastBackPress = 0L;
@@ -103,7 +110,8 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.2");
+        settings.setGeolocationEnabled(true);
+        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.4");
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
@@ -147,15 +155,65 @@ public class MainActivity extends Activity {
                 try {
                     Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    String[] types = params != null ? params.getAcceptTypes() : null;
-                    String type = types != null && types.length > 0 && types[0] != null && !types[0].isEmpty()
-                            ? types[0] : "*/*";
-                    intent.setType(type);
+                    // Offer every accepted type, not just the first (phone photos are JPEG).
+                    java.util.List<String> types = new java.util.ArrayList<>();
+                    if (params != null && params.getAcceptTypes() != null) {
+                        for (String entry : params.getAcceptTypes()) {
+                            for (String part : entry.split(",")) {
+                                if (part.trim().contains("/")) types.add(part.trim());
+                            }
+                        }
+                    }
+                    boolean images = !types.isEmpty();
+                    for (String mime : types) images &= mime.startsWith("image/");
+                    intent.setType(images ? "image/*" : types.size() == 1 ? types.get(0) : "*/*");
+                    if (types.size() > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
                     startActivityForResult(Intent.createChooser(intent, "Choose file"), REQ_FILE_CHOOSER);
                     return true;
                 } catch (Exception err) {
                     chooserCallback = null;
                     return false;
+                }
+            }
+
+            @Override
+            public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+                if (request == null || !isTrustedOrigin(request.getOrigin())) {
+                    if (request != null) request.deny();
+                    return;
+                }
+                java.util.List<String> needed = new java.util.ArrayList<>();
+                for (String res : request.getResources()) {
+                    if (android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)
+                            && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        needed.add(android.Manifest.permission.RECORD_AUDIO);
+                    } else if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)
+                            && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        needed.add(android.Manifest.permission.CAMERA);
+                    }
+                }
+                if (needed.isEmpty()) {
+                    request.grant(request.getResources());
+                } else {
+                    if (pendingWebPerm != null) pendingWebPerm.deny();
+                    pendingWebPerm = request;
+                    requestPermissions(needed.toArray(new String[0]), REQ_WEB_PERM);
+                }
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(final String origin,
+                                                           final android.webkit.GeolocationPermissions.Callback callback) {
+                if (origin == null || callback == null || !isTrustedOrigin(Uri.parse(origin))) {
+                    if (callback != null) callback.invoke(origin, false, false);
+                    return;
+                }
+                if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    callback.invoke(origin, true, false);
+                } else {
+                    pendingGeoOrigin = origin;
+                    pendingGeoCallback = callback;
+                    requestPermissions(new String[] { android.Manifest.permission.ACCESS_COARSE_LOCATION }, REQ_GEO_PERM);
                 }
             }
 
@@ -234,6 +292,14 @@ public class MainActivity extends Activity {
             if (safeRoute(route).equals(route)) return false;
         }
         String scheme = Uri.parse(url).getScheme();
+        if ("tel".equals(scheme)) {
+            try {
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse(url)));
+            } catch (Exception err) {
+                Toast.makeText(this, "No phone app available", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
         if (!"https".equals(scheme) && !"http".equals(scheme) && !"mailto".equals(scheme)) return true;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
@@ -333,6 +399,73 @@ public class MainActivity extends Activity {
             final String kind = pickerKind;
             copies.execute(() -> emitFile(bridge.copyPickedFile(pickedUri, kind)));
         }
+    }
+
+    private boolean isTrustedOrigin(Uri origin) {
+        if (origin == null || server == null) return false;
+        return "http".equals(origin.getScheme()) && "127.0.0.1".equals(origin.getHost())
+                && origin.getPort() == server.port();
+    }
+
+    void requestAppPermission(String kind) {
+        if (webView == null || isFinishing() || isDestroyed()) return;
+        String perm = null;
+        if ("notification".equals(kind)) {
+            if (Build.VERSION.SDK_INT < 33) { emitPermission(kind, true); return; }
+            perm = "android.permission.POST_NOTIFICATIONS";
+        } else if ("location".equals(kind)) {
+            perm = android.Manifest.permission.ACCESS_COARSE_LOCATION;
+        } else if ("camera".equals(kind)) {
+            perm = android.Manifest.permission.CAMERA;
+        } else if ("microphone".equals(kind)) {
+            perm = android.Manifest.permission.RECORD_AUDIO;
+        }
+        if (perm == null) { emitPermission(kind, false); return; }
+        if (checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            emitPermission(kind, true);
+            return;
+        }
+        pendingPermKind = kind;
+        requestPermissions(new String[] { perm }, REQ_APP_PERM);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean allGranted = grantResults != null && grantResults.length > 0;
+        if (allGranted) {
+            for (int r : grantResults) {
+                if (r != android.content.pm.PackageManager.PERMISSION_GRANTED) { allGranted = false; break; }
+            }
+        }
+        if (requestCode == REQ_APP_PERM) {
+            String kind = pendingPermKind;
+            pendingPermKind = "";
+            emitPermission(kind, allGranted);
+        } else if (requestCode == REQ_WEB_PERM && pendingWebPerm != null) {
+            android.webkit.PermissionRequest req = pendingWebPerm;
+            pendingWebPerm = null;
+            if (allGranted) req.grant(req.getResources());
+            else req.deny();
+        } else if (requestCode == REQ_GEO_PERM && pendingGeoCallback != null) {
+            android.webkit.GeolocationPermissions.Callback cb = pendingGeoCallback;
+            String orig = pendingGeoOrigin;
+            pendingGeoCallback = null;
+            pendingGeoOrigin = null;
+            cb.invoke(orig, allGranted, false);
+        }
+    }
+
+    private void emitPermission(final String kind, final boolean granted) {
+        runOnUiThread(() -> {
+            if (webView == null || isFinishing() || isDestroyed()) return;
+            try {
+                org.json.JSONObject out = new org.json.JSONObject();
+                out.put("kind", kind == null ? "" : kind);
+                out.put("granted", granted);
+                webView.evaluateJavascript("window.__onNativePermission && window.__onNativePermission(" + org.json.JSONObject.quote(out.toString()) + ");", null);
+            } catch (Exception ignored) { }
+        });
     }
 
     private void emitFile(final String json) {

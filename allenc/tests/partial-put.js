@@ -107,6 +107,58 @@ module.exports = async function runPartialPutTests(check) {
     check('explicit blank lecture title is rejected', noTitle.status === 400, noTitle);
     const noName = await call('/api/admin/subjects/' + subjectId, 'PUT', { name: '   ' });
     check('explicit blank name is still rejected', noName.status === 400, noName);
+
+    /* ---- chapter description, reorder, bulk, workspace, allie, import, reset ---- */
+    const chapCreated = await call('/api/admin/chapters', 'POST', { subjectId, title: 'Vectors', description: 'Dot & cross products' });
+    check('chapter description saved on POST', chapCreated.status === 201 && chapCreated.data.chapter.description === 'Dot & cross products');
+    const pubWithChap = (await call('/api/content')).data;
+    check('chapter description reaches /api/content', pubWithChap.chapters.some((c) => c.id === chapCreated.data.chapter.id && c.description === 'Dot & cross products'));
+
+    const reversedIds = data.subjects.map((s) => s.id).reverse();
+    const reordered = await call('/api/admin/reorder', 'POST', { kind: 'subjects', ids: reversedIds });
+    check('POST /api/admin/reorder succeeds', reordered.status === 200);
+    const afterReorder = (await call('/api/content')).data.subjects.map((s) => s.id);
+    check('reordered subject order reaches students', afterReorder[0] === reversedIds[0]);
+
+    const bulkUnpub = await call('/api/admin/lectures/bulk', 'POST', { ids: [lectureId], action: 'unpublish' });
+    check('bulk unpublish updates lecture', bulkUnpub.status === 200 && bulkUnpub.data.affected === 1);
+    const bulkPub = await call('/api/admin/lectures/bulk', 'POST', { ids: [lectureId], action: 'publish' });
+    check('bulk publish restores lecture', bulkPub.status === 200 && bulkPub.data.affected === 1);
+
+    await call('/api/admin/allie', 'POST', {
+      provider: 'custom',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      model: 'llama-3.1-8b-instant',
+      apiKey: 'gsk_keep_this_secret_9999',
+      heroTitle: 'Ask Mentor AI',
+      allowAnonymous: false,
+      quickReplies: ['Step by step', 'Give shortcut'],
+    });
+    const pubAllie = (await call('/api/content')).data.allie;
+    check('custom Allie hero, quick replies and anon toggle reach students', pubAllie.heroTitle === 'Ask Mentor AI' && pubAllie.allowAnonymous === false && pubAllie.quickReplies.length === 2);
+
+    const backupSnap = (await call('/api/admin/data')).data;
+    check('admin data includes activity metrics and masks Allie key', Boolean(backupSnap.activity) && !JSON.stringify(backupSnap).includes('gsk_keep_this_secret_9999'));
+
+    const imported = await call('/api/admin/import', 'POST', {
+      mode: 'replace',
+      backup: {
+        settings: { appName: 'ALLEN Pro', tagline: 'Restored', workspace: { enrolledBadge: 'SCHOLAR BATCH', navLabels: { home: 'Dashboard' }, faqs: [{ q: 'Test Q?', a: 'Test A.' }] } },
+        subjects: [{ id: 'sub_imp', name: 'Imported Physics', icon: 'physics', color: '#112233', visible: true, order: 1 }],
+        chapters: [{ id: 'chap_imp', subjectId: 'sub_imp', title: 'Imported Kinematics', description: '1D & 2D', order: 1 }],
+        lectures: [{ id: 'lec_imp', subjectId: 'sub_imp', chapterId: 'chap_imp', title: 'Imported Lesson', sourceType: 'none', classType: 'offline', published: true, order: 1 }],
+        announcements: [{ id: 'ann_imp', title: 'Imported Notice', body: 'Welcome back', active: true }],
+      },
+    });
+    check('backup import replaces catalog cleanly', imported.status === 200 && imported.data.counts.subjects === 1 && imported.data.counts.lectures === 1);
+    const allieAfterImport = (await call('/api/admin/allie')).data.config;
+    check('backup import preserves saved Allie API key', allieAfterImport.hasKey === true && allieAfterImport.keyHint === '••••9999');
+    const pubImported = (await call('/api/content')).data;
+    const wsImported = JSON.parse(pubImported.settings.workspace);
+    check('imported workspace settings persist', pubImported.settings.appName === 'ALLEN Pro' && wsImported.enrolledBadge === 'SCHOLAR BATCH' && wsImported.navLabels.home === 'Dashboard' && wsImported.faqs.length === 1);
+
+    const resetDemo = await call('/api/admin/reset', 'POST', { target: 'demo' });
+    check('demo reset restores starter subjects while keeping admin session', resetDemo.status === 200 && (await call('/api/admin/data')).data.subjects.length === 4);
   } finally {
     child.kill('SIGTERM');
     await sleep(150);

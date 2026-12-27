@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {chromium} = require('playwright');
 const root = path.resolve(__dirname,'..');
-const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.2-debug.apk'));
+const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.4-debug.apk'));
 const out = process.env.SCREEN_DIR || path.join(root,'..','screenshots','apk');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'apk-ui-'));
 const db = new DatabaseSync(path.join(temp,'allenc.db'));
@@ -34,8 +34,10 @@ function transact(cmd, args) {
       case 'hasAdminPassword':return password?'1':'0';
       case 'setAdminPassword':password=sql;db.prepare("INSERT OR REPLACE INTO admin (id,salt,hash) VALUES (1,'test','test')").run();break;
       case 'checkAdminPassword':return password && password===sql?'1':'0';
-      case 'appInfo':return JSON.stringify({versionName:'1.2.0'});
-      case 'dbInfo':return JSON.stringify({file:'allenc.db'});
+      case 'appInfo':return JSON.stringify({versionName:'1.4.0',versionCode:5});
+      case 'dbInfo':return JSON.stringify({file:'allenc.db',sizeBytes:4096});
+      case 'exportBackup':return JSON.stringify({ok:true,path:'/storage/emulated/0/Android/data/com.allenc.study/files/allen-backup.json'});
+      case 'saveUpload':return JSON.stringify({ok:true,url:'/uploads/apk-test.mp3',size:16});
     }
     return '{"ok":true}';
   }catch(error){errors.push(error.message);return JSON.stringify({error:error.message});}
@@ -45,7 +47,7 @@ async function run() {
   execFileSync('unzip',['-qq',apk,'assets/*','-d',temp]);
   const www=path.join(temp,'assets','www');
   db.exec(fs.readFileSync(path.join(temp,'assets/schema.sql'),'utf8'));
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,channel:process.env.CHANNEL||undefined});
   const page = await browser.newPage({viewport:{width:390,height:798}, isMobile:true, hasTouch:true, serviceWorkers:'block'});
   page.setDefaultTimeout(9500);
   page.on('pageerror',e=>errors.push(e.message));
@@ -64,8 +66,20 @@ async function run() {
     await route.fulfill({path:source,contentType:mime[path.extname(source)]||'application/octet-stream'});
   });
   await page.addInitScript(()=>{
-    const bridge={isNative:()=> '1', setChrome:(light,surface)=>{window.chromeStyle={light,surface};}};
-    for(const method of ['sqlQuery','sqlExec','sqlBatch','hasAdminPassword','setAdminPassword','checkAdminPassword','dbInfo','appInfo']) {
+    window.__permPolicy = { notification: true, camera: true, microphone: true, location: false };
+    const bridge={
+      isNative:()=> '1',
+      setChrome:(light,surface)=>{window.chromeStyle={light,surface};},
+      openExternal:url=>{window.__openedExternal=url;},
+      toast:msg=>{window.__lastNativeToast=msg;},
+      requestPermission:kind=>{
+        setTimeout(()=>{
+          if(window.__onNativePermission) window.__onNativePermission(JSON.stringify({kind,granted:Boolean(window.__permPolicy[kind])}));
+        },15);
+        return '1';
+      },
+    };
+    for(const method of ['sqlQuery','sqlExec','sqlBatch','hasAdminPassword','setAdminPassword','checkAdminPassword','dbInfo','appInfo','exportBackup','saveUpload']) {
       bridge[method]=(...args)=>{
         const req=new XMLHttpRequest();
         req.open('POST','/__test_bridge',false);
@@ -103,10 +117,72 @@ async function run() {
   assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
   assert.equal(await page.locator('#gate-form').count(),0);
   console.log('PASS: a new port and origin keep login, progress and theme in SQLite');
+  /* Exercise all 1.4 blueprint categories + native permission bridge from packaged APK assets */
+  await page.goto(start+'#/profile');
+  await page.tap('[data-action=theme]'); // back to dark mode
+  await page.goto(start+'#/home');
+  await page.waitForSelector('[data-action=wn-toggle]');
+  await page.tap('[data-action=wn-toggle]');
+  await page.waitForTimeout(350);
+  assert.ok(await page.evaluate(()=>document.querySelector('#wn-drawer')?.classList.contains('open')));
+  await page.tap('[data-action=wn-close]');
+
+  await page.goto(start+'#/study');
+  await shot('study','.tray');
+  assert.equal(await page.locator('.book').count(),3);
+  await page.locator('.book').first().tap();
+  await shot('subject-chapters','.subject-hero');
+  assert.ok((await page.locator('#view').innerText()).includes('21 chapters'));
+
+  await page.goto(start+'#/doubts');
+  await shot('allie','.allie-orb2');
+  await page.goto(start+'#/tests');
+  await shot('tests','.report');
+  await page.goto(start+'#/your-tests');
+  await shot('your-tests','.test-list');
+  await page.goto(start+'#/test-result/test_minor_nov30');
+  await shot('test-result','.res-hero');
+  await page.tap('[data-action=res-tab][data-tab=subjects]');
+  await page.waitForSelector('.report-card');
+
+  await page.goto(start+'#/break');
+  await shot('break','.mentor');
+  await page.tap('[data-action=wb-help]');
+  await page.fill('#sheet textarea','APK counsellor test');
+  await page.tap('#sheet [type=submit]');
+  await page.waitForTimeout(250);
+
+  await page.goto(start+'#/personal-details');
+  await shot('personal-details','.personal');
+  await page.goto(start+'#/noticeboard');
+  await shot('noticeboard','.notices');
+
+  await page.goto(start+'#/settings');
+  await shot('settings','.settings');
+  await page.tap('[data-perm=camera]');
+  await page.waitForTimeout(80);
+  assert.equal(await page.locator('[data-perm=camera]').getAttribute('aria-checked'),'true');
+  await page.tap('[data-perm=location]');
+  await page.waitForTimeout(80);
+  assert.equal(await page.locator('[data-perm=location]').getAttribute('aria-checked'),'false');
+  assert.ok((await page.locator('#sheet').innerText()).includes('Permissions are disabled'));
+  await page.tap('#sheet [data-action=close]');
+  console.log('PASS: APK blueprint screens + native Android permission bridge verified');
+
   for (const alias of ['admin','admin.html']) {
     await page.goto(start+alias);await page.fill('#password','allen2026');await page.tap('#login-form button');await page.waitForSelector('.sidebar');
+    if (alias === 'admin') {
+      await page.tap('[data-tab=allie]');
+      await page.waitForSelector('#allie-form');
+      assert.ok((await page.locator('#content').innerText()).includes('APK counsellor test'));
+      await page.evaluate(async()=>{
+        await window.__nativeRequest('/api/admin/allie',{method:'POST',body:JSON.stringify({provider:'library',teacher:'APK Mentor'})});
+      });
+      const savedAllie = db.prepare("SELECT value FROM settings WHERE key='allie'").get();
+      assert.ok(savedAllie && JSON.parse(savedAllie.value).teacher === 'APK Mentor');
+    }
     await page.tap('#native-back-to-app');await page.waitForSelector('.qa-grid');
-    console.log('PASS: APK admin sign in and return via /'+alias);
+    console.log('PASS: APK admin sign in, SQLite Allie/request check and return via /'+alias);
   }
   assert.deepEqual(errors,[]);
 }

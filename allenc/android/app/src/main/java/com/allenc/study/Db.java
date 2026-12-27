@@ -25,10 +25,10 @@ import java.util.List;
 final class Db extends SQLiteOpenHelper {
 
     private static final String NAME = "allenc.db";
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
 
     private static final String[] TABLES = {
-        "meta", "settings", "admin", "subjects", "chapters", "lectures", "announcements", "progress"
+        "meta", "settings", "admin", "subjects", "chapters", "lectures", "announcements", "progress", "doubts"
     };
 
     private final Context context;
@@ -54,6 +54,8 @@ final class Db extends SQLiteOpenHelper {
             db.execSQL("INSERT INTO progress(id, lecture_id, percent, updated_at) "
                     + "SELECT id, lecture_id, percent, updated_at FROM progress_v1");
             db.execSQL("DROP TABLE progress_v1");
+        } else if (oldVersion < 3) {
+            applySchema(db);
         }
     }
 

@@ -276,6 +276,8 @@ final class Bridge {
             case "application/pdf": return ".pdf";
             case "video/mp4": return ".mp4";
             case "video/webm": return ".webm";
+            case "audio/mpeg": return ".mp3";
+            case "audio/mp4": return ".m4a";
             default: return null;
         }
     }
@@ -285,7 +287,7 @@ final class Bridge {
         int dot = name.lastIndexOf('.');
         if (dot == -1 || dot == name.length() - 1) return null;
         String ext = name.substring(dot).toLowerCase(Locale.US);
-        String[] allowed = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".mp4", ".webm", ".m4v", ".mov"};
+        String[] allowed = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".mp4", ".webm", ".m4v", ".mov", ".mp3", ".m4a"};
         for (String ok : allowed) if (ok.equals(ext)) return ".jpeg".equals(ext) ? ".jpg" : ext;
         return null;
     }
@@ -295,6 +297,12 @@ final class Bridge {
     @JavascriptInterface
     public String pickFile(String kind) {
         activity.runOnUiThread(() -> activity.launchFilePicker(kind == null ? "any" : kind));
+        return "1";
+    }
+
+    @JavascriptInterface
+    public String requestPermission(String kind) {
+        activity.runOnUiThread(() -> activity.requestAppPermission(kind == null ? "" : kind));
         return "1";
     }
 

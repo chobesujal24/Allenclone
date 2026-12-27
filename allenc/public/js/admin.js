@@ -44,6 +44,8 @@ const ICONS = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5H5a2 2 0 0 0-2 2v10"/>',
   spark: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 11 10.1 9z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
+  up: '<path d="m7 14 5-5 5 5"/>',
+  down: '<path d="m7 10 5 5 5-5"/>',
 };
 
 const svgIcon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -200,6 +202,7 @@ const TABS = [
   { id: 'lectures', label: 'Lectures', icon: 'video' },
   { id: 'announcements', label: 'Announcements', icon: 'megaphone' },
   { id: 'workspace', label: 'Student app', icon: 'spark' },
+  { id: 'allie', label: 'Allie AI', icon: 'megaphone' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
@@ -290,6 +293,9 @@ function renderContent() {
       await api('/api/admin/settings',{method:'POST', body:JSON.stringify({workspace})});
       await reload();
     },toast);
+  } else if (state.tab === 'allie') {
+    setHeader('Allie AI', 'AI provider, teacher doubt inbox and student ratings.');
+    window.AdminAllie(content, { api, toast, esc });
   } else if (state.tab === 'settings') {
     setHeader('Settings', 'App identity, access code and admin password.');
     content.innerHTML = viewSettings();
@@ -339,6 +345,29 @@ function viewOverview() {
         <div class="label">${svgIcon('clock', 'icon icon-sm')} Upcoming</div>
         <b>${upcoming.length}</b>
         <small>scheduled sessions</small>
+      </div>
+    </div>
+
+    <div class="stats" style="margin-top:12px">
+      <div class="stat-card">
+        <div class="label">${svgIcon('check', 'icon icon-sm')} Completions</div>
+        <b>${d.activity ? d.activity.completions : 0}</b>
+        <small>${d.activity ? d.activity.students : 0} active student${d.activity && d.activity.students === 1 ? '' : 's'}</small>
+      </div>
+      <div class="stat-card" style="cursor:pointer" data-act="tab" data-tab="allie">
+        <div class="label">${svgIcon('megaphone', 'icon icon-sm')} Allie doubts</div>
+        <b>${d.activity ? d.activity.doubtsTotal : 0}</b>
+        <small>${d.activity && d.activity.doubtsWaiting ? `${d.activity.doubtsWaiting} waiting for teacher` : '0 waiting'}</small>
+      </div>
+      <div class="stat-card" style="cursor:pointer" data-act="tab" data-tab="allie">
+        <div class="label">${svgIcon('spark', 'icon icon-sm')} App rating</div>
+        <b>${d.activity && d.activity.ratingCount ? `★ ${d.activity.ratingAvg}` : '—'}</b>
+        <small>${d.activity ? d.activity.ratingCount : 0} student rating${d.activity && d.activity.ratingCount === 1 ? '' : 's'}</small>
+      </div>
+      <div class="stat-card" style="cursor:pointer" data-act="tab" data-tab="workspace">
+        <div class="label">${svgIcon('layers', 'icon icon-sm')} Question bank</div>
+        <b>${window.AllenCatalog ? window.AllenCatalog.read(d.settings.workspace).questions.length : 0}</b>
+        <small>practice &amp; PYQ items</small>
       </div>
     </div>
 
@@ -446,6 +475,9 @@ function viewSubjects() {
                   <div class="subject-tile-foot">
                     <span class="chip ${s.visible ? 'ok' : ''}">${s.visible ? 'Visible' : 'Hidden'}</span>
                     <div class="spacer"></div>
+                    <button class="icon-only" data-act="move" data-kind="subject" data-dir="up" data-id="${esc(s.id)}" title="Move earlier">${svgIcon('up', 'icon icon-sm')}</button>
+                    <button class="icon-only" data-act="move" data-kind="subject" data-dir="down" data-id="${esc(s.id)}" title="Move later">${svgIcon('down', 'icon icon-sm')}</button>
+                    <button class="icon-only" data-act="dup" data-kind="subject" data-id="${esc(s.id)}" title="Duplicate">${svgIcon('copy', 'icon icon-sm')}</button>
                     <button class="icon-only" data-act="edit" data-kind="subject" data-id="${esc(s.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
                     <button class="icon-only" data-act="toggle" data-kind="subject" data-field="visible" data-id="${esc(s.id)}" title="${s.visible ? 'Hide' : 'Show'}">${svgIcon('eye', 'icon icon-sm')}</button>
                     <button class="icon-only" data-act="del" data-kind="subject" data-id="${esc(s.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
@@ -489,8 +521,10 @@ function viewChapters() {
                             (c) => `<tr>
                               <td style="width:60px" class="muted mono">#${esc(String(c.order || 0))}</td>
                               <td><div class="cell-title">${esc(c.title)}</div>
-                                <div class="cell-sub">${state.data.lectures.filter((l) => l.chapterId === c.id).length} lectures</div></td>
+                                <div class="cell-sub">${state.data.lectures.filter((l) => l.chapterId === c.id).length} lectures${c.description ? ` · ${esc(c.description)}` : ''}</div></td>
                               <td style="text-align:right"><div class="row-actions">
+                                <button class="icon-only" data-act="move" data-kind="chapter" data-dir="up" data-id="${esc(c.id)}" title="Move up">${svgIcon('up', 'icon icon-sm')}</button>
+                                <button class="icon-only" data-act="move" data-kind="chapter" data-dir="down" data-id="${esc(c.id)}" title="Move down">${svgIcon('down', 'icon icon-sm')}</button>
                                 <button class="icon-only" data-act="edit" data-kind="chapter" data-id="${esc(c.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
                                 <button class="icon-only" data-act="del" data-kind="chapter" data-id="${esc(c.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
                               </div></td>
@@ -547,9 +581,15 @@ function viewLectures() {
     </div>
 
     <div class="card">
-      <div class="card-head">
+      <div class="card-head" style="flex-wrap:wrap;gap:8px">
         <h2>${filtered.length} lecture${filtered.length === 1 ? '' : 's'}</h2>
         <div class="spacer"></div>
+        ${filtered.length ? `
+          <button class="btn btn-sm btn-ghost" data-act="bulk-lectures" data-bulk="publish">Publish shown</button>
+          <button class="btn btn-sm btn-ghost" data-act="bulk-lectures" data-bulk="unpublish">Unpublish shown</button>
+          <button class="btn btn-sm btn-ghost" data-act="bulk-lectures" data-bulk="shift-plus" title="Move scheduled dates forward by 1 day">Schedule +1d</button>
+          <button class="btn btn-sm btn-ghost" data-act="bulk-lectures" data-bulk="shift-minus" title="Move scheduled dates back by 1 day">Schedule -1d</button>
+        ` : ''}
         <a class="btn btn-sm btn-ghost" href="/">${svgIcon('eye', 'icon icon-sm')} Preview in app</a>
       </div>
       <div class="table-wrap">
@@ -564,7 +604,8 @@ function viewLectures() {
                     .map((l) => {
                       const s = subjectById(l.subjectId) || {};
                       const c = chapterById(l.chapterId);
-                      return `<tr>
+                      const stat = state.data.activity && state.data.activity.byLecture ? state.data.activity.byLecture[l.id] : null;
+                      return `<tr data-lecture-row="${esc(l.id)}">
                         <td><div class="thumb-mini" style="--c:${esc(s.color || '#5b45f5')}">${
                           l.thumbnail ? `<img src="${esc(l.thumbnail)}" alt="" />` : maskIcon(s.icon)
                         }</div></td>
@@ -580,9 +621,11 @@ function viewLectures() {
                         <td>
                           ${l.published ? '<span class="chip ok">Published</span>' : '<span class="chip">Draft</span>'}
                           ${l.scheduledAt ? `<div class="cell-sub">${esc(fmtDate(l.scheduledAt))}</div>` : ''}
+                          ${stat ? `<div class="cell-sub">${stat.completed} done · ${stat.avgPercent}% avg</div>` : ''}
                         </td>
                         <td>
                           <div class="row-actions">
+                            <button class="icon-only" data-act="dup" data-kind="lecture" data-id="${esc(l.id)}" title="Duplicate">${svgIcon('copy', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="toggle" data-kind="lecture" data-field="published" data-id="${esc(l.id)}" title="${l.published ? 'Unpublish' : 'Publish'}">${svgIcon('eye', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="edit" data-kind="lecture" data-id="${esc(l.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="del" data-kind="lecture" data-id="${esc(l.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
@@ -699,9 +742,23 @@ function viewSettings() {
         </p>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" data-act="export-json">${svgIcon('upload','icon icon-sm')} Export JSON</button>
+          <button class="btn btn-ghost btn-sm" data-act="import-json">${svgIcon('plus', 'icon icon-sm')} Import / Restore JSON</button>
           <button class="btn btn-ghost btn-sm" data-act="view-json">${svgIcon('external', 'icon icon-sm')} View JSON</button>
           <button class="btn btn-ghost btn-sm" data-act="copy-code">${svgIcon('copy', 'icon icon-sm')} Copy access code</button>
           <a class="btn btn-ghost btn-sm" href="/">${svgIcon('eye', 'icon icon-sm')} Open student app</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <div class="card-head"><h2>Maintenance &amp; reset</h2></div>
+      <div class="card-body">
+        <p class="small muted" style="margin:0 0 12px;line-height:1.6">Clear student activity records or restore the starter demo library without changing your admin password or saved Allie API key.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" data-act="reset-data" data-target="progress">Clear student watch progress</button>
+          <button class="btn btn-ghost btn-sm" data-act="reset-data" data-target="doubts">Clear all doubts</button>
+          <button class="btn btn-ghost btn-sm" data-act="reset-data" data-target="feedback">Clear ratings</button>
+          <button class="btn btn-danger btn-sm" data-act="reset-data" data-target="demo">Restore starter demo catalog</button>
         </div>
       </div>
     </div>`;
@@ -726,6 +783,49 @@ function viewBackup() {
   openSheet({title:'JSON backup',subtitle:'Private course data. Uploaded files are stored separately.',
     body:`<pre class="backup-view">${esc(JSON.stringify(state.data,null,2))}</pre>`,
     submitLabel:'Export JSON',onSubmit:exportBackup});
+}
+
+function openImportBackup() {
+  const form = openSheet({
+    title: 'Import / Restore JSON backup',
+    subtitle: 'Restores subjects, chapters, lectures, announcements and settings. Your admin password and saved Allie API key are preserved.',
+    body: `
+      <div class="field">
+        <label for="imp-file">Choose a backup file (.json)</label>
+        <input class="input" type="file" id="imp-file" accept="application/json,.json" />
+      </div>
+      <div class="field">
+        <label for="imp-mode">Import mode</label>
+        <select class="select" id="imp-mode" name="mode">
+          <option value="replace">Replace current catalog with backup</option>
+          <option value="merge">Merge backup items into current catalog</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="imp-raw">Or paste backup JSON</label>
+        <textarea class="textarea mono" id="imp-raw" name="raw" rows="8" placeholder='{"settings":{...},"subjects":[...],"chapters":[...],"lectures":[...]}'></textarea>
+      </div>`,
+    submitLabel: 'Import backup',
+    onSubmit: async (data) => {
+      const rawText = String(data.get('raw') || '').trim();
+      if (!rawText) throw new Error('Choose a JSON file or paste backup JSON first.');
+      let parsed;
+      try { parsed = JSON.parse(rawText); }
+      catch { throw new Error('That file is not valid JSON.'); }
+      const mode = data.get('mode') === 'merge' ? 'merge' : 'replace';
+      const res = await api('/api/admin/import', { method: 'POST', body: JSON.stringify({ backup: parsed, mode }) });
+      await reload();
+      toast(`Imported ${res.counts.subjects} subjects and ${res.counts.lectures} lectures`);
+    },
+  });
+  const fileInput = form.querySelector('#imp-file');
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files && fileInput.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => { form.querySelector('#imp-raw').value = String(reader.result || ''); };
+    reader.readAsText(f);
+  });
 }
 
 function closeSheet() {
@@ -824,7 +924,7 @@ function wireSheetUploads(scope) {
     if (!input) return;
     const file = input.files && input.files[0];
     if (!file) return;
-    if (file.size > 12 * 1024 * 1024) return toast('Keep files under 12 MB', 'error');
+    if (file.size > 14 * 1024 * 1024) return toast('Keep files under 14 MB', 'error');
     const target = scope.querySelector(`#${input.dataset.target}`);
     const label = input.closest('.file-btn');
     const original = label ? label.innerHTML : '';
@@ -842,6 +942,13 @@ function wireSheetUploads(scope) {
       if (target) {
         target.value = result.url;
         target.dispatchEvent(new Event('input', { bubbles: true }));
+        if (input.dataset.target === 'f-source-url') {
+          const st = scope.querySelector('#f-source-type');
+          if (st) {
+            st.value = file.type === 'application/pdf' ? 'pdf' : 'mp4';
+            st.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
       }
       toast('Uploaded');
     } catch (err) {
@@ -974,6 +1081,25 @@ function openSubjectForm(subject) {
 
 /* ---------------------------------------------------------------- chapter form */
 
+function chapterStatus(chapter) {
+  if (!chapter.id) return '';
+  const ws = window.AllenCatalog.read(state.data.settings.workspace);
+  if (ws.completedChapters.includes(chapter.id)) return 'done';
+  return ws.ongoingTopics.some((o) => o.subjectId === chapter.subjectId && o.title.toLowerCase() === chapter.title.toLowerCase()) ? 'ongoing' : '';
+}
+
+async function saveChapterStatus(before, after, status) {
+  const ws = window.AllenCatalog.read(state.data.settings.workspace);
+  const is = (o, c) => o.subjectId === c.subjectId && o.title.toLowerCase() === String(c.title || '').toLowerCase();
+  ws.completedChapters = ws.completedChapters.filter((id) => id !== after.id);
+  if (status === 'done') ws.completedChapters.push(after.id);
+  const at = ws.ongoingTopics.findIndex((o) => is(o, before) || is(o, after));
+  const entry = { title: after.title, subjectId: after.subjectId, subject: (subjectById(after.subjectId) || {}).name || '' };
+  if (status === 'ongoing') { if (at >= 0) ws.ongoingTopics[at] = entry; else ws.ongoingTopics.push(entry); }
+  else if (at >= 0) ws.ongoingTopics.splice(at, 1);
+  await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: ws }) });
+}
+
 function openChapterForm(chapter, presetSubject) {
   const isEdit = Boolean(chapter);
   const model = chapter || { title: '', subjectId: presetSubject || (state.data.subjects[0] || {}).id || '', order: 0 };
@@ -993,6 +1119,14 @@ function openChapterForm(chapter, presetSubject) {
       <input class="input" id="f-title" name="title" value="${esc(model.title)}" placeholder="Kinematics" maxlength="120" required />
     </div>
     <div class="field">
+      <label for="f-chap-status">Class progress</label>
+      <select class="select" id="f-chap-status" name="status">${[['','Not started'],['ongoing','Ongoing (Recent Topic, shown in Ongoing Topics)'],['done','Completed (green tick)']].map(([v,l])=>`<option value="${v}" ${chapterStatus(model)===v?'selected':''}>${l}</option>`).join('')}</select>
+    </div>
+    <div class="field">
+      <label for="f-chap-desc">Description (optional)</label>
+      <textarea class="textarea" id="f-chap-desc" name="description" maxlength="600" placeholder="Topics covered in this chapter…">${esc(model.description || '')}</textarea>
+    </div>
+    <div class="field">
       <label for="f-order">Order within subject</label>
       <input class="input" id="f-order" name="order" type="number" value="${esc(model.order || 0)}" min="0" step="1" />
     </div>`;
@@ -1006,10 +1140,12 @@ function openChapterForm(chapter, presetSubject) {
       const payload = {
         subjectId: data.get('subjectId'),
         title: data.get('title'),
+        description: data.get('description'),
         order: Number(data.get('order') || 0),
       };
-      if (isEdit) await api(`/api/admin/chapters/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-      else await api('/api/admin/chapters', { method: 'POST', body: JSON.stringify(payload) });
+      const saved = isEdit ? await api(`/api/admin/chapters/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) })
+        : await api('/api/admin/chapters', { method: 'POST', body: JSON.stringify(payload) });
+      if (data.get('status') !== chapterStatus(model) || (isEdit && (payload.title !== model.title || payload.subjectId !== model.subjectId))) await saveChapterStatus(model, saved.chapter, data.get('status'));
       await reload();
       toast(isEdit ? 'Chapter updated' : 'Chapter created');
     },
@@ -1088,7 +1224,10 @@ function openLectureForm(lecture) {
     </div>
     <div class="field">
       <label for="f-source-url">Lecture link</label>
-      <input class="input" id="f-source-url" name="sourceUrl" value="${esc(model.sourceUrl)}" placeholder="https://youtu.be/… or https://…/lecture.mp4" />
+      <div class="upload-row">
+        <input class="input" id="f-source-url" name="sourceUrl" value="${esc(model.sourceUrl)}" placeholder="https://youtu.be/… or /uploads/lecture.mp4" />
+        ${window.ALLEN_NATIVE ? '' : `<label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload<input type="file" accept="video/mp4,video/webm,audio/mpeg,audio/mp4,application/pdf" data-target="f-source-url" /></label>`}
+      </div>
       <div class="hint" id="source-hint">${esc(sourceHint(model.sourceType))}</div>
       ${
         window.ALLEN_NATIVE
@@ -1138,6 +1277,11 @@ function openLectureForm(lecture) {
       <div class="field">
         <label for="f-schedule">Schedule (optional)</label>
         <input class="input" id="f-schedule" name="scheduledAt" type="datetime-local" value="${esc(toLocalInput(model.scheduledAt))}" />
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <button type="button" class="btn btn-ghost btn-sm" data-sched-preset="today">Today</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-sched-preset="tomorrow">Tomorrow</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-sched-preset="clear">Clear</button>
+        </div>
       </div>
       <div class="field">
         <label>Flags</label>
@@ -1196,6 +1340,18 @@ function openLectureForm(lecture) {
     hint.textContent = sourceHint(typeSelect.value);
     const url = form.querySelector('#f-source-url');
     if (typeSelect.value === 'none') url.value = '';
+  });
+
+  form.querySelectorAll('[data-sched-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const schedInput = form.querySelector('#f-schedule');
+      const preset = btn.dataset.schedPreset;
+      if (preset === 'clear') { schedInput.value = ''; return; }
+      const dt = new Date();
+      if (preset === 'tomorrow') { dt.setDate(dt.getDate() + 1); dt.setHours(10, 0, 0, 0); }
+      else { dt.setHours(dt.getHours() + 1, 0, 0, 0); }
+      schedInput.value = toLocalInput(dt.toISOString());
+    });
   });
 }
 
@@ -1289,6 +1445,90 @@ document.addEventListener('click', async (event) => {
   }
   if (act === 'export-json') {
     try {await exportBackup();} catch(err) {toast(err.message,'error');}
+    return;
+  }
+  if (act === 'import-json') {
+    openImportBackup();
+    return;
+  }
+  if (act === 'reset-data') {
+    const tgt = target.dataset.target;
+    const msg = {
+      progress: 'Clear watch progress for all students?',
+      doubts: 'Delete all student doubts permanently?',
+      feedback: 'Clear all student ratings?',
+      demo: 'Replace subjects, chapters, lectures, announcements and Student App layout with the starter demo? Your admin password, access code and Allie API key will be kept.',
+    }[tgt];
+    if (!msg || !confirm(msg)) return;
+    try {
+      await api('/api/admin/reset', { method: 'POST', body: JSON.stringify({ target: tgt }) });
+      await reload();
+      toast(tgt === 'demo' ? 'Starter demo catalog restored' : 'Cleared');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+  if (act === 'move') {
+    const dir = target.dataset.dir === 'up' ? -1 : 1;
+    try {
+      if (kind === 'subject') {
+        const ids = state.data.subjects.map((s) => s.id);
+        const idx = ids.indexOf(id);
+        const swap = idx + dir;
+        if (idx < 0 || swap < 0 || swap >= ids.length) return;
+        [ids[idx], ids[swap]] = [ids[swap], ids[idx]];
+        await api('/api/admin/reorder', { method: 'POST', body: JSON.stringify({ kind: 'subjects', ids }) });
+      } else if (kind === 'chapter') {
+        const ch = chapterById(id);
+        if (!ch) return;
+        const siblings = state.data.chapters.filter((c) => c.subjectId === ch.subjectId).sort((a, b) => (a.order || 0) - (b.order || 0)).map((c) => c.id);
+        const idx = siblings.indexOf(id);
+        const swap = idx + dir;
+        if (idx < 0 || swap < 0 || swap >= siblings.length) return;
+        [siblings[idx], siblings[swap]] = [siblings[swap], siblings[idx]];
+        await api('/api/admin/reorder', { method: 'POST', body: JSON.stringify({ kind: 'chapters', ids: siblings }) });
+      }
+      await reload();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+  if (act === 'dup') {
+    try {
+      if (kind === 'subject') {
+        const s = subjectById(id);
+        if (!s) return;
+        await api('/api/admin/subjects', { method: 'POST', body: JSON.stringify({ name: `${s.name} (Copy)`, icon: s.icon, color: s.color, description: s.description, visible: s.visible }) });
+        await reload();
+        toast('Subject duplicated');
+      } else if (kind === 'lecture') {
+        const l = state.data.lectures.find((x) => x.id === id);
+        if (!l) return;
+        await api('/api/admin/lectures', { method: 'POST', body: JSON.stringify({ ...l, title: `${l.title} (Copy)` }) });
+        await reload();
+        toast('Lecture duplicated');
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+  if (act === 'bulk-lectures') {
+    const ids = [...document.querySelectorAll('[data-lecture-row]')].map((el) => el.dataset.lectureRow).filter(Boolean);
+    if (!ids.length) return;
+    const bulk = target.dataset.bulk;
+    const payload = bulk === 'shift-plus' ? { ids, action: 'shift-days', days: 1 }
+      : bulk === 'shift-minus' ? { ids, action: 'shift-days', days: -1 }
+      : { ids, action: bulk };
+    try {
+      const res = await api('/api/admin/lectures/bulk', { method: 'POST', body: JSON.stringify(payload) });
+      await reload();
+      toast(`Updated ${res.affected} lecture${res.affected === 1 ? '' : 's'}`);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
     return;
   }
 

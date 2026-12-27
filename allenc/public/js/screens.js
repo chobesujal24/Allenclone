@@ -1,0 +1,328 @@
+/* Home extras, Study, Tests, results, Break, profile details and notices.
+   Sizes in screens.css are measured from the 720px reference screenshots (16px = 1rem).
+   Wraps app.tools; everything shown here comes from the owner's settings, the library or
+   this student's own activity. */
+'use strict';
+(function (app) {
+  const { state, view, esc, icon, subjectMark, toast, openSheet, closeSheet, load, store, course, subjects, lectures, subjectName, profile, range, post } = app;
+  const prev = app.tools;
+  const ui = { wn: false, testTab: 'past', status: 'all', mode: 'all', resTab: 'overview', improve: '', subj: 0, chapOpen: true, search: null, help: 0 };
+  const art = (name, cls = '') => `<img class="${cls}" src="/assets/art/${name}.webp" alt="" draggable="false"/>`;
+  const catalog = () => state.ui.testsCatalog || [];
+  const find = id => catalog().find(t => t.id === id);
+  const chapterOf = id => state.content.chapters.find(c => c.id === id);
+  const tone = name => /chem/i.test(name) ? 'chemistry' : /math/i.test(name) ? 'maths' : /phys/i.test(name) ? 'physics' : 'other';
+  const chev = (cls = '') => icon('ic_chevron_left', 'next ' + cls);
+  const link = (label, attr) => `<button class="blue-link" ${attr}>${label}</button>`;
+  const heading = (title, right = '', cls = '') => `<div class="sec-head ${cls}"><h2>${title}</h2>${right}</div>`;
+  const sheetText = (title, text, button = '<button class="primary" data-action="close">Got it</button>') => openSheet(title, `<p class="copy">${esc(text)}</p>${button}`);
+  const brush = (color, cls = '') => `<svg class="brush ${cls}" preserveAspectRatio="none" viewBox="0 0 88 9" aria-hidden="true"><path d="M1 7.2C25 3.4 60 1.6 84 2.2q3 .4.4 2.6" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round"/></svg>`;
+  const tile = (img, label, go) => `<button class="qa" data-go="${go}"><span class="qa-tile"><span class="qa-face">${img}</span></span><span class="qa-label">${label}</span></button>`;
+  const spriteArt = id => `<span class="qa-art" style="--art:${window.AllenCatalog.toolArt[id]}"></span>`;
+
+  /* ------------------------------------------------------------- Home */
+  const whatsNewDrawer = () => `<div class="wn ${ui.wn ? 'open' : ''}" id="wn-drawer"><div class="wn-clip"><div class="wn-body">
+      <button class="wn-close" data-action="wn-close" aria-label="Close">${icon('ui-close')}</button>
+      <small>INTRODUCING</small><h2>New ALLIE</h2>
+      <span class="wn-orb"><i></i><i></i><img src="/assets/art/allie-avatar.png" alt=""/></span>
+      <button class="wn-cta" data-action="wn-try">Try it now ${icon('ic_arrow_right')}</button></div></div></div>`;
+  const meta = t => `<div class="test-meta"><span>${icon('ic_calendar_stroked')}${esc(t.dateLabel)}</span><i></i><span>${icon('ic_clock')}${esc(t.durationMin)} Min</span><i></i><span>${icon('ic_test_mode')}${esc(t.mode)}</span></div>`;
+  const syllabus = t => `<button class="syllabus" data-action="test-syllabus" data-id="${esc(t.id)}">${icon('ic_view_syllabus')}View Syllabus</button>`;
+  const buttons = t => t.status === 'upcoming' ? '' : `<div class="test-btns"><button data-action="test-again" data-id="${esc(t.id)}">Re-attempt</button><button class="fill" data-go="#/${t.status === 'missed' ? 'test-missed' : 'test-result'}/${esc(t.id)}">View Result</button></div>`;
+  function yourTestsWidget(plain) {
+    const rows = catalog().filter(t => ui.testTab === 'upcoming' ? t.status === 'upcoming' : ui.testTab === 'missed' ? t.status === 'missed' : t.status !== 'upcoming');
+    const kind = { upcoming: 'upcoming', past: 'past', missed: 'missed' }[ui.testTab];
+    return `<section class="your-tests ${plain ? 'first' : ''}">${heading('Your tests', link('View all', 'data-go="#/your-tests"'), 'big')}
+      <div class="seg tabs" role="tablist">${[['upcoming', 'Upcoming'], ['past', 'Past Tests'], ['missed', 'Missed Tests']].map(([id, label]) => `<button class="seg-btn ${ui.testTab === id ? 'active' : ''}" role="tab" aria-selected="${ui.testTab === id}" data-action="home-test-tab" data-tab="${id}">${label}</button>`).join('')}</div>
+      ${rows.length ? `<div class="hscroll test-scroll">${rows.map(t => `<article class="test-card">${t.status !== 'upcoming' && t.resultsOut ? '<div class="strip">Results are out</div>' : ''}<div class="test-in"><h3>${esc(t.title)}</h3>${meta(t)}<div class="grow"></div>${syllabus(t)}${buttons(t)}</div></article>`).join('')}</div>`
+      : `<div class="no-tests">${art('no-tests')}<b>You have no ${kind} tests</b><p>Tests will appear once admin schedules them</p></div>`}</section>`;
+  }
+  const HOW_ART = { homework: 1, practice: 1, improvement: 1, flashcards: 1, doubts: 1 };
+  const HOW_ICON = { tests: ['ic_test_selected', '#1d4ed8', '#7ab4ff'], break: ['ic_break_filled', '#92600a', '#ffd166'], library: ['ic_book_filled', '#4c1d95', '#b79cff'] };
+  const howToUseSection = () => `<section class="how">${heading('How to use ALLEN app', '', 'big')}<div class="hscroll how-row">${(state.ui.howToUse || []).map((h, i) => `<button data-action="htu-open" data-index="${i}">${HOW_ART[h.id] ? art('how-' + h.id)
+    : `<span class="how-made" style="--a:${HOW_ICON[h.id]?.[1]};--b:${HOW_ICON[h.id]?.[2]}">${icon(HOW_ICON[h.id]?.[0] || 'ic_book')}</span>`}<span>${esc(h.title).replace(' ', '<br>')}</span></button>`).join('')}</div></section>`;
+  function promoBannersSection() {
+    const r = state.ui.referral, d = window.AllenCatalog.defaults.referral, t = state.ui.tabletPromo;
+    const stock = ['headline', 'ribbon', 'youWin', 'theyWin'].every(k => r[k] === d[k]);
+    return `<section class="promos">${stock ? `<button class="refer" data-action="refer" aria-label="${esc(`${r.headline} ${r.ribbon} You win ${r.youWin}. They win ${r.theyWin}.`)}">${art('refer')}</button>`
+      : `<button class="refer custom" data-action="refer"><h3>${esc(r.headline)}</h3><em>${esc(r.ribbon)}</em><span><small>You win</small><b>${esc(r.youWin)}</b></span><span><small>They win</small><b>${esc(r.theyWin)}</b></span></button>`}
+      <div class="tablet"><div class="tablet-top"><span class="wordmark" role="img" aria-label="ALLEN"></span><i></i><b>Learning Tablet</b></div>
+        <div class="tablet-row"><h3>${esc(t.subtitle).replace(/\. /g, '.<br>')}</h3><div class="tablet-dev" aria-hidden="true"><div><span class="wordmark"></span><b>Today’s classes</b><i></i><i></i><i></i></div></div></div>
+        <ul>${t.features.map((f, i) => `<li>${icon(['ic_teacher_profile_placeholder', 'ic_thunder_filled', 'ic_tick_circle', 'ic_watch'][i] || 'ic_check')}${esc(f)}</li>`).join('')}</ul>
+        <button data-action="tablet-info">${esc(t.cta)} ${icon('ic_arrow_right')}</button></div></section>`;
+  }
+
+  /* ------------------------------------------------------------ Study */
+  const clock = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const recentFor = id => (state.ui.ongoingTopics || []).filter(o => o.subjectId === id).map(o => state.content.chapters.find(c => c.subjectId === id && c.title.toLowerCase() === o.title.toLowerCase())).filter(Boolean);
+  function isDone(c) {
+    const rows = lectures().filter(l => l.chapterId === c.id);
+    return (state.ui.completedChapters || []).includes(c.id) || (rows.length > 0 && rows.every(l => app.watched(l.id)));
+  }
+  function results(q) {
+    q = q.trim().toLowerCase();
+    if (!q) return '';
+    const ids = new Set(subjects().map(s => s.id));
+    const name = id => subjects().find(s => s.id === id)?.name || '';
+    const rows = [...state.content.chapters.filter(c => ids.has(c.subjectId) && c.title.toLowerCase().includes(q)).slice(0, 12).map(c => [`#/chapter/${c.id}`, c.title, `${name(c.subjectId)} · Chapter`]),
+      ...lectures().filter(l => [l.title, l.faculty, subjectName(l)].join(' ').toLowerCase().includes(q)).slice(0, 12).map(l => [`#/class/${l.id}`, l.title, `${subjectName(l)} · ${range(l) || 'Lecture'}`])];
+    return rows.length ? `<div class="group">${rows.map(([go, a, b]) => `<button class="topic" data-go="${esc(go)}"><span><b>${esc(a)}</b><small>${esc(b)}</small></span>${chev()}</button>`).join('')}</div>` : app.empty('No matching chapters or videos.');
+  }
+  function studyHome() {
+    const order = ['chemistry', 'maths', 'physics'], list = subjects().slice().sort((a, b) => (order.indexOf(tone(a.name)) + 9) % 9 - (order.indexOf(tone(b.name)) + 9) % 9);
+    const shown = list.filter(s => order.includes(tone(s.name))).concat(list.filter(s => !order.includes(tone(s.name))));
+    const ongoing = (state.ui.ongoingTopics || []).filter(o => subjects().some(s => s.id === o.subjectId));
+    const video = l => ['mp4', 'hls', 'youtube'].includes(l.sourceType);
+    const vids = lectures().filter(l => video(l) && !app.watched(l.id)).sort((a, b) => String(state.progress[b.id]?.updatedAt || '').localeCompare(String(state.progress[a.id]?.updatedAt || '')) || ['maths', 'chemistry', 'physics', 'other'].indexOf(tone(subjectName(a))) - ['maths', 'chemistry', 'physics', 'other'].indexOf(tone(subjectName(b)))).slice(0, 10);
+    const book = s => { const t = tone(s.name), exact = t !== 'other' && s.name.toLowerCase() === t; return `<button class="book ${exact ? '' : 'made'}" style="--c:${esc(s.color)}" data-go="#/subject/${esc(s.id)}" aria-label="${esc(s.name)}">${exact ? art('book-' + t) : `${subjectMark(s)}<b>${esc(s.name)}</b>`}</button>`; };
+    return `<section class="study"><label class="big-search">${icon('ic_search_normal')}<input type="search" id="study-search" placeholder="Search chapters, videos &amp; more" aria-label="Search chapters, videos and more"></label><div id="study-results"></div>
+      <div id="study-main">${ongoing.length ? `<h2 class="t">Ongoing <span>Topics${brush('#c9a227')}</span></h2><div class="group">${ongoing.map(o => { const c = recentFor(o.subjectId).find(x => x.title.toLowerCase() === o.title.toLowerCase()); return `<button class="topic" data-go="${c ? '#/chapter/' + esc(c.id) : '#/subject/' + esc(o.subjectId)}"><span><b>${esc(o.title)}</b><small>${esc(subjects().find(s => s.id === o.subjectId)?.name || o.subject)}</small></span>${chev()}</button>`; }).join('')}</div>` : ''}
+      <h2 class="t browse-t">Browse</h2><div class="tray ${shown.length > 3 ? 'many' : ''}">${shown.map(book).join('')}</div>
+      ${vids.length ? `<div class="continue"><h2>Continue learning<sup><svg viewBox="0 0 20 20"><path d="M6 1c.5 4 1.500 5 5 5.500C7.500 7 6.500 8 6 12c-.5-4-1.500-5-5-5.500C4.500 6 5.500 5 6 1ZM15 8c.3 3 1 3.700 4 4-3 .3-3.700 1-4 4-.3-3-1-3.700-4-4 3-.3 3.700-1 4-4ZM16 0c.2 2 .7 2.500 2.500 2.700C16.700 3 16.200 3.500 16 5.500c-.2-2-.7-2.500-2.500-2.800C15.300 2.500 15.800 2 16 0Z" fill="currentColor"/></svg></sup>${brush('#c9a227')}</h2><small>VIDEOS</small><div class="hscroll">${vids.map(l => { const p = state.progress[l.id] || {}; const src = app.resource(l.thumbnail);
+        return `<button class="vid ${tone(subjectName(l))}" data-go="#/class/${esc(l.id)}"><span class="vid-img">${src ? `<img src="${esc(src)}" alt="">` : subjectMark(subjects().find(s => s.id === l.subjectId))}</span><b>${esc(l.title)}</b><span class="vid-meta"><i>${clock(p.seconds || 0)}/${clock((l.durationMin || 0) * 60)}</i><span>${esc(chapterOf(l.chapterId)?.title || subjectName(l))}</span></span></button>`; }).join('')}</div></div>` : ''}
+      <h2 class="t">Practice More</h2><div class="qa-grid">${tile(art('mock-tests', 'mock'), 'Mock Tests', '#/tests')}${tile(spriteArt('improvement'), 'Improvement Book', '#/improvement')}${tile(spriteArt('practice'), 'Custom Practice', '#/practice')}</div>
+      <h2 class="t">Revise Now</h2><div class="qa-grid">${tile(spriteArt('notes'), 'Revision Notes', '#/notes')}${tile(spriteArt('flashcards'), 'Flashcards', '#/flashcards')}</div></div></section>`;
+  }
+  function subjectPage(id) {
+    const s = subjects().find(x => x.id === id);
+    if (!s) return `${app.header('Subjects', '#/study')}${app.empty('This subject isn’t in your current course.')}`;
+    const chapters = state.content.chapters.filter(c => c.subjectId === id), done = chapters.filter(isDone), recent = recentFor(id).filter(c => !done.includes(c))[0], just = done[done.length - 1];
+    const other = lectures().filter(l => l.subjectId === id && !chapters.some(c => c.id === l.chapterId));
+    const grade = `Class ${esc(course().grade.replace(/(st|nd|rd|th)$/i, ''))}`;
+    const pin = (c, label, cls) => `<button class="pin" data-go="#/chapter/${esc(c.id)}"><span><b>${esc(c.title)}</b><small class="${cls}">${label}</small></span>${chev()}</button>`;
+    return `<div class="subject-page ${tone(s.name)}" style="--accent:${esc(s.color)}"><header class="subject-bar"><button class="icon-button" data-back="#/study" aria-label="Back">${icon('ui-back')}</button><div class="mini"><b>${esc(s.name)}</b><small>${grade}</small></div><button class="icon-button find" data-action="chap-search" aria-label="Search chapters">${icon('ic_search_normal')}</button></header>
+      <div class="subject-hero"><i class="lines" aria-hidden="true"></i><h1>${esc(s.name)}<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M16 2c1 9 4 12 14 14-10 2-13 5-14 14-1-9-4-12-14-14C12 14 15 11 16 2Z"/><path d="M31 24c.5 4 2 5.500 6 6-4 .5-5.500 2-6 6-.5-4-2-5.500-6-6 4-.5 5.500-2 6-6Z"/></svg></h1><p>${grade}</p></div>
+      ${ui.search !== null ? `<label class="big-search in-page">${icon('ic_search_normal')}<input type="search" id="chap-search" placeholder="Search ${esc(s.name)} chapters" value="${esc(ui.search)}" aria-label="Search chapters"></label>` : ''}
+      <div class="subject-body">${(recent || just) ? `<div class="group flat">${recent ? pin(recent, 'Recent Topic', 'amber') : ''}${just ? pin(just, 'Just Completed', 'green') : ''}</div>` : ''}
+        <div class="group flat"><button class="acc" data-action="chap-acc" aria-expanded="${ui.chapOpen}"><span><b>All Chapters</b><small>${chapters.length} chapters${done.length ? ` <i>•</i> <em>${done.length} Completed</em>` : ''}</small></span>${icon('ic_chevron_left', 'turn')}</button>
+          <div class="acc-body"><div>${chapters.length ? chapters.map(c => `<button class="chap" data-title="${esc(c.title.toLowerCase())}" data-go="#/chapter/${esc(c.id)}"><span><b>${esc(c.title)}</b>${c === recent ? '<small class="amber">Recent Topic</small>' : ''}</span>${done.includes(c) ? `<i class="tick" role="img" aria-label="Completed">${icon('ic_check')}</i>` : ''}</button>`).join('') : app.empty('No chapters published yet.')}</div></div></div>
+        ${other.length ? `<div class="group flat"><div class="acc"><span><b>Classes</b><small>${other.length} scheduled</small></span></div>${other.map(l => `<button class="chap" data-go="#/class/${esc(l.id)}"><span><b>${esc(l.title)}</b><small>${esc(when(l))}</small></span>${chev()}</button>`).join('')}</div>` : ''}</div></div>`;
+  }
+  const when = l => { const d = app.when(l); return [d && d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), range(l)].filter(Boolean).join(' · '); };
+  function chapterPage(id) {
+    const c = chapterOf(id), s = c && subjects().find(x => x.id === c.subjectId);
+    if (!s) return `${app.header('Chapter', '#/study')}${app.empty('This chapter is no longer available.')}`;
+    const rows = lectures().filter(l => l.chapterId === id), qs = state.ui.questions.filter(q => q.subjectId === s.id).length;
+    return `${app.header(c.title, '#/subject/' + esc(s.id))}<section class="body-block tool-page">${c.description ? `<p class="copy">${esc(c.description)}</p>` : ''}
+      ${rows.length ? `<div class="group flat">${rows.map(l => { const p = state.progress[l.id]; return `<button class="chap" data-go="#/class/${esc(l.id)}"><span><b>${esc(l.title)}</b><small>${esc([l.faculty, app.watched(l.id) ? 'Completed' : p?.percent ? p.percent + '% watched' : range(l)].filter(Boolean).join(' · '))}</small></span>${app.watched(l.id) ? `<i class="tick">${icon('ic_check')}</i>` : chev()}</button>`; }).join('')}</div>` : `<div class="empty-box">${app.empty('Lessons for this chapter haven’t been added yet.')}</div>`}
+      <div class="button-grid">${qs ? `<button class="secondary" data-action="chap-practice" data-id="${esc(s.id)}">Practise ${esc(s.name)}</button>` : ''}<button class="secondary" data-go="#/doubts">Ask Allie</button></div></section>`;
+  }
+
+  /* ------------------------------------------------------------ Tests */
+  function improvement() {
+    const wrong = new Set(load('mistakes', [])), ever = new Set(load('attempts', []).filter(a => !a.ok).map(a => a.id).concat([...wrong]));
+    const bank = state.ui.questions, first = bank.find(q => wrong.has(q.id)) || bank.find(q => ever.has(q.id)), s = first && state.content.subjects.find(x => x.id === first.subjectId);
+    const total = ever.size, fixed = total - wrong.size;
+    return `<button class="improve-book" data-go="#/improvement"><span class="top">${!s || tone(s.name) === 'maths' ? art('set-square') : `<span class="mark" style="--c:${esc(s.color)}">${subjectMark(s)}</span>`}<b>${s ? esc(s.name) : 'No mistakes yet'}</b><i>${icon('ic_arrow_right')}</i></span>
+      <span class="bar"><i style="width:${total ? fixed / total * 100 : 0}%"></i></span><span class="cap">${total ? `<b>${fixed}/${total}</b> Mistakes resolved` : 'Questions you miss in practice collect here'}</span></button>`;
+  }
+  function testsHome() {
+    const last = catalog().find(t => t.status === 'attempted');
+    return `<section class="tests-home">${yourTestsWidget(true)}
+      <button class="report" ${last ? `data-go="#/test-result/${esc(last.id)}"` : 'data-go="#/your-tests"'}><span class="flag">NEW</span><span class="top"><svg viewBox="0 0 92 52" aria-hidden="true"><defs><linearGradient id="rep" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1b7a45"/><stop offset="1" stop-color="#1b7a45" stop-opacity=".05"/></linearGradient></defs><path d="M0 52C2 40 14 38 26 36S46 22 58 10 78 2 92 1v51Z" fill="url(#rep)"/></svg><span><b>Test Performance Report</b><small>Based on your recent tests</small></span><i>${icon('ic_arrow_right')}</i></span><span class="foot">See where you’re gaining marks and <b>topics to improve</b></span></button>
+      <h2 class="t mock-t"><span>Mock${brush('#3b8cf0')}</span> Test zone</h2>
+      <div class="mock3">${['JEE MAINS', 'JEE ADVANCED', 'BITSAT'].map(e => `<button class="exam" data-action="mock" data-exam="${e}"><b>${e}</b><i>${chev()}</i></button>`).join('')}</div>
+      <div class="mock3 low">${[['Full Tests', 'ic_view_syllabus', 'full'], ['Part Tests', 'ic_major_test_outlined', 'part'], ['Subject Tests', 'ic_subject_outlined', 'subject']].map(([l, g, k]) => `<button data-action="mock" data-kind="${k}">${icon(g)}<b>${l}</b></button>`).join('')}</div>
+      ${heading('Improvement Book', link('View All', 'data-go="#/improvement"'))}${improvement()}
+      ${heading('PYQ Solutions', link('View All', 'data-go="#/pyq"'))}<div class="pyqs">${state.ui.pyqPapers.map(p => `<button data-action="pyq-paper" data-paper="${esc(p)}">${art('exam')}<b>${esc(p)}</b></button>`).join('')}</div></section>`;
+  }
+  function testList() {
+    const rows = catalog().filter(t => (ui.status === 'all' || t.status === ui.status) && (ui.mode === 'all' || t.mode.toLowerCase() === ui.mode)), mine = load('scores', []);
+    const pick = (id, label, value, opts) => `<label class="drop"><span>${value === 'all' ? label : opts.find(o => o[0] === value)[1]}</span>${icon('ic_chevron_down')}<select id="${id}" aria-label="${label}"><option value="all">All</option>${opts.map(([v, l]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    return `<div class="list-head"><header><button class="round" data-back="#/tests" aria-label="Back">${icon('ui-back')}</button><h1>Your tests</h1><button class="round" data-action="tests-help" aria-label="Help">${icon('ic_faqs')}</button></header>
+      <div class="drops">${pick('f-status', 'Status', ui.status, [['attempted', 'Attempted'], ['missed', 'Missed'], ['upcoming', 'Upcoming']])}${pick('f-mode', 'Mode', ui.mode, [['offline', 'Offline'], ['online', 'Online']])}</div></div>
+      <div class="test-list">${rows.length ? rows.map(t => `<article><div class="tl-top"><h3>${esc(t.title)}</h3>${syllabus(t)}</div>${meta(t)}${t.status === 'missed' ? '<span class="missed">MISSED TEST</span>' : ''}${buttons(t)}</article>`).join('') : app.empty('No tests match these filters.')}
+      ${mine.length ? `<h2 class="t">Mock tests on this device</h2><div class="group flat">${mine.map(m => `<div class="chap"><span><b>${esc(m.label || 'Mock test')}</b><small>${esc(m.date)}</small></span><b>${esc(m.score)}/${esc(m.count)}</b></div>`).join('')}</div>` : ''}</div>`;
+  }
+  const bar = t => `<header class="res-bar"><button class="icon-button" data-back="#/your-tests" aria-label="Back">${icon('ui-back')}</button><div><h1>${esc(t.title)}</h1><p>${esc(t.fullDate)}<i></i>${esc(t.mode)} Mode</p></div><button class="paper" data-action="paper">${esc(t.paperType)}${icon('ic_chevron_down')}</button></header>`;
+  function missed(id) {
+    const t = find(id);
+    if (!t) return app.header('Your tests', '#/your-tests') + app.empty('This test is no longer available.');
+    return `<div class="missed-page">${bar(t)}<div class="mid">${art('no-tests')}<h2>Looks like you missed this test</h2><p>Students who take the test regularly see up to <em>20% improvement</em> in score</p></div><button class="outline" data-action="solution" data-id="${esc(t.id)}">Answer key</button></div>`;
+  }
+  const ring = (score, max, avg) => `<div class="ring">${art('ring')}<b>${esc(score)}</b><i></i><b>${esc(max)}</b></div><p class="avg">Class average : ${esc(avg)}</p>`;
+  const rankRow = ranks => `<div class="ranks">${ranks.map(r => `<div><small>${esc(r.label)}</small><p><b>${esc(r.rank)}</b> /${esc(r.total)}</p><span>${esc(r.percentile)} Percentile</span></div>`).join('')}</div><div class="pager">${ranks.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>`;
+  const marks = (pct, s) => `<h2 class="t">Marks Summary</h2><p class="sub">You’ve answered ${esc(pct)}% questions correctly</p><div class="marks"><div class="ok"><small>Correct</small><b>${esc(s.correct)}</b><span>(+${esc(s.correctMarks)} marks)</span></div><div class="bad"><small>Incorrect</small><b>${esc(s.incorrect)}</b><span>(${esc(s.incorrectMarks)} marks)</span></div><div><small>Unattempted</small><b>${esc(s.unattempted)}</b></div></div>`;
+  const total = t => (t.correct || 0) + (t.incorrect || 0) + (t.unattempted || 0);
+  const topicItem = t => `<div class="tp"><div class="tp-head"><b>${esc(t.name)}</b><span><em class="${t.scored / t.max >= .4 ? 'good' : ''}">${esc(t.scored)}</em> /${esc(t.max)} marks</span></div><div class="tp-box"><div><b>${t.correct}/${total(t)}</b><small>Correct</small></div><div><b>${t.incorrect}/${total(t)}</b><small>Incorrect</small></div><div><b>${t.unattempted}/${total(t)}</b><small>Unattempted</small></div>${t.subtopics?.length ? `<button data-action="subtopics" data-name="${esc(t.name)}" data-list="${esc(t.subtopics.join('|'))}">View Sub-topics ${chev()}</button>` : ''}</div></div>`;
+  const SHAPES = {
+    teal: '<g transform="rotate(-30 118 80)"><rect x="62" y="60" width="120" height="38" rx="5" fill="#12e0df"/></g><circle cx="96" cy="34" r="17" fill="#1bcd8b"/><circle cx="112" cy="112" r="17" fill="#abe8f7"/>',
+    purple: '<path d="M22 66l24 22M46 88l32-52M78 36l62 40M140 76l-4 66M136 142l64-28" stroke="#8a3fd0" stroke-width="7"/><path d="M22 66l24 22M138 90l-2 40" stroke="#40205c" stroke-width="8"/><circle cx="46" cy="88" r="13" fill="#a65fe0"/><circle cx="78" cy="36" r="23" fill="#4e2270"/><circle cx="142" cy="76" r="29" fill="#a266c8"/><circle cx="136" cy="134" r="13" fill="#40205c"/><path d="M41 88h10M71 36h14M78 29v14M135 78h14" stroke="#d9a9ff" stroke-width="3"/>',
+    indigo: '<ellipse cx="96" cy="112" rx="60" ry="30" fill="#0f0b9a"/><ellipse cx="96" cy="102" rx="60" ry="30" fill="#1a10d8"/><path d="M78 92l44-26-20 32-26 12Z" fill="#4b43f0"/><ellipse cx="100" cy="82" rx="8" ry="5" fill="#0b0870"/>' };
+  function subjectColumn(t, s) {
+    const theme = SHAPES[s.theme] ? s.theme : 'indigo', ranks = s.ranks || ['Test Rank', 'Center Rank', 'Test Center Rank', 'Campus Rank'].map(label => ({ label, rank: s.rank, total: s.total, percentile: s.percentile }));
+    const pct = s.accuracy ?? Math.round(s.correct / Math.max(1, total(s)) * 100);
+    return `<div class="col"><div class="report-card ${theme}"><svg class="shapes" viewBox="0 0 200 160" aria-hidden="true">${SHAPES[theme]}</svg><h2>${esc(s.label)} Report</h2>${ring(s.score, s.maxScore, s.classAvg)}${rankRow(ranks)}<button class="outline" data-action="solution" data-id="${esc(t.id)}">View ${esc(s.label.toLowerCase())} solution</button></div>
+      <div class="col-in">${marks(pct, s)}</div>${s.lowTopics?.length ? `<h2 class="t">Low scoring topics</h2><p class="sub">Topics where you scored &lt; 40% and have subject weightage &gt; 5%</p><div class="tps">${s.lowTopics.map(topicItem).join('')}</div>` : ''}
+      ${s.remainingTopics?.length ? `<hr><h2 class="t">Remaining topics in the test</h2><div class="tps">${s.remainingTopics.map(topicItem).join('')}</div>` : ''}</div>`;
+  }
+  const WHY = { Easy: 'Most students answer these Q.s correctly, allows you to earn quick marks.', Medium: 'Don’t miss out, attempting these will significantly boost your score.', Hard: 'Solving these Q.s will set you apart from other students' };
+  function result(id) {
+    const t = find(id);
+    if (!t) return app.header('Your tests', '#/your-tests') + app.empty('This test is no longer available.');
+    if (t.status !== 'attempted') return missed(id);
+    const subs = t.subjects || [], imp = subs.find(s => s.id === ui.improve) || subs.find(s => s.id === 'physics') || subs[0];
+    if (ui.subj >= subs.length) ui.subj = 0;
+    let body;
+    if (ui.resTab === 'subjects') body = subs.length ? `<div class="sub-tabs"><div>${subs.map((s, i) => `<button class="${i === ui.subj ? 'on' : ''}" data-action="res-subject" data-index="${i}">${esc(s.name)}</button>`).join('')}</div></div><div class="cols">${subs.map(s => subjectColumn(t, s)).join('')}</div>` : app.empty('No subject report has been published.');
+    else if (ui.resTab === 'chapters') body = subs.map(s => `<h2 class="t">${esc(s.label)}</h2><div class="tps">${[...(s.lowTopics || []), ...(s.remainingTopics || [])].map(topicItem).join('')}</div>`).join('') || app.empty('No chapter report has been published.');
+    else body = `${marks(t.accuracy, t.summary)}${subs.length ? `<div class="sub-table"><div class="head"><span>SUBJECT</span><span>SCORE</span><span><i class="g">${icon('ic_check')}</i>Qs</span><span><i class="r">${icon('ui-close')}</i>Qs</span><span></span></div>${subs.map((s, i) => `<button data-action="res-open" data-index="${i}"><span><b>${esc(s.name)}</b><small>(${esc(s.maxScore)} marks)</small><small class="dim">Rank ${esc(s.rank)}</small></span><span>${esc(s.score)}</span><span>${esc(s.correct)}</span><span>${esc(s.incorrect)}</span><span>${chev()}</span></button>`).join('')}</div>` : ''}
+      ${imp?.improvements?.length ? `<div class="improve-t"><em>NEW</em><h2 class="t">Where can you improve?</h2></div><div class="seg tabs in">${subs.slice().reverse().map(s => `<button class="seg-btn ${s === imp ? 'active' : ''}" data-action="res-improve" data-id="${esc(s.id)}">${esc(s.label)}</button>`).join('')}</div><div class="gains">${imp.improvements.map(g => `<button data-action="gain" data-subject="${esc(imp.label)}"><em><u>${icon('ic_arrow_diagonal_top_right')}</u>Gain ${esc(g.gain)} Marks</em><b>${esc(g.count)} ${esc(g.level)} Q. missed${chev()}</b><p>${esc(WHY[g.level] || '')}</p></button>`).join('')}</div>` : ''}
+      ${t.leaderboard?.length ? `${heading('Leaderboard', '<span class="podium"><i></i><i></i><i></i></span>', 'lb-head')}<div class="lb">${t.leaderboard.slice(0, 4).map(leader).join('')}</div>${link('View Details', `data-action="leaderboard" data-id="${esc(t.id)}"`)}` : ''}`;
+    return `<div class="result">${bar(t)}<section class="res-hero">${art('climber', 'climber')}<i class="cloud a"></i><i class="cloud b"></i><i class="sun"></i>${ring(t.score, t.maxScore, t.classAvg)}${t.ranks?.length ? rankRow(t.ranks) : ''}<div class="hero-btns"><button class="outline" data-action="solution" data-id="${esc(t.id)}">View test solution</button><button class="outline" data-action="test-more" data-id="${esc(t.id)}" aria-label="More options">•••</button></div></section>
+      <div class="res-seg"><div style="--i:${['overview', 'subjects', 'chapters'].indexOf(ui.resTab)}">${[['overview', 'Overview'], ['subjects', 'Subjects'], ['chapters', 'Chapters']].map(([k, l]) => `<button class="${ui.resTab === k ? 'on' : ''}" aria-pressed="${ui.resTab === k}" data-action="res-tab" data-tab="${k}">${l}</button>`).join('')}</div></div><div class="res-body ${ui.resTab}">${body}</div></div>`;
+  }
+  const leader = r => `<details class="${r.isYou ? 'you' : ''}"><summary>${r.rank <= 3 && !r.isYou ? art('medal-' + r.rank) : `<b class="rank">${esc(r.rank)}</b>`}<span>${esc(r.name)}</span><b>${esc(r.score)}</b>${icon('ic_chevron_down')}</summary><p>Rank ${esc(r.rank)} · ${esc(r.score)} marks</p></details>`;
+
+  /* ------------------------------------------------------------ Break */
+  const breakHome = () => { const w = state.ui.wellbeing; return `<section class="break-home"><h1>Guidance and Support</h1><h2>Talk to your mentors</h2>
+      <div class="mentor"><span class="face"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#0a4fa3"/><circle cx="24" cy="17" r="8" fill="#fff"/><path d="M9 38c0-9 6-12 15-12s15 3 15 12c-4 4-9 5.500-15 5.500S13 42 9 38Z" fill="#fff"/></svg></span><span><b>${esc(w.mentorName)}</b><small>${esc(w.mentorRole)}</small></span><button data-action="mentor" aria-label="Contact ${esc(w.mentorName)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M21 16.500v2.700a1.900 1.900 0 0 1-2.100 1.900c-7.600-.7-13.700-6.500-15-14.500A1.900 1.900 0 0 1 5.800 3h2.600c.8 0 1.400.5 1.600 1.300l.7 2.800c.1.600-.1 1.200-.5 1.600L8.700 10a13 13 0 0 0 5.600 5.500l1.400-1.400c.4-.4 1-.6 1.600-.5l2.500.7c.7.200 1.200.8 1.200 1.700Z"/></svg></button></div>
+      <div class="recharge"><h2 class="t">Recharge and reset</h2><p>Take a moment for yourself. Your well being matters</p>
+      <button class="wide" data-action="wb-survey">${art('mood')}<span><b>Mental health survey</b><small>Quick &amp; anonymous</small><i>${chev()}</i></span></button>
+      <div class="two"><button data-action="wb-help">${art('counsellor')}<b>Professional help</b><small>Schedule a call with counsellor</small><i>${chev()}</i></button><button data-action="wb-friend">${art('friend')}<b>Help a friend</b><small>Provide anonymous support.</small><i>${chev()}</i></button></div>
+      <button class="blue-link past" data-action="wb-history">Past mental health related activities ${icon('ic_arrow_right')}</button></div></section>`; };
+
+  /* --------------------------------------------------------- Profile */
+  const details = () => ({ ...state.ui.personalDetails, ...load('personal-override', {}) });
+  const dl = rows => `<dl>${rows.filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+  function personal() {
+    const p = profile(), d = details();
+    return `${app.header('Personal Details', '#/profile')}<section class="personal">${dl([['Name', p.name], ['Phone', p.phone], ['Email', p.email]])}
+      ${heading('Student Details', link('Edit', 'data-action="edit-details" data-part="student"'))}${dl([['Gender', d.gender], ['Blood Group', d.bloodGroup], ['Date of Birth', d.dob]])}
+      ${heading('Parent Details', link('Edit', 'data-action="edit-details" data-part="parent"'))}${dl([['Name', d.parentName], ['Contact number', d.parentPhone]])}<hr>
+      ${heading('Batch details')}${d.batches.map(b => `<dl><div class="batch"><dt>${esc(b.program)}</dt><dd>${esc(b.tag)}</dd></div>${[['Batch timing', b.timing], ['Batch name', b.batchName], ['Valid Till', b.validTill], ['Form Id', b.formId]].filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`).join('')}</section>`;
+  }
+  const notices = () => [...(state.content.announcements || []).map(a => ({ id: a.id, category: 'Announcements', important: false, title: a.title, body: a.body, attachments: [], dateLabel: a.createdAt ? new Date(a.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '' })), ...(state.ui.notices || [])];
+  function noticeboard(title) {
+    const rows = notices();
+    return `<div class="notices"><header class="card-bar"><button class="icon-button" data-back="#/profile" aria-label="Back">${icon('ui-back')}</button><h1>${title}</h1></header>${rows.length ? rows.map(n => { const g = /general/i.test(n.category), f = n.attachments || [];
+      return `<article class="${g ? 'general' : ''}" data-action="notice" data-id="${esc(n.id)}" role="button" tabindex="0">${art(g ? 'notice-general' : 'notice-announcement')}<div><p class="m"><span>${esc(n.category)}</span>${n.important ? '<em>IMPORTANT</em>' : ''}<time>${esc(n.dateLabel)}</time></p><h2>${esc(n.title)}</h2><p class="b">${esc(n.body)}</p>${f.length ? `<div class="files"><button data-action="notice-file" data-id="${esc(n.id)}" data-index="0"><i>PDF</i><span>${esc(f[0].name)}</span></button>${f.length > 1 ? `<button class="blue-link" data-action="notice" data-id="${esc(n.id)}">${f.length - 1} more...</button>` : ''}</div>` : ''}</div></article>`; }).join('') : app.empty('No notices yet.')}</div>`;
+  }
+  const LEGAL = { terms: ['Terms & Condition', 'This is a private study library run by your course owner. Lessons, tests and notes are for enrolled students only. Keep your access code to yourself.\n\nThe ALLEN name and artwork belong to their owners. This app is not an official ALLEN service.'],
+    privacy: ['Privacy Policy', 'Watch progress and doubts are stored in this installation’s database. Saved notes, practice history, leaves, mood check-ins and detail edits stay on this device.\n\nWhen you ask Allie, your question and any photo are sent to the AI provider the course owner has chosen. Counsellor requests are sent to the course owner with your name; “Help a friend” notes are sent without it.'] };
+
+  /* ------------------------------------------------------- behaviour */
+  const sync = (box, dots) => { const kids = [...box.children]; if (!kids.length) return; let i = 0; const x = box.scrollLeft + box.clientWidth / 2; kids.forEach((k, n) => { if (k.offsetLeft - box.offsetLeft <= x - k.offsetWidth / 2 + 1) i = n; }); if (box.scrollLeft < 8) i = 0; if (box.scrollLeft + box.clientWidth > box.scrollWidth - 8) i = kids.length - 1; dots(i); };
+  function onScroll() {
+    const y = window.scrollY, r = view.querySelector('.res-bar'), h = view.querySelector('.res-hero'), s = view.querySelector('.subject-bar');
+    if (r && h) r.classList.toggle('solid', y > h.offsetHeight - 130);
+    if (s) s.classList.toggle('compact', y > 40);
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  function subTab(i) {
+    ui.subj = i;
+    const box = view.querySelector('.sub-tabs>div'); if (!box) return;
+    [...box.children].forEach((b, n) => b.classList.toggle('on', n === i));
+    const b = box.children[i]; box.style.transform = `translateX(${box.parentNode.clientWidth / 2 - b.offsetLeft - b.offsetWidth / 2}px)`;
+  }
+  const sheetForm = (title, body, submit) => { openSheet(title, `<form class="sheet-form">${body}<p class="error" role="alert"></p></form>`); const f = document.querySelector('#sheet form'); f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('[type=submit]'); b.disabled = true; try { await submit(Object.fromEntries(new FormData(f))); } catch (x) { f.querySelector('.error').textContent = x.message; b.disabled = false; } }; return f; };
+  const log = (kind, title, note) => store('wellbeing-log', [{ kind, mood: title, note, at: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }, ...load('wellbeing-log', [])].slice(0, 50));
+  function openFile(f) {
+    const url = app.resource(f?.url);
+    if (!url) return sheetText(f?.name || 'Attachment', 'This file hasn’t been uploaded yet. The course owner can attach it in Admin → Student app → Tests & Mentor.');
+    if (!app.external(url)) window.open(url, '_blank', 'noopener');
+  }
+  const askNativePerm = kind => new Promise(resolve => {
+    window.__onNativePermission = raw => {
+      try { const d = typeof raw === 'string' ? JSON.parse(raw) : raw; resolve(Boolean(d && d.granted)); }
+      catch { resolve(false); }
+    };
+    try { window.AllenNative.requestPermission(kind); } catch { resolve(false); }
+  });
+  const PERM = {
+    notification: () => app.native && typeof window.AllenNative?.requestPermission === 'function' ? askNativePerm('notification') : ('Notification' in window ? Notification.requestPermission().then(p => p === 'granted') : null),
+    location: () => app.native && typeof window.AllenNative?.requestPermission === 'function' ? askNativePerm('location') : (navigator.geolocation ? new Promise(r => navigator.geolocation.getCurrentPosition(() => r(true), e => r(e.code !== 1), { timeout: 8000 })) : null),
+    camera: () => app.native && typeof window.AllenNative?.requestPermission === 'function' ? askNativePerm('camera') : media({ video: true }),
+    microphone: () => app.native && typeof window.AllenNative?.requestPermission === 'function' ? askNativePerm('microphone') : media({ audio: true }) };
+  const media = c => navigator.mediaDevices?.getUserMedia ? navigator.mediaDevices.getUserMedia(c).then(s => { s.getTracks().forEach(t => t.stop()); return true; }, e => e.name === 'NotAllowedError' ? false : null) : null;
+
+  app.blueprint = { whatsNewDrawer, yourTestsWidget, howToUseSection, promoBannersSection };
+  app.permission = key => load('permissions', {})[key] !== false;
+  app.tools = {
+    ...prev,
+    screen(id, key, params) {
+      if (id !== 'subject') ui.search = null;
+      if (id !== 'test-result') { ui.resTab = 'overview'; ui.subj = 0; ui.improve = ''; }
+      switch (id) {
+        case 'study-home': return studyHome();
+        case 'subject': return subjectPage(key);
+        case 'chapter': return chapterPage(key);
+        case 'tests': return testsHome();
+        case 'your-tests': return testList();
+        case 'test-missed': return missed(key);
+        case 'test-result': return result(key);
+        case 'break': return breakHome();
+        case 'personal-details': return personal();
+        case 'noticeboard': return noticeboard('Noticeboard');
+        case 'notifications': return noticeboard('Notifications');
+        case 'terms': case 'privacy': return `${app.header(esc(LEGAL[id][0]).replace('&amp;', '&'), '#/profile')}<section class="body-block tool-page"><p class="copy">${esc(LEGAL[id][1])}</p></section>`;
+        default: return prev.screen(id, key, params);
+      }
+    },
+    bind() {
+      prev.bind(); onScroll();
+      const s = view.querySelector('#study-search');
+      if (s) s.oninput = () => { view.querySelector('#study-results').innerHTML = results(s.value); view.querySelector('#study-main').hidden = !!s.value.trim(); };
+      const c = view.querySelector('#chap-search');
+      if (c) c.oninput = () => { ui.search = c.value; const q = c.value.trim().toLowerCase(); view.querySelectorAll('.chap[data-title]').forEach(b => { b.hidden = !b.dataset.title.includes(q); }); };
+      const a = view.querySelector('#f-status'), m = view.querySelector('#f-mode');
+      if (a) { a.onchange = () => { ui.status = a.value; app.render(); }; m.onchange = () => { ui.mode = m.value; app.render(); }; }
+      view.querySelectorAll('.ranks').forEach(b => b.addEventListener('scroll', () => sync(b, i => [...b.nextElementSibling.children].forEach((d, n) => d.classList.toggle('on', n === i))), { passive: true }));
+      const cols = view.querySelector('.cols');
+      if (cols) { cols.scrollLeft = cols.children[ui.subj]?.offsetLeft - cols.offsetLeft - 16 || 0; if (!ui.subj) cols.scrollLeft = 0; subTab(ui.subj); cols.addEventListener('scroll', () => sync(cols, i => { if (i !== ui.subj) subTab(i); }), { passive: true }); }
+    },
+    async handle(action, btn) {
+      const d = btn.dataset, t = find(d.id);
+      switch (action) {
+        case 'wn-toggle': case 'wn-close': ui.wn = action === 'wn-toggle' && !ui.wn; view.querySelector('#wn-drawer').classList.toggle('open', ui.wn); if (ui.wn) window.scrollTo({ top: 0, behavior: 'smooth' }); return;
+        case 'wn-try': ui.wn = false; return app.go('#/doubts');
+        case 'home-test-tab': ui.testTab = d.tab; view.querySelector('.your-tests').outerHTML = yourTestsWidget(state.page === 'tests'); return;
+        case 'htu-open': { const h = state.ui.howToUse[Number(d.index)]; return openSheet(h.title, `<p class="copy">${esc(h.summary)}</p><p class="copy tip"><b>Tip</b> ${esc(h.tip)}</p><button class="primary" data-go="${esc(h.target)}">Open ${esc(h.title)}</button>`); }
+        case 'tablet-info': { const p = state.ui.tabletPromo; if (p.url) { if (!app.external(p.url)) window.open(p.url, '_blank', 'noopener'); return; } return sheetText('ALLEN Learning Tablet', 'Ask your mentor about availability for your batch.'); }
+        case 'chap-acc': ui.chapOpen = !ui.chapOpen; btn.setAttribute('aria-expanded', ui.chapOpen); return;
+        case 'chap-search': ui.search = ui.search === null ? '' : null; app.render(); view.querySelector('#chap-search')?.focus(); return;
+        case 'chap-practice': return app.startRound({ kind: 'practice', subjectId: d.id });
+        case 'test-syllabus': return openSheet('Syllabus', `<div class="syl">${(t?.syllabus || '').split('•').map(x => x.trim()).filter(Boolean).map(x => { const [a, ...b] = x.split(':'); return b.length ? `<h3>${esc(a)}</h3><p class="copy">${esc(b.join(':').trim())}</p>` : `<p class="copy">${esc(x)}</p>`; }).join('') || '<p class="copy">The syllabus hasn’t been published yet.</p>'}</div>`);
+        case 'test-again': return openSheet('Re-attempt test', `<p class="copy">The original paper isn’t stored in this app. You can take an untimed mock using ${state.ui.questions.length} questions from your course’s question bank.</p><button class="primary" data-action="mock" data-kind="full">Start mock test</button><button class="secondary" data-action="close">Cancel</button>`);
+        case 'mock': {
+          closeSheet();
+          if (d.kind === 'subject') return openSheet('Subject Tests', `<div class="option-list">${subjects().filter(s => state.ui.questions.some(q => q.subjectId === s.id)).map(s => `<button class="option" data-action="mock-subject" data-id="${esc(s.id)}"><span>${esc(s.name)}</span>${chev()}</button>`).join('')}</div>`);
+          const label = d.exam || (d.kind === 'part' ? 'Part Test' : 'Full Test'), key = { 'JEE MAINS': /main/i, 'JEE ADVANCED': /adv/i, BITSAT: /bitsat/i }[d.exam];
+          if (app.startRound({ kind: 'tests', label, exam: key, limit: d.kind === 'part' ? 5 : 0 })) return;
+          return sheetText(label, key ? `No ${label} questions have been added yet. The course owner can tag questions with this exam in the question bank.` : 'No questions have been added to your course yet.');
+        }
+        case 'mock-subject': closeSheet(); return void app.startRound({ kind: 'tests', subjectId: d.id, label: `${subjects().find(s => s.id === d.id)?.name} Test` });
+        case 'pyq-paper': if (!app.startRound({ kind: 'pyq', label: d.paper, exam: new RegExp('^' + d.paper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') })) sheetText(d.paper, 'Solutions for this paper haven’t been added yet.'); return;
+        case 'tests-help': return sheetText('Your tests', 'Use Status and Mode to filter. View Result opens marks, ranks and topic analysis for a test you took. Results are published by your course owner.');
+        case 'solution': if (t?.solutionUrl) return openFile({ name: 'Solution', url: t.solutionUrl }); return sheetText('Not uploaded yet', 'The course owner hasn’t uploaded the answer key and solutions for this test.');
+        case 'test-more': return openSheet(t.title, `<div class="option-list"><button class="option" data-action="test-syllabus" data-id="${esc(t.id)}"><span>View syllabus</span>${chev()}</button><button class="option" data-action="test-again" data-id="${esc(t.id)}"><span>Re-attempt</span>${chev()}</button><button class="option" data-go="#/doubts"><span>Ask Allie a doubt</span>${chev()}</button></div>`);
+        case 'paper': return openSheet('Select paper', '<div class="option-list"><button class="option on" data-action="close"><span>Main Test</span>' + icon('ic_check') + '</button></div>');
+        case 'res-tab': case 'res-open': { ui.resTab = d.tab || 'subjects'; if (d.index) ui.subj = Number(d.index); app.render(); const top = view.querySelector('.res-seg').offsetTop - view.querySelector('.res-bar').offsetHeight; if (window.scrollY > top || action === 'res-open') window.scrollTo(0, top); return; }
+        case 'res-subject': { const c = view.querySelector('.cols'), k = c.children[Number(d.index)]; c.scrollTo({ left: k.offsetLeft - c.children[0].offsetLeft, behavior: 'smooth' }); return subTab(Number(d.index)); }
+        case 'res-improve': ui.improve = d.id; app.render(); return;
+        case 'gain': { const s = subjects().find(x => x.name.toLowerCase() === d.subject.toLowerCase()); if (!s || !app.startRound({ kind: 'practice', subjectId: s.id })) sheetText('Practice', `No ${d.subject} questions have been added yet.`); return; }
+        case 'subtopics': return openSheet(d.name, `<div class="group flat">${d.list.split('|').map(x => `<div class="chap"><span><b>${esc(x)}</b></span></div>`).join('')}</div>`);
+        case 'leaderboard': return openSheet('Leaderboard', `<div class="lb">${t.leaderboard.map(leader).join('')}</div>`);
+        case 'mentor': { const w = state.ui.wellbeing; return openSheet(w.mentorName, `<p class="copy">${esc(w.mentorNote)}</p>${w.mentorPhone ? `<a class="primary" href="tel:${esc(w.mentorPhone.replace(/[^+\d]/g, ''))}">Call ${esc(w.mentorPhone)}</a>` : '<p class="copy">A phone number hasn’t been added for your mentor yet.</p><button class="primary" data-action="wb-help">Request a call back</button>'}`); }
+        case 'wb-survey': { const f = sheetForm('Mental health survey', `<p class="copy">How are you feeling today? Your answer stays on this device.</p><div class="moods">${[['Great', 1], ['Good', 2], ['Okay', 3], ['Low', 4], ['Stressed', 5]].map(([l, i]) => `<label><input type="radio" name="mood" value="${l}" required><span>${['😄', '🙂', '😐', '😔', '😣'][i - 1]}</span>${l}</label>`).join('')}</div><label>Anything on your mind? (optional)<textarea name="note" rows="3" maxlength="300"></textarea></label><button class="primary" type="submit">Save check-in</button>`, async v => { log('Mental health survey', v.mood, v.note); closeSheet(); if (['Low', 'Stressed'].includes(v.mood)) openSheet('Thanks for sharing', '<p class="copy">Talking helps. You can ask for a call with a counsellor. If you feel unsafe, call Tele-MANAS on 14416, free and open 24 hours in India.</p><button class="primary" data-action="wb-help">Schedule a call</button><a class="secondary" href="tel:14416">Call 14416</a>'); else toast('Check-in saved'); }); return void f; }
+        case 'wb-help': sheetForm('Professional help', '<p class="copy">Your name and this request go to your course owner, who will arrange the call.</p><label>Preferred time<select name="slot" class="input"><option>Morning, 9 AM – 12 PM</option><option>Afternoon, 12 – 4 PM</option><option>Evening, 4 – 8 PM</option></select></label><label>What would you like to talk about? (optional)<textarea name="note" rows="3" maxlength="400"></textarea></label><button class="primary" type="submit">Send request</button>', async v => { await post('/api/requests', { kind: 'counsellor', name: profile().name, ...v }); log('Professional help', v.slot, v.note); closeSheet(); toast('Request sent to your course owner'); }); return;
+        case 'wb-friend': sheetForm('Help a friend', '<p class="copy">Your name is not sent. A mentor will read this and check in on your friend.</p><label>Friend’s name or batch<input class="input" name="who" maxlength="80" required></label><label>What have you noticed?<textarea name="note" rows="3" maxlength="400" required></textarea></label><button class="primary" type="submit">Send anonymously</button>', async v => { await post('/api/requests', { kind: 'friend', ...v }); log('Help a friend', 'Anonymous note sent', ''); closeSheet(); toast('Sent anonymously'); }); return;
+        case 'wb-history': { const l = load('wellbeing-log', []); return openSheet('Past activities', l.length ? `<div class="group flat">${l.map(x => `<div class="chap"><span><b>${esc(x.mood)}</b><small>${esc([x.kind, x.at].join(' · '))}</small>${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></div>`).join('')}</div>` : '<p class="copy">Your check-ins and requests will appear here.</p>'); }
+        case 'edit-details': { const v = details(), f = (k, l, m, x = '') => `<label>${l}<input class="input" name="${k}" value="${esc(v[k])}" maxlength="${m}" ${x} required></label>`; sheetForm(d.part === 'student' ? 'Student Details' : 'Parent Details', (d.part === 'student' ? `<label>Gender<select class="input" name="gender">${['MALE', 'FEMALE', 'OTHER'].map(g => `<option ${g === v.gender ? 'selected' : ''}>${g}</option>`).join('')}</select></label><label>Blood Group<select class="input" name="bloodGroup">${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(g => `<option ${g === v.bloodGroup ? 'selected' : ''}>${g}</option>`).join('')}</select></label>${f('dob', 'Date of Birth (DD-MM-YYYY)', 10, 'pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}"')}` : f('parentName', 'Name', 60) + f('parentPhone', 'Contact number', 20)) + '<button class="primary" type="submit">Save</button>', async x => { store('personal-override', { ...load('personal-override', {}), ...x }); closeSheet(); app.render(); toast('Details saved'); }); return; }
+        case 'notice': { const n = notices().find(x => x.id === d.id); return openSheet(n.category, `<h3 class="n-title">${esc(n.title)}</h3><p class="copy">${esc(n.body)}</p>${(n.attachments || []).map((f, i) => `<button class="option" data-action="notice-file" data-id="${esc(n.id)}" data-index="${i}"><span>${esc(f.name)}</span>${icon('ic_pdf')}</button>`).join('')}`); }
+        case 'notice-file': return openFile(notices().find(x => x.id === d.id)?.attachments?.[Number(d.index)]);
+        case 'toggle-perm': {
+          const p = load('permissions', {}), k = d.perm, on = btn.getAttribute('aria-checked') === 'true';
+          if (on) { p[k] = false; store('permissions', p); btn.setAttribute('aria-checked', 'false'); return; }
+          const ok = await PERM[k]();
+          if (ok === false) return sheetText('Permissions are disabled', `Enable ${k} for this app from your ${app.native ? 'phone' : 'browser'} settings, then try again.`);
+          if (ok === null) return toast(`${k[0].toUpperCase() + k.slice(1)} isn’t available on this device`);
+          p[k] = true; store('permissions', p); btn.setAttribute('aria-checked', 'true'); return;
+        }
+        case 'logout-all': return openSheet('Log out of all devices?', `<p class="copy">Every device signed in as ${esc(profile().name)} will need the access code again.</p><button class="primary" data-action="logout-all-yes">Log out everywhere</button><button class="secondary" data-action="close">Cancel</button>`);
+        case 'logout-all-yes': await post('/api/session/revoke', {}); return document.dispatchEvent(new CustomEvent('allen-signout'));
+        default: return prev.handle(action, btn);
+      }
+    },
+  };
+})(window.StudyApp);

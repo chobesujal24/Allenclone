@@ -14,8 +14,10 @@
     const dir = id.startsWith('ui-') ? 'ui' : 'extra';
     return `<i class="ico ${cls}" aria-hidden="true" style="--icon:url('/assets/${dir}/${id}.svg')"></i>`;
   };
+  const POSTERS = {'/assets/img/motion.svg':'/assets/art/physics-track.webp','/assets/img/polynomial.svg':'/assets/art/maths-graph.webp'};
   function resource(raw) {
-    const url = String(raw || '').trim();
+    let url = String(raw || '').trim();
+    url = POSTERS[url] || url;
     return /^(?:https?:\/\/|\/(?:uploads|assets)\/)[^\s<>"\\]+$/i.test(url) ? url : '';
   }
   function subjectMark(subject) {
@@ -81,7 +83,7 @@
   async function api(path, options={}) {
     if (native) return window.__nativeRequest(path, options);
     const headers = { 'Content-Type':'application/json' };
-    if (path === '/api/progress') headers['X-Study-Device'] = device();
+    if (path === '/api/progress' || path.startsWith('/api/doubts') || path === '/api/feedback') headers['X-Study-Device'] = device();
     const response = await fetch(path,{ credentials:'same-origin', cache:'no-store', headers, ...options });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw Object.assign(new Error(data.error || 'Unable to load data.'), {status:response.status});
@@ -274,7 +276,7 @@
       loadHls().then(Hls => {
         if (disposed) return;
         if (!Hls?.isSupported()) return fail();
-        stream = new Hls(); stream.loadSource(l.sourceUrl); stream.attachMedia(el);
+        stream = new Hls(); state.hls = stream; stream.loadSource(l.sourceUrl); stream.attachMedia(el);
         stream.on(Hls.Events.ERROR, (_event,data)=>{ if (data.fatal) fail(); });
       }).catch(fail);
     } else el.src=resource(l.sourceUrl);

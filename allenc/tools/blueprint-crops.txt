@@ -1,0 +1,29 @@
+from PIL import ImageEnhance
+def book(box, name):
+    m = ref('H11').crop(box); w, h = m.size; S = 4
+    a = Image.new('L', (w*S, h*S)); d = ImageDraw.Draw(a)
+    d.rounded_rectangle((0, 0, w*S-1, h*S-1), 13*S, fill=255); d.rectangle((w*S//2, 0, w*S, h*S//2), fill=0); d.rounded_rectangle((w*S//4, 0, w*S-1, h*S-1), 23*S, fill=255); d.rectangle((0, h*S//2, w*S//2, h*S-1), fill=0)
+    d.rounded_rectangle((0, h*S//3, w*S//2+20*S, h*S-1), 4*S, fill=255)
+    d.rectangle((w*S//2, h*S//2, w*S, h*S), fill=0); d.rounded_rectangle((w*S//4, h*S//3, w*S-1, h*S-1), 24*S, fill=255)
+    m.putalpha(a.resize(m.size, Image.LANCZOS)); m.save(os.path.join(art, name + '.webp'), quality=94)
+book((80, 799, 197, 944), 'book-chemistry'); book((303, 799, 421, 944), 'book-maths'); book((526, 799, 643, 944), 'book-physics')
+for n, x in [('homework', 64), ('practice', 205), ('improvement', 348), ('flashcards', 490), ('doubts', 631)]:
+    crop('H10', (x-57, 643, x+58, 758), 'how-' + n, 57)
+crop('H10', (30, 912, 690, 1257), 'refer', 40, 92)
+key('T06', (578, 288, 720, 552), 'climber', 16, 60, (229, 136, 8))
+r = key('T06', (258, 270, 464, 482), 'ring', 30, 110, (229, 136, 8)); q = r.load()
+for y in range(r.height):
+    for x in range(r.width):
+        rr = ((x-103)**2 + (y-105)**2) ** .5; a = q[x, y][3]
+        q[x, y] = (255, 255, 255, 0 if rr < 78 or rr > 106 else a)
+r.save(os.path.join(art, 'ring.webp'), lossless=True)
+key('T08', (44, 1068, 112, 1124), 'medal-1', 12, 40); key('T08', (44, 1166, 112, 1222), 'medal-2', 12, 40); key('T08', (44, 1262, 112, 1318), 'medal-3', 12, 40)
+key('T01', (54, 988, 152, 1086), 'set-square', 12, 40)
+m = ImageEnhance.Brightness(ref('T01').crop((43, 1350, 85, 1392))).enhance(1.25); S = 4
+a = Image.new('L', (168, 168)); ImageDraw.Draw(a).ellipse((3, 3, 164, 164), fill=255); m.putalpha(a.resize((42, 42), Image.LANCZOS)); m.save(os.path.join(art, 'exam.webp'), quality=94)
+key('H07', (290, 1306, 430, 1424), 'no-tests', 14, 44, (15, 15, 15))
+crop('N04', (14, 184, 70, 237), 'notice-general', 8); crop('N04', (14, 420, 99, 504), 'notice-announcement', 9)
+key('C02', (62, 1150, 120, 1226), 'mock-tests', 14, 44, (33, 33, 33))
+crop('B01', (52, 641, 197, 792), 'mood', 32); crop('B01', (52, 865, 324, 1018), 'counsellor', 32); crop('B01', (396, 865, 668, 1018), 'friend', 32)
+crop('H07', (53, 632, 364, 805), 'physics-track'); crop('H06', (29, 632, 340, 805), 'maths-graph'); crop('H05', (352, 632, 663, 805), 'chemistry-atom')
+crop('C01', (34, 510, 386, 660), 'functions'); crop('C01', (414, 510, 720, 660), 'pblock')
