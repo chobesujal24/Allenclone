@@ -5,10 +5,15 @@
   const PRESETS = [
     ['', 'Choose a preset…', '', ''],
     ['openai', 'OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'],
-    ['groq', 'Groq (free tier)', 'https://api.groq.com/openai/v1', 'llama-3.1-8b-instant'],
+    ['groq', 'Groq (free tier)', 'https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile'],
     ['openrouter', 'OpenRouter (free models)', 'https://openrouter.ai/api/v1', 'meta-llama/llama-3.3-70b-instruct:free'],
     ['gemini', 'Google Gemini (free tier)', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.0-flash'],
+    ['deepseek', 'DeepSeek', 'https://api.deepseek.com/v1', 'deepseek-chat'],
+    ['together', 'Together AI', 'https://api.together.xyz/v1', 'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo'],
+    ['mistral', 'Mistral AI', 'https://api.mistral.ai/v1', 'mistral-small-latest'],
+    ['fireworks', 'Fireworks AI', 'https://api.fireworks.ai/inference/v1', 'accounts/fireworks/models/llama-v3p3-70b-instruct'],
     ['ollama', 'Ollama on this computer', 'http://localhost:11434/v1', 'llama3.1'],
+    ['lmstudio', 'LM Studio (local)', 'http://localhost:1234/v1', 'local-model'],
   ];
   const STATUS = { thinking: 'Submitted', answered: 'Answered by Allie', sent: 'Waiting for teacher', replied: 'Teacher replied', resolved: 'Resolved', closed: 'Closed' };
   const local = { config: null, providers: {}, doubts: [], feedback: [], requests: [], filter: 'sent', open: '' };
@@ -52,15 +57,29 @@
               <div class="field"><label for="allie-url">API base URL</label><input class="input mono" id="allie-url" value="${esc(c.baseUrl)}" placeholder="https://api.openai.com/v1" maxlength="300"/></div>
               <div class="field"><label for="allie-model">Model</label><input class="input mono" id="allie-model" value="${esc(c.model)}" placeholder="gpt-4o-mini" maxlength="120"/></div>
             </div>
-            <div class="field"><label for="allie-key">API key</label><input class="input mono" id="allie-key" type="password" autocomplete="off" placeholder="${c.hasKey ? `Saved ${esc(c.keyHint)} · leave blank to keep` : 'sk-…'}" maxlength="400"/>
+            <div class="field"><label for="allie-headers">Extra request headers (JSON, optional)</label><textarea class="textarea mono" id="allie-headers" rows="2" maxlength="800" placeholder='{"HTTP-Referer":"https://your-site.example"}'>${esc(c.extraHeaders || '')}</textarea>
+              <span class="hint">Some providers need extra headers. They are stored with the key and never sent to students.</span></div>
+            <div class="field"><label for="allie-key">API key</label>
+              <div class="upload-row" style="gap:8px">
+                <input class="input mono" id="allie-key" type="password" autocomplete="off" placeholder="${c.hasKey ? `Saved ${esc(c.keyHint)} · leave blank to keep` : 'sk-…'}" maxlength="400" style="flex:1"/>
+                <button class="btn btn-ghost btn-sm" type="button" id="allie-key-toggle">Show</button>
+              </div>
               <span class="hint">Stored only in this installation’s database. It is never sent to students or included in backups.</span>
               ${c.hasKey ? '<label class="check-option" style="margin-top:8px"><input type="checkbox" id="allie-clear"/> Remove the saved key</label>' : ''}</div>
           </div>
-          <div id="free-fields" ${c.provider === 'free' ? '' : 'hidden'} class="field"><label for="allie-free-model">Free model (optional)</label><input class="input mono" id="allie-free-model" value="${esc(c.provider === 'free' ? c.model : '')}" placeholder="openai" maxlength="120"/></div>
+          <div id="free-fields" ${c.provider === 'free' ? '' : 'hidden'} class="field-row">
+            <div class="field"><label for="allie-free-url">Free wrapper endpoint (optional)</label><input class="input mono" id="allie-free-url" value="${esc(c.provider === 'free' ? c.baseUrl : '')}" placeholder="https://text.pollinations.ai/openai" maxlength="300"/></div>
+            <div class="field"><label for="allie-free-model">Free model (optional)</label><input class="input mono" id="allie-free-model" value="${esc(c.provider === 'free' ? c.model : '')}" placeholder="openai" maxlength="120"/></div>
+          </div>
           <div class="field-row-3">
             <div class="field"><label for="allie-teacher">Teacher name shown to students</label><input class="input" id="allie-teacher" value="${esc(c.teacher)}" maxlength="40"/></div>
             <div class="field"><label for="allie-follow">Follow-ups per doubt</label><input class="input" id="allie-follow" type="number" min="0" max="50" value="${esc(c.followUps)}"/></div>
             <div class="field"><label for="allie-temp">Creativity (0–1.5)</label><input class="input" id="allie-temp" type="number" min="0" max="1.5" step="0.1" value="${esc(c.temperature)}"/></div>
+          </div>
+          <div class="field-row-3">
+            <div class="field"><label for="allie-timeout">Wait time per answer (seconds)</label><input class="input" id="allie-timeout" type="number" min="5" max="180" value="${esc(c.timeoutSec ?? 45)}"/></div>
+            <div class="field"><label for="allie-tokens">Longest answer (tokens)</label><input class="input" id="allie-tokens" type="number" min="100" max="4000" step="50" value="${esc(c.maxTokens ?? 900)}"/></div>
+            <div class="field"><label for="allie-test-q">Practice question for the test</label><input class="input" id="allie-test-q" maxlength="400" placeholder="In one sentence, what is Newton’s second law?"/></div>
           </div>
           <div class="field"><label for="allie-prompt">Extra instructions for Allie</label><textarea class="textarea" id="allie-prompt" maxlength="2000" placeholder="e.g. Prefer NCERT terminology. Mention the chapter name.">${esc(c.prompt)}</textarea></div>
           <hr style="border:0;border-top:1px solid rgba(127,127,127,.2);margin:4px 0" />
@@ -135,6 +154,7 @@
         enabled: q('#allie-enabled').checked, provider,
         teacher: q('#allie-teacher').value, followUps: Number(q('#allie-follow').value),
         temperature: Number(q('#allie-temp').value), prompt: q('#allie-prompt').value,
+        timeoutSec: Number(q('#allie-timeout').value), maxTokens: Number(q('#allie-tokens').value), extraHeaders: q('#custom-fields').hidden ? undefined : q('#allie-headers').value,
         heroTitle: q('#allie-hero-title').value, heroSubtitle: q('#allie-hero-sub').value,
         defaultLanguage: q('#allie-lang').value,
         allowImages: q('#allie-allow-images').checked,
@@ -142,8 +162,22 @@
         quickReplies: lines('#allie-quick'),
         rules: lines('#allie-rules'),
       };
-      if (provider === 'custom') { body.baseUrl = q('#allie-url').value.trim(); body.model = q('#allie-model').value.trim(); body.apiKey = q('#allie-key').value.trim(); body.clearKey = !!q('#allie-clear')?.checked; }
-      if (provider === 'free') body.model = q('#allie-free-model').value.trim();
+      if (provider === 'custom') {
+        const rawHdr = q('#allie-headers').value.trim();
+        if (rawHdr) {
+          let parsed;
+          try { parsed = JSON.parse(rawHdr); } catch { throw new Error('Extra request headers must be valid JSON (e.g. {"X-Title":"ALLEN"}).'); }
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Extra request headers must be a JSON object.');
+        }
+        body.baseUrl = q('#allie-url').value.trim();
+        body.model = q('#allie-model').value.trim();
+        body.apiKey = q('#allie-key').value.trim();
+        body.clearKey = !!q('#allie-clear')?.checked;
+      }
+      if (provider === 'free') {
+        body.baseUrl = q('#allie-free-url').value.trim();
+        body.model = q('#allie-free-model').value.trim();
+      }
       return body;
     }
     function bind() {
@@ -160,6 +194,12 @@
           content.querySelector('#allie-model').value = opt.dataset.model;
         }
       });
+      content.querySelector('#allie-key-toggle')?.addEventListener('click', e => {
+        const inp = content.querySelector('#allie-key');
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        e.currentTarget.textContent = show ? 'Hide' : 'Show';
+      });
       content.querySelector('#allie-enabled').addEventListener('change', async e => {
         try { const r = await api('/api/admin/allie', { method: 'POST', body: JSON.stringify({ enabled: e.target.checked }) }); local.config = r.config; toast(r.config.enabled ? 'Allie doubts are on' : 'Allie doubts are off'); render(); }
         catch (err) { toast(err.message, 'error'); }
@@ -173,7 +213,7 @@
         const out = content.querySelector('#allie-test-out'), btn = e.currentTarget;
         btn.disabled = true; out.hidden = false; out.textContent = 'Asking Allie…';
         try {
-          const r = await api('/api/admin/allie/test', { method: 'POST', body: JSON.stringify({ draft: draft() }) });
+          const r = await api('/api/admin/allie/test', { method: 'POST', body: JSON.stringify({ draft: draft(), question: content.querySelector('#allie-test-q').value }) });
           out.innerHTML = r.ok ? `<div><strong>Connected · ${esc(r.model || '')} · ${(r.ms / 1000).toFixed(1)} s</strong><p>${esc(r.text)}</p></div>` : `<div><strong>Test failed</strong><p>${esc(r.error)}</p></div>`;
         } catch (err) { out.textContent = err.message; }
         btn.disabled = false;

@@ -1077,6 +1077,7 @@
         if (pathname === '/api/admin/allie' && method === 'GET') return { config: AC.masked(cfg), providers: AC.PROVIDERS, languages: AC.LANGUAGES };
         if (pathname === '/api/admin/allie' && method === 'POST') {
           var next = AC.merge(set.allie, body);
+          if (next.extraHeaders && /^(authorization|host|content-length|connection|transfer-encoding)$/im.test(Object.keys(JSON.parse(next.extraHeaders)).join('\n'))) throw fail(400, 'Authorization and host headers are set by the app and cannot be overridden.');
           setSetting('allie', JSON.stringify(next));
           return { ok: true, config: AC.masked(next) };
         }

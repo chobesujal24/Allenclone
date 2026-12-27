@@ -191,12 +191,55 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   const wsSaved2=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value);
   check('reordered Quick Actions, nav label and timer presets save in SQLite',wsSaved2.tools[0].id==='practice' && wsSaved2.navLabels.home==='Hub' && wsSaved2.focusPresets[0]===30);
 
+  /* Every number of a test result is editable and round-trips exactly. */
+  doc.querySelector('.side-btn[data-tab=workspace]').click();await sleep(120);
+  doc.querySelector('[data-pane=blueprint]').click();await sleep(80);
+  const testItem=doc.querySelector('[data-test="test_minor_nov30"]');testItem.open=true;
+  const allWorkspace=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value);
+  const allOthers=allWorkspace.testsCatalog.filter(t=>t.id!=='test_minor_nov30');
+  const before=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value).testsCatalog.find(t=>t.id==='test_minor_nov30');
+  check('test editor opens with the current test data',testItem.querySelector('[name="t_score"]').value==='2' && testItem.querySelector('[name="s_name"]').value==='MATHS' && testItem.querySelectorAll('[data-rank]').length===5 && testItem.querySelectorAll('[data-topic]').length===10);
+  const setField=(root,name,value)=>{const el=root.querySelector(`[name="${name}"]`);el.value=String(value);return el;};
+  setField(testItem,'t_score','57'); setField(testItem,'t_avg','61');
+  const phys=testItem.querySelectorAll('[data-subject]')[2]; phys.querySelector('[name="s_score"]').value='44';
+  const click=el=>el.dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true}));
+  click(phys.querySelector('[data-add="low"]')); const added=[...phys.querySelector('[data-list="low"]').children];
+  const last=added[added.length-1]; last.querySelector('[name="lt_name"]').value='Wave Optics'; last.querySelector('[name="lt_max"]').value='16'; last.querySelector('[name="lt_correct"]').value='2'; last.querySelector('[name="lt_incorrect"]').value='2';
+  click(testItem.querySelector('[data-add="rank"]')); const ranks=[...testItem.querySelector('[data-list="rank"]').children]; ranks[ranks.length-1].querySelector('[name="r_label"]').value='City Rank'; ranks[ranks.length-1].querySelector('[name="r_rank"]').value='12'; ranks[ranks.length-1].querySelector('[name="r_total"]').value='80';
+  click(testItem.querySelector('[data-add="leader"]')); const leaders=[...testItem.querySelector('[data-list="leader"]').children]; leaders[leaders.length-1].querySelector('[name="l_name"]').value='Ira Mehta'; leaders[leaders.length-1].querySelector('[name="l_score"]').value='77';
+  const summary=testItem.querySelector('[name="m_incorrect"]'); summary.value='25';
+  doc.querySelector('#student-settings').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(250);
+  const savedTest=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value).testsCatalog.find(t=>t.id==='test_minor_nov30');
+  check('score, class average and marks summary save exactly',savedTest.score===57 && savedTest.classAvg===61 && savedTest.summary.incorrect===25 && savedTest.summary.incorrectMarks===before.summary.incorrectMarks);
+  check('subject score saves and untouched subject fields are kept',savedTest.subjects[2].score===44 && savedTest.subjects[2].name==='PHYSICS' && savedTest.subjects[2].lowTopics[0].name==='Geometrical Optics');
+  check('new low scoring topic saves with unattempted derived from marks',savedTest.subjects[2].lowTopics.at(-1).name==='Wave Optics' && savedTest.subjects[2].lowTopics.at(-1).max===16 && savedTest.subjects[2].lowTopics.at(-1).unattempted===0);
+  check('new rank card and leaderboard student save',savedTest.ranks.length===6 && savedTest.ranks[5].label==='City Rank' && savedTest.ranks[5].rank===12 && savedTest.leaderboard.at(-1).name==='Ira Mehta' && savedTest.leaderboard.at(-1).score===77);
+  { const now=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value).testsCatalog; check('all other tests are unchanged',now.length===allWorkspace.testsCatalog.length && now.filter(t=>t.id!=='test_minor_nov30').every((t,i)=>JSON.stringify(t)===JSON.stringify(allOthers[i]))); }
+  check('summary line shows the saved title and date',testItem.querySelector('.t-sum').textContent.includes('MINOR TEST'));
+  db.prepare("UPDATE settings SET value=? WHERE key='workspace'").run(JSON.stringify({...JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value),testsCatalog:JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value).testsCatalog.map(t=>t.id==='test_minor_nov30'?before:t)}));
+  /* Dedicated Tests sidebar tab, test duplication, multi-PDF notices & How-to-use stories */
+  doc.querySelector('.side-btn[data-tab=tests]').click();await sleep(120);
+  check('dedicated Tests sidebar tab opens Tests & Mentor editor directly',!doc.querySelector('[data-panel="blueprint"]').hidden && doc.querySelectorAll('[data-test]').length===5);
+  click(doc.querySelector('[data-test="test_minor_nov30"] [data-editor="dup-test"]'));
+  check('duplicating a test clones its 3 subject reports',doc.querySelectorAll('[data-test]').length===6 && doc.querySelectorAll('[data-test]')[3].querySelectorAll('[data-subject]').length===3);
+  click(doc.querySelectorAll('[data-test]')[3].querySelector('[data-editor="remove"]'));
+  const firstNotice=doc.querySelector('[data-notice="nt_1"]');
+  check('multi-PDF notice opens with both attachments intact',firstNotice.querySelectorAll('[data-nfile]').length===2);
+  click(doc.querySelector('[data-pane="home"]'));
+  doc.querySelector('[data-htu="homework"] [name="htu_title"]').value='Daily Work';
+  doc.querySelector('#student-settings').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(180);
+  const wsAfterHtu=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='workspace'").get().value);
+  check('How-to-use stories and multi-PDF notice attachments persist in SQLite',wsAfterHtu.howToUse[0].title==='Daily Work' && wsAfterHtu.notices[0].attachments.length===2);
+
   doc.querySelector('.side-btn[data-tab=allie]').click();await sleep(180);
   check('Allie AI tab renders in native admin',Boolean(doc.querySelector('#allie-form')));
+  click(doc.querySelector('#allie-key-toggle'));
+  check('Allie API key Show/Hide toggle switches input type',doc.querySelector('#allie-key').type==='text');
   doc.querySelector('#allie-hero-title').value='Ask Physics Mentor';
+  doc.querySelector('#allie-free-url').value='https://text.pollinations.ai/openai';
   doc.querySelector('#allie-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(140);
   const allieSaved=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='allie'").get().value);
-  check('Allie AI customization persists in SQLite',allieSaved.heroTitle==='Ask Physics Mentor');
+  check('Allie AI customization persists in SQLite',allieSaved.heroTitle==='Ask Physics Mentor' && allieSaved.baseUrl==='https://text.pollinations.ai/openai');
 
   doc.querySelector('.side-btn[data-tab=settings]').click();await sleep(90);
   doc.querySelector('[data-act="import-json"]').click();await sleep(80);
