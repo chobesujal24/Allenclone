@@ -191,7 +191,8 @@ function scriptTags(html) {
   check('subject chapters renders All Chapters accordion and checkmarks', doc.body.textContent.includes('All Chapters') && doc.querySelectorAll('.tick').length === 3);
 
   window.location.hash = '#/doubts'; await sleep(200);
-  check('allie landing renders the mascot, composer and Module Solutions CTA', Boolean(doc.querySelector('.allie-orb2 img')) && Boolean(doc.querySelector('#allie-quick-text')) && doc.body.textContent.includes('Search Module Solutions'));
+  check('allie landing starts with the My Doubts pill open',Boolean(doc.querySelector('.allie-hist.open')));
+  check('allie landing renders the mascot, composer and Module Solutions CTA', Boolean(doc.querySelector('.allie-live .al-phones')) && Boolean(doc.querySelector('.allie-hist.open')) && Boolean(doc.querySelector('#allie-quick-text')) && doc.body.textContent.includes('Search Module Solutions'));
 
   window.location.hash = '#/tests'; await sleep(200);
   check('tests tab renders Performance Report, Mock Test zone and PYQ Solutions', doc.body.textContent.includes('Test Performance Report') && doc.body.textContent.includes('JEE MAINS') && doc.querySelectorAll('.pyqs button').length === 7);
@@ -201,6 +202,20 @@ function scriptTags(html) {
   doc.querySelector('[data-action="res-tab"][data-tab="subjects"]').click(); await sleep(100);
   check('test result Subjects tab renders color-coded subject report card', doc.querySelectorAll('.report-card').length === 3 && doc.body.textContent.includes('Low scoring topics'));
 
+  window.location.hash = '#/test-missed/test_minor_dec27'; await sleep(200);
+  check('missed test uses its own picture', doc.querySelector('.missed-page img')?.getAttribute('src') === '/assets/art/missed.webp');
+  window.location.hash = '#/practice'; await sleep(200);
+  check('custom practice opens the progress screen', doc.querySelector('.prog-top')?.textContent.includes('7') && doc.querySelector('.prog-top .pct')?.textContent === '57%' && doc.querySelectorAll('.prog-subs>div').length === 3);
+  check('weekly target and leaderboard render', doc.querySelector('.prog-goal').textContent.includes('50 Qs.') && doc.querySelectorAll('.prog-weeks button').length === 6 && doc.querySelector('.prog-row.you').textContent.includes('PIONEER HEIGHTS CAMPUS'));
+  doc.querySelector('.prog-foot [data-go]').click(); await sleep(200);
+  check('practice more opens the question builder', Boolean(doc.querySelector('[data-action="start-round"]')) && Boolean(doc.querySelector('[data-back="#/practice"]')));
+  window.location.hash = '#/home'; await sleep(200);
+  doc.querySelector('[data-action="htu-open"]').click(); await sleep(60);
+  check('a story ring opens the full-screen viewer', doc.querySelectorAll('.story .s-bars i').length === 3 && doc.querySelector('.story h2').textContent === 'Get Homework Daily');
+  doc.querySelector('.story [data-story="next"]').click();
+  check('the next slide is Module Questions', doc.querySelector('.story h2').textContent === 'Module Questions');
+  doc.querySelector('.story [data-story="close"]').click(); await sleep(260);
+  check('closing the story returns to Home', !doc.querySelector('.story') && Boolean(doc.querySelector('.qa-grid')));
   window.location.hash = '#/test-missed/test_minor_dec27'; await sleep(200);
   check('missed test screen renders 20% improvement copy and Answer key', doc.body.textContent.includes('Looks like you missed this test') && doc.body.textContent.includes('Answer key'));
 

@@ -14,7 +14,8 @@ const state = {
   data: null,
   tab: 'overview',
   icons: [],
-  lectureFilter: { q: '', subject: 'all', chapter: 'all', classType: 'all', status: 'all' },
+  lectureFilter: { q: '', subject: 'all', status: 'all' },
+  unsaved: new Set(), // tabs holding a draft that has not been saved
 };
 
 /* ---------------------------------------------------------------- helpers */
@@ -46,6 +47,11 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
   up: '<path d="m7 14 5-5 5 5"/>',
   down: '<path d="m7 10 5 5 5-5"/>',
+  clipboard: '<rect x="5" y="4" width="14" height="17" rx="2.500"/><path d="M9 4a3 3 0 0 1 6 0"/><path d="m9 13 2 2 4-4"/>',
+  calendar: '<rect x="4" y="5" width="16" height="16" rx="2.500"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  image: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="m5 18 5-5 3 3 2.500-2.500L20 18"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M11 18h2"/>',
+  chart: '<path d="M5 20v-7M12 20V5M19 20v-10"/>',
 };
 
 const svgIcon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -108,44 +114,6 @@ function toLocalInput(iso) {
 }
 
 /* ---------------------------------------------------------------- boot */
-
-// Uploads inside the Student app / Tests form (not a sheet): upload, then fill the target field.
-document.addEventListener('change', async event => {
-  const input = event.target.closest('input[type="file"][data-source]');
-  if (!input || !input.files[0]) return;
-  const kind = input.dataset.source;
-  const file = input.files[0];
-  if (file.size > 14 * 1024 * 1024) { toast('Keep files under 14 MB', 'error'); input.value = ''; return; }
-  const target = kind === 'notice'
-    ? input.closest('[data-nfile]')?.querySelector('[name="nf_url"]')
-    : input.closest('.test-editor')?.querySelector(`[name="${input.dataset.target}"]`);
-  if (!target) return;
-  const label = input.closest('.file-btn'), original = label.innerHTML;
-  label.textContent = 'Uploading…';
-  try {
-    const dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
-    const result = await api('/api/admin/upload', { method: 'POST', body: JSON.stringify({ filename: file.name, dataUrl }) });
-    target.value = result.url; target.dispatchEvent(new Event('input', { bubbles: true }));
-    if (kind === 'notice') {
-      const nameInput = input.closest('[data-nfile]')?.querySelector('[name="nf_name"]');
-      if (nameInput && !nameInput.value.trim()) nameInput.value = file.name;
-    }
-    toast(kind === 'notice' ? 'Notice PDF uploaded' : 'Answer key uploaded');
-  } catch (err) { toast(err.message, 'error'); }
-  finally { label.innerHTML = original; input.value = ''; }
-});
-
-document.addEventListener('click', async event => {
-  const button = event.target.closest('[data-native-pick]');
-  if (!button || button.closest('#modal-host') || !window.ALLEN_NATIVE || typeof window.__pickNativeFile !== 'function') return;
-  const original = button.innerHTML;
-  button.disabled = true;
-  button.textContent = 'Importing…';
-  const data = await window.__pickNativeFile(button.dataset.nativePick, button.dataset.target);
-  button.disabled = false;
-  button.innerHTML = original;
-  if (data && data.error) toast(data.error, 'error');
-});
 
 async function boot() {
   try {
@@ -235,25 +203,27 @@ function renderLogin(message = '') {
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'dashboard' },
+  { id: 'tests', label: 'Tests', icon: 'clipboard' },
+  { id: 'schedule', label: 'Schedule', icon: 'calendar' },
+  { id: 'lectures', label: 'Lectures', icon: 'video' },
   { id: 'subjects', label: 'Subjects', icon: 'book' },
   { id: 'chapters', label: 'Chapters', icon: 'layers' },
-  { id: 'lectures', label: 'Lectures', icon: 'video' },
-  { id: 'tests', label: 'Tests', icon: 'check' },
-  { id: 'announcements', label: 'Announcements', icon: 'megaphone' },
-  { id: 'workspace', label: 'Student app', icon: 'spark' },
-  { id: 'allie', label: 'Allie AI', icon: 'megaphone' },
+  { id: 'practice', label: 'Practice', icon: 'chart' },
+  { id: 'announcements', label: 'Notices', icon: 'megaphone' },
+  { id: 'workspace', label: 'Student app', icon: 'phone' },
+  { id: 'design', label: 'Text & images', icon: 'image' },
+  { id: 'allie', label: 'Allie AI', icon: 'spark' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 function renderShell() {
   const d = state.data;
-  const ws = window.AllenCatalog ? window.AllenCatalog.read(d.settings.workspace) : { testsCatalog: [] };
   const counts = {
     subjects: d.subjects.length,
     chapters: d.chapters.length,
     lectures: d.lectures.length,
-    tests: (ws.testsCatalog || []).length,
     published: d.lectures.filter((l) => l.published).length,
+    tests: window.AllenCatalog.read(d.settings.workspace).testsCatalog.length,
   };
 
   root.innerHTML = `
@@ -265,16 +235,16 @@ function renderShell() {
         </div>
         <div class="nav-label">Manage</div>
         <nav class="admin-nav">${TABS.map(
-          (t) => `<button class="side-btn ${state.tab === t.id ? 'active' : ''}" data-act="tab" data-tab="${t.id}">
+          (t) => `<button class="side-btn ${state.tab === t.id ? 'active' : ''} ${state.unsaved.has(t.id) ? 'unsaved' : ''}" data-act="tab" data-tab="${t.id}">
             ${svgIcon(t.icon)}
             <span>${t.label}</span>
             ${
               t.id === 'lectures'
                 ? `<span class="badge">${counts.lectures}</span>`
-                : t.id === 'subjects'
-                ? `<span class="badge">${counts.subjects}</span>`
                 : t.id === 'tests'
                 ? `<span class="badge">${counts.tests}</span>`
+                : t.id === 'subjects'
+                ? `<span class="badge">${counts.subjects}</span>`
                 : ''
             }
           </button>`
@@ -308,6 +278,32 @@ function setHeader(title, sub) {
   if (s) s.textContent = sub;
 }
 
+/** What the separate tab files need from this one. */
+function kitFor(tab) {
+  const unsaved = (on) => {
+    if (on) state.unsaved.add(tab); else state.unsaved.delete(tab);
+    document.querySelector(`.side-btn[data-tab="${tab}"]`)?.classList.toggle('unsaved', on);
+  };
+  return {
+    api, toast, esc, svgIcon, reload, openSheet, openLectureForm, unsaved, data: state.data,
+    uploads: (scope) => { wireSheetUploads(scope); wireNativePicker(scope); },
+    async saveWorkspace(patch, message) {
+      await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: patch }) });
+      unsaved(false);
+      await reload();
+      toast(message);
+    },
+  };
+}
+window.addEventListener('beforeunload', (event) => { if (state.unsaved.size) event.preventDefault(); });
+
+const PANELS = {
+  tests: ['Tests', 'Dates, marks, ranks and reports for every test.', () => window.AdminTests],
+  schedule: ['Schedule', 'Plan classes by day, exactly as the Study Planner shows them.', () => window.AdminSchedule],
+  practice: ['Practice', 'Custom Practice progress, leaderboard and the How to use stories.', () => window.AdminPractice],
+  design: ['Text & images', 'Every fixed sentence and picture in the student app.', () => window.AdminDesign],
+};
+
 function renderContent() {
   const content = document.getElementById('content');
   if (!content) return;
@@ -317,6 +313,12 @@ function renderContent() {
     btn.classList.toggle('active', btn.dataset.tab === state.tab);
   });
 
+  if (PANELS[state.tab]) {
+    const [title, sub, mount] = PANELS[state.tab];
+    setHeader(title, sub);
+    mount()(content, kitFor(state.tab));
+    return;
+  }
   if (state.tab === 'overview') content.innerHTML = viewOverview();
   else if (state.tab === 'subjects') {
     setHeader('Subjects', 'Manage visibility, order and artwork.');
@@ -327,14 +329,8 @@ function renderContent() {
   } else if (state.tab === 'lectures') {
     setHeader('Lectures', 'Add, edit and publish the videos students watch.');
     content.innerHTML = viewLectures();
-  } else if (state.tab === 'tests') {
-    setHeader('Tests & Analytics', 'Edit every test score, rank card, subject report, topic breakdown, answer key PDF and PYQ paper.');
-    window.StudentEditor(content, d, async workspace => {
-      await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace }) });
-      await reload();
-    }, toast, 'blueprint');
   } else if (state.tab === 'announcements') {
-    setHeader('Announcements', 'Post updates to What’s New, Notifications and Noticeboard.');
+    setHeader('Notices', 'Post updates to What’s New, Notifications and Noticeboard.');
     content.innerHTML = viewAnnouncements();
   } else if (state.tab === 'workspace') {
     setHeader('Student app','Manage profiles, courses, shortcuts and practice.');
@@ -344,7 +340,7 @@ function renderContent() {
     },toast);
   } else if (state.tab === 'allie') {
     setHeader('Allie AI', 'AI provider, teacher doubt inbox and student ratings.');
-    window.AdminAllie(content, { api, toast, esc });
+    window.AdminAllie(content, kitFor('allie'));
   } else if (state.tab === 'settings') {
     setHeader('Settings', 'App identity, access code and admin password.');
     content.innerHTML = viewSettings();
@@ -362,7 +358,7 @@ function viewOverview() {
   const upcoming = d.lectures.filter((l) => l.scheduledAt && new Date(l.scheduledAt) > new Date());
   const drafts = d.lectures.filter((l) => !l.published);
   const withoutVideo = d.lectures.filter((l) => l.published && l.sourceType === 'none');
-  const recent = d.lectures.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 5);
+  const recent = d.lectures.slice(0, 5);
 
   return `
     ${
@@ -413,6 +409,10 @@ function viewOverview() {
         <b>${d.activity && d.activity.ratingCount ? `★ ${d.activity.ratingAvg}` : '—'}</b>
         <small>${d.activity ? d.activity.ratingCount : 0} student rating${d.activity && d.activity.ratingCount === 1 ? '' : 's'}</small>
       </div>
+      ${(() => {
+        const tests = window.AllenCatalog.read(d.settings.workspace).testsCatalog, n = (s) => tests.filter((t) => t.status === s).length, waiting = tests.filter((t) => t.status === 'attempted' && t.rankStatus === 'calculating').length;
+        return `<div class="stat-card" style="cursor:pointer" data-act="tab" data-tab="tests"><div class="label">${svgIcon('clipboard', 'icon icon-sm')} Tests done</div><b>${n('attempted')}</b><small>${n('missed')} missed · ${n('upcoming')} upcoming${waiting ? ` · ${waiting} rank pending` : ''}</small></div>`;
+      })()}
       <div class="stat-card" style="cursor:pointer" data-act="tab" data-tab="workspace">
         <div class="label">${svgIcon('layers', 'icon icon-sm')} Question bank</div>
         <b>${window.AllenCatalog ? window.AllenCatalog.read(d.settings.workspace).questions.length : 0}</b>
@@ -427,10 +427,11 @@ function viewOverview() {
     <div class="card">
       <div class="card-body" style="display:flex;flex-wrap:wrap;gap:10px">
         <button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} Add lecture</button>
+        <button class="btn btn-ghost" data-act="tab" data-tab="tests">${svgIcon('clipboard', 'icon icon-sm')} Edit tests and ranks</button>
+        <button class="btn btn-ghost" data-act="tab" data-tab="schedule">${svgIcon('calendar', 'icon icon-sm')} Set classes by day</button>
         <button class="btn btn-ghost" data-act="add" data-kind="subject">${svgIcon('plus', 'icon icon-sm')} Add subject</button>
         <button class="btn btn-ghost" data-act="add" data-kind="chapter">${svgIcon('plus', 'icon icon-sm')} Add chapter</button>
         <button class="btn btn-ghost" data-act="add" data-kind="announcement">${svgIcon('plus', 'icon icon-sm')} Post announcement</button>
-        <button class="btn btn-ghost" data-act="tab" data-tab="tests">${svgIcon('check','icon icon-sm')} Edit tests</button>
         <button class="btn btn-ghost" data-act="tab" data-tab="workspace">${svgIcon('spark','icon icon-sm')} Student app</button>
         <a class="btn btn-ghost" href="/">${svgIcon('eye', 'icon icon-sm')} Preview app</a>
       </div>
@@ -595,14 +596,11 @@ function viewChapters() {
 /* ---------------------------------------------------------------- lectures */
 
 function viewLectures() {
-  const { lectures, subjects, chapters } = state.data;
+  const { lectures, subjects } = state.data;
   const f = state.lectureFilter;
   const q = f.q.trim().toLowerCase();
-  const availChapters = f.subject === 'all' ? chapters : chapters.filter((c) => c.subjectId === f.subject);
   const filtered = lectures.filter((l) => {
     if (f.subject !== 'all' && l.subjectId !== f.subject) return false;
-    if (f.chapter !== 'all' && (f.chapter === 'none' ? Boolean(l.chapterId) : l.chapterId !== f.chapter)) return false;
-    if (f.classType !== 'all' && (l.classType || 'offline') !== f.classType) return false;
     if (f.status === 'published' && !l.published) return false;
     if (f.status === 'drafts' && l.published) return false;
     if (f.status === 'upcoming' && !(l.scheduledAt && new Date(l.scheduledAt) > new Date())) return false;
@@ -615,7 +613,7 @@ function viewLectures() {
   });
 
   return `
-    <div class="toolbar lecture-filters" style="flex-wrap:wrap">
+    <div class="toolbar lecture-filters">
       <div class="search-input">
         ${svgIcon('search', 'icon icon-sm')}
         <input class="input" id="lecture-search" placeholder="Search lectures, faculty…" value="${esc(f.q)}" />
@@ -623,17 +621,6 @@ function viewLectures() {
       <select class="select" id="filter-subject" style="width:auto">
         <option value="all">All subjects</option>
         ${subjects.map((s) => `<option value="${esc(s.id)}" ${f.subject === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
-      </select>
-      <select class="select" id="filter-chapter" style="width:auto;max-width:210px">
-        <option value="all">All chapters</option>
-        <option value="none" ${f.chapter === 'none' ? 'selected' : ''}>No chapter</option>
-        ${availChapters.map((c) => `<option value="${esc(c.id)}" ${f.chapter === c.id ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}
-      </select>
-      <select class="select" id="filter-classtype" style="width:auto">
-        <option value="all">All class types</option>
-        <option value="offline" ${f.classType === 'offline' ? 'selected' : ''}>Offline class</option>
-        <option value="recorded" ${f.classType === 'recorded' ? 'selected' : ''}>Recorded class</option>
-        <option value="live" ${f.classType === 'live' ? 'selected' : ''}>Live class</option>
       </select>
       <select class="select" id="filter-status" style="width:auto">
         <option value="all">All statuses</option>
@@ -653,7 +640,6 @@ function viewLectures() {
           <button class="btn btn-sm btn-ghost" data-act="bulk-lectures" data-bulk="unpublish">Unpublish shown</button>
           <button class="btn btn-sm btn-ghost" data-act="bulk-lectures" data-bulk="shift-plus" title="Move scheduled dates forward by 1 day">Schedule +1d</button>
           <button class="btn btn-sm btn-ghost" data-act="bulk-lectures" data-bulk="shift-minus" title="Move scheduled dates back by 1 day">Schedule -1d</button>
-          <button class="btn btn-sm btn-danger" data-act="bulk-lectures" data-bulk="delete">Delete shown</button>
         ` : ''}
         <a class="btn btn-sm btn-ghost" href="/">${svgIcon('eye', 'icon icon-sm')} Preview in app</a>
       </div>
@@ -690,8 +676,6 @@ function viewLectures() {
                         </td>
                         <td>
                           <div class="row-actions">
-                            <button class="icon-only" data-act="move" data-kind="lecture" data-dir="up" data-id="${esc(l.id)}" title="Move earlier">${svgIcon('up', 'icon icon-sm')}</button>
-                            <button class="icon-only" data-act="move" data-kind="lecture" data-dir="down" data-id="${esc(l.id)}" title="Move later">${svgIcon('down', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="dup" data-kind="lecture" data-id="${esc(l.id)}" title="Duplicate">${svgIcon('copy', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="toggle" data-kind="lecture" data-field="published" data-id="${esc(l.id)}" title="${l.published ? 'Unpublish' : 'Publish'}">${svgIcon('eye', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="edit" data-kind="lecture" data-id="${esc(l.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
@@ -946,36 +930,40 @@ function openSheet({ title, subtitle, body, submitLabel = 'Save', onSubmit, form
 
   wireSheetUploads(form);
   wireNativePicker(form);
+  form.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-clear]'), input = target && form.querySelector(`#${target.dataset.clear}`);
+    if (!input) return;
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   return form;
 }
 
 function wireNativePicker(scope) {
   if (!window.ALLEN_NATIVE || typeof window.__pickNativeFile !== 'function') return;
-  scope.querySelectorAll('[data-native-pick]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const original = button.innerHTML;
-      button.disabled = true;
-      button.textContent = 'Importing…';
-      const submit = document.getElementById('sheet-submit');
-      if (submit) submit.disabled = true;
-      const data = await window.__pickNativeFile(button.dataset.nativePick, button.dataset.target);
-      button.disabled = false;
-      button.innerHTML = original;
-      if (submit) submit.disabled = false;
-      if (data && data.url) {
-        if (button.dataset.nativePick === 'video') {
-          const type = scope.querySelector('#f-source-type');
-          if (type) {
-            type.value = 'mp4';
-            type.dispatchEvent(new Event('change', { bubbles: true }));
-          }
+  scope.querySelectorAll('[data-native-pick]').forEach((button) => button.addEventListener('click', async () => {
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = 'Importing…';
+    const submit=document.getElementById('sheet-submit');
+    if(submit)submit.disabled=true;
+    const data = await window.__pickNativeFile(button.dataset.nativePick, button.dataset.target);
+    button.disabled = false;
+    button.innerHTML = original;
+    if(submit)submit.disabled=false;
+    if (data && data.url) {
+      if (button.dataset.nativePick === 'video') {
+        const type = scope.querySelector('#f-source-type');
+        if (type) {
+          type.value = 'mp4';
+          type.dispatchEvent(new Event('change', { bubbles: true }));
         }
-        toast('Added from your phone');
-      } else if (data && data.error) {
-        toast(data.error, 'error');
       }
-    });
-  });
+      toast('Added from your phone');
+    } else if (data && data.error) {
+      toast(data.error, 'error');
+    }
+  }));
 }
 
 function escClose(event) {
@@ -993,7 +981,7 @@ function wireSheetUploads(scope) {
     const file = input.files && input.files[0];
     if (!file) return;
     if (file.size > 14 * 1024 * 1024) return toast('Keep files under 14 MB', 'error');
-    const target = scope.querySelector(`#${input.dataset.target}`) || scope.querySelector(`[name="${input.dataset.target}"]`);
+    const target = scope.querySelector(`#${input.dataset.target}`);
     const label = input.closest('.file-btn');
     const original = label ? label.innerHTML : '';
     if (label) label.textContent = 'Uploading…';
@@ -1222,7 +1210,7 @@ function openChapterForm(chapter, presetSubject) {
 
 /* ---------------------------------------------------------------- lecture form */
 
-function openLectureForm(lecture) {
+function openLectureForm(lecture, preset = {}) {
   if (!state.data.subjects.length) {
     toast('Add a subject first', 'error');
     return openSubjectForm(null);
@@ -1244,6 +1232,7 @@ function openLectureForm(lecture) {
       published: true,
       scheduledAt: '',
       order: state.data.lectures.length + 1,
+      ...preset,
     };
 
   const body = `
@@ -1313,10 +1302,12 @@ function openLectureForm(lecture) {
       <label for="f-thumb-url">Thumbnail (optional)</label>
       <div class="upload-row">
         <input class="input" id="f-thumb-url" name="thumbnail" value="${esc(model.thumbnail)}" placeholder="/uploads/… or https://…" />
-        ${window.ALLEN_NATIVE
-          ? `<button class="btn btn-ghost file-btn" type="button" data-native-pick="image" data-target="f-thumb-url">${svgIcon('upload', 'icon icon-sm')} Pick image</button>`
-          : `<label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-target="f-thumb-url" /></label>`}
+        <label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-target="f-thumb-url" />
+        </label>
+        <button class="btn btn-ghost" type="button" data-clear="f-thumb-url">Clear</button>
       </div>
+      <div class="cover-row" role="group" aria-label="Pictures from the app">${window.AllenCatalog.coverArt.map(([url, name]) => `<button type="button" data-cover="${esc(url)}" title="${esc(name)}"><img src="${esc(url)}" alt="${esc(name)}" /></button>`).join('')}</div>
       <div class="preview-box" id="thumb-preview">${
         model.thumbnail ? `<img src="${esc(model.thumbnail)}" alt="" /> Image attached` : 'No thumbnail — the app shows the subject icon instead.'
       }</div>
@@ -1326,9 +1317,10 @@ function openLectureForm(lecture) {
       <label for="f-notes-url">Notes / PDF (optional)</label>
       <div class="upload-row">
         <input class="input" id="f-notes-url" name="notesUrl" value="${esc(model.notesUrl)}" placeholder="/uploads/… or https://…" />
-        ${window.ALLEN_NATIVE
-          ? `<button class="btn btn-ghost file-btn" type="button" data-native-pick="pdf" data-target="f-notes-url">${svgIcon('upload', 'icon icon-sm')} Pick PDF</button>`
-          : `<label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload<input type="file" accept="application/pdf" data-target="f-notes-url" /></label>`}
+        <label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload
+          <input type="file" accept="application/pdf" data-target="f-notes-url" />
+        </label>
+        <button class="btn btn-ghost" type="button" data-clear="f-notes-url">Clear</button>
       </div>
     </div>
 
@@ -1345,10 +1337,11 @@ function openLectureForm(lecture) {
       <div class="field">
         <label for="f-schedule">Schedule (optional)</label>
         <input class="input" id="f-schedule" name="scheduledAt" type="datetime-local" value="${esc(toLocalInput(model.scheduledAt))}" />
+        <label for="f-ends" style="margin-top:8px">Ends at</label>
+        <input class="input" id="f-ends" type="time" />
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
           <button type="button" class="btn btn-ghost btn-sm" data-sched-preset="today">Today</button>
           <button type="button" class="btn btn-ghost btn-sm" data-sched-preset="tomorrow">Tomorrow</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-sched-preset="day2">Day +2</button>
           <button type="button" class="btn btn-ghost btn-sm" data-sched-preset="clear">Clear</button>
         </div>
       </div>
@@ -1383,7 +1376,7 @@ function openLectureForm(lecture) {
         order: Number(data.get('order') || 0),
         free: document.getElementById('f-free').checked,
         published: document.getElementById('f-published').checked,
-        scheduledAt: schedule ? (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(schedule) ? `${schedule}:00` : new Date(schedule).toISOString()) : '',
+        scheduledAt: schedule ? new Date(schedule).toISOString() : '',
       };
       if (isEdit) await api(`/api/admin/lectures/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
       else await api('/api/admin/lectures', { method: 'POST', body: JSON.stringify(payload) });
@@ -1411,16 +1404,36 @@ function openLectureForm(lecture) {
     if (typeSelect.value === 'none') url.value = '';
   });
 
+  // Start, end and duration stay in step: changing any one updates the others.
+  const starts = form.querySelector('#f-schedule'), ends = form.querySelector('#f-ends'), mins = form.querySelector('#f-duration');
+  const showEnd = () => {
+    ends.disabled = !starts.value;
+    ends.value = starts.value && Number(mins.value) ? toLocalInput(new Date(new Date(starts.value).getTime() + Number(mins.value) * 60000).toISOString()).slice(11) : '';
+  };
+  ends.addEventListener('change', () => {
+    if (!starts.value || !ends.value) return;
+    const from = new Date(starts.value), [h, m] = ends.value.split(':').map(Number), n = h * 60 + m - from.getHours() * 60 - from.getMinutes();
+    mins.value = n > 0 ? n : n + 1440;
+  });
+  starts.addEventListener('input', showEnd);
+  mins.addEventListener('input', showEnd);
+  showEnd();
+  form.querySelectorAll('[data-cover]').forEach((btn) => btn.addEventListener('click', () => {
+    const input = form.querySelector('#f-thumb-url');
+    input.value = btn.dataset.cover;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }));
+
   form.querySelectorAll('[data-sched-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const schedInput = form.querySelector('#f-schedule');
       const preset = btn.dataset.schedPreset;
-      if (preset === 'clear') { schedInput.value = ''; return; }
+      if (preset === 'clear') { schedInput.value = ''; showEnd(); return; }
       const dt = new Date();
       if (preset === 'tomorrow') { dt.setDate(dt.getDate() + 1); dt.setHours(10, 0, 0, 0); }
-      else if (preset === 'day2') { dt.setDate(dt.getDate() + 2); dt.setHours(10, 0, 0, 0); }
       else { dt.setHours(dt.getHours() + 1, 0, 0, 0); }
       schedInput.value = toLocalInput(dt.toISOString());
+      showEnd();
     });
   });
 }
@@ -1558,14 +1571,6 @@ document.addEventListener('click', async (event) => {
         if (idx < 0 || swap < 0 || swap >= siblings.length) return;
         [siblings[idx], siblings[swap]] = [siblings[swap], siblings[idx]];
         await api('/api/admin/reorder', { method: 'POST', body: JSON.stringify({ kind: 'chapters', ids: siblings }) });
-      } else if (kind === 'lecture') {
-        const rows = [...document.querySelectorAll('[data-lecture-row]')].map((el) => el.dataset.lectureRow).filter(Boolean);
-        const idx = rows.indexOf(id);
-        const swap = idx + dir;
-        if (idx < 0 || swap < 0 || swap >= rows.length) return;
-        [rows[idx], rows[swap]] = [rows[swap], rows[idx]];
-        const rest = state.data.lectures.map((l) => l.id).filter((lid) => !rows.includes(lid));
-        await api('/api/admin/reorder', { method: 'POST', body: JSON.stringify({ kind: 'lectures', ids: [...rows, ...rest] }) });
       }
       await reload();
     } catch (err) {
@@ -1597,7 +1602,6 @@ document.addEventListener('click', async (event) => {
     const ids = [...document.querySelectorAll('[data-lecture-row]')].map((el) => el.dataset.lectureRow).filter(Boolean);
     if (!ids.length) return;
     const bulk = target.dataset.bulk;
-    if (bulk === 'delete' && !confirm(`Delete all ${ids.length} shown lecture${ids.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
     const payload = bulk === 'shift-plus' ? { ids, action: 'shift-days', days: 1 }
       : bulk === 'shift-minus' ? { ids, action: 'shift-days', days: -1 }
       : { ids, action: bulk };
@@ -1698,15 +1702,6 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', async (event) => {
   if (event.target.id === 'filter-subject') {
     state.lectureFilter.subject = event.target.value;
-    state.lectureFilter.chapter = 'all';
-    document.getElementById('content').innerHTML = viewLectures();
-  }
-  if (event.target.id === 'filter-chapter') {
-    state.lectureFilter.chapter = event.target.value;
-    document.getElementById('content').innerHTML = viewLectures();
-  }
-  if (event.target.id === 'filter-classtype') {
-    state.lectureFilter.classType = event.target.value;
     document.getElementById('content').innerHTML = viewLectures();
   }
   if (event.target.id === 'filter-status') {

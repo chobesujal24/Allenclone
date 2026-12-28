@@ -209,6 +209,20 @@ function writeUpload(file, mime, bytes) {
   fs.writeFileSync(path.join(dir, file), bytes);
 }
 
+const UPLOADS = path.join(__dirname, '..', 'uploads');
+
+function listUploads() {
+  if (!fs.existsSync(UPLOADS)) return [];
+  return fs.readdirSync(UPLOADS).filter((name) => !name.startsWith('.')).map((name) => {
+    const info = fs.statSync(path.join(UPLOADS, name));
+    return { name, size: info.size, createdAt: info.mtime.toISOString() };
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function deleteUploads(names) {
+  for (const name of names) fs.rmSync(path.join(UPLOADS, path.basename(name)), { force: true });
+}
+
 module.exports = {
   load,
   defaults,
@@ -223,6 +237,8 @@ module.exports = {
   clearProgress,
   writeProgress,
   writeUpload,
+  listUploads,
+  deleteUploads,
   save,
   saveNow,
   close,

@@ -277,6 +277,7 @@ const call = async (p, method = 'GET', body) =>
   check('native: a handled request is removed', (await call('/api/admin/doubts')).requests.length === 1);
 
   await require('./partial-put')(check);
+  await require('./owner-tools')(check);
 
   console.log('\n' + pass + ' passed, ' + fails.length + ' failed');
   if (fails.length) { console.log('failed: ' + fails.join(', ')); process.exit(1); }

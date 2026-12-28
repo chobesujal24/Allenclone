@@ -1,4 +1,5 @@
 'use strict';
+process.env.TZ ||= 'Asia/Kolkata'; // classes follow Indian time
 /* Exercise the actual UI against a temporary Node/SQLite installation or a
  * running hosted preview. The hosted run never changes the owner's catalog. */
 const { chromium }=require('playwright');
@@ -105,7 +106,7 @@ async function run() {
       await page.waitForSelector('.note');
       console.log('PASS: saved notes available offline and library restored on reconnect');
     }
-    await go('home');await tap('.hero');await snap('practice',btn('start-round'));
+    await go('home');await tap('.hero');await snap('practice','.prog-hero');await tap('.prog-foot button');await snap('practice-set',btn('start-round'));
     await tap(btn('start-round'));await snap('question','.answer');
     await tap('.answer[data-value="1"]');await page.waitForSelector('.answer.wrong');
     if (await page.locator('#sheet[open] [data-action=close]').count()) await tap('#sheet[open] [data-action=close]');
@@ -124,7 +125,7 @@ async function run() {
     await page.waitForSelector('.intro');assert.ok((await page.locator('.intro').textContent()).includes('correct'));
     await go('focus');await tap(btn('run-timer'));await snap('timer','#time-left');await tap(btn('run-timer'));await tap(btn('restart'));
     await go('buddy');await page.fill('#find-lectures','Neeraj');assert.ok(await page.locator('.lecture-row').count());
-    await go('home');await tap('.nav-center');await snap('allie-home','.allie-orb2');
+    await go('home');await tap('.nav-center');await snap('allie-home','.allie-live');
     console.log('PASS: saved notes, practice, mistakes, flashcards, tests, timer, search, Allie');
     await go('class/lec_phy_1');
     for(let i=0;i<50;i++){if(await page.evaluate(()=>document.querySelector('video')?.readyState>=1))break;await page.waitForTimeout(100);}

@@ -498,8 +498,8 @@ public class MainActivity extends Activity {
             super.onBackPressed();
             return;
         }
-        // Dismiss a native HTML sheet before navigating away from its page.
-        webView.evaluateJavascript("(function(){var button=document.querySelector('dialog[open] [data-action=close], [data-close-sheet]');if(!button)return false;button.click();return true;})()",
+        // Close an open story or sheet before navigating away from its page.
+        webView.evaluateJavascript("(function(){var button=document.querySelector('.story:not(.bye) [data-story=close], dialog[open] [data-action=close], [data-close-sheet]');if(!button)return false;button.click();return true;})()",
                 result -> { if (!"true".equals(result) && webView != null && !closing) navigateBack(); });
     }
 

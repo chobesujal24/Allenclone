@@ -20,7 +20,7 @@
     const button = (page, name, glyph) => `<button class="nav-btn ${state.page===page?'active':''}" data-go="#/${page}" ${state.page===page?'aria-current="page"':''}>${icon(glyph)}<span>${esc(name)}</span></button>`;
     return `<nav class="nav" aria-label="Main" id="nav">
       <div class="nav-pill">${button('home',labels.home||'Home','ic_allen_selected')}${button('study-home',labels.planner||'Study','ic_todo_selected')}</div>
-      <button class="nav-center ${state.page===target?'active':''}" aria-label="Allie, ask a doubt" data-go="#/${esc(target)}"><span class="nav-diamond"></span>${state.page===target?'<img class="nav-allie" src="/assets/art/allie-avatar.png" alt="">':icon('ic_doubt_v2_selected')}${showBadge?`<span class="nav-new">${esc(badgeText)}</span>`:''}</button>
+      <button class="nav-center ${state.page===target?'active':''}" aria-label="Allie, ask a doubt" data-go="#/${esc(target)}"><span class="nav-aura"></span><span class="nav-diamond"></span>${state.page===target?app.mascot('still','nav-allie'):icon('ic_doubt_v2_selected')}${showBadge?`<span class="nav-new">${esc(badgeText)}</span>`:''}</button>
       <div class="nav-pill">${button('tests',labels.tests||'Tests','ic_test_selected')}${button('break',labels.break||'Break','ic_break_filled')}</div>
     </nav>`;
   }
@@ -124,7 +124,7 @@
     if (!l) return header('Class details','#/planner')+empty('This class is no longer available.');
     const d=when(l), type=({live:'Live class',recorded:'Recorded class',offline:'Offline class'})[l.classType] || 'Offline class';
     const short = key=>d.toLocaleDateString('en-US',{[key]:'short'}).toUpperCase();
-    const redundant = (type==='Offline class' && /\boffline\b/i.test(l.title));
+    const redundant = /\boffline\b/i.test(l.title); // the title already says how the class is held
     return `<section class="class-surface">${header('',d?'#/planner':'#/lectures')}
       <div class="class-card"><div class="class-data"><div class="class-kicker">${esc(subjectName(l))}</div>
         <h1 class="class-title">${esc(l.title)}</h1>
@@ -158,7 +158,7 @@
       <div class="profile-card"><h2 class="profile-name">${esc(p.name)}</h2>
         ${p.phone ? `<p class="profile-line">${esc(p.phone)}</p>` : ''}
         ${p.email ? `<p class="profile-line">${esc(p.email)}</p>` : ''}
-        ${icon('ic_profile_placeholder','avatar')}
+        ${ui.images?.avatar ? `<img class="avatar" src="${esc(ui.images.avatar)}" alt="">` : icon('ic_profile_placeholder','avatar')}
         <p class="profile-batch">${esc(p.batch)}</p><span class="enrolled">${esc(ui.enrolledBadge || 'ENROLLED STUDENT')}</span></div>
       ${themeCard()}
       <div class="rows">
@@ -228,8 +228,11 @@
     // fixed position, and keeping it still avoids a flash on every tap.
     const same=last===location.hash, y=window.scrollY || 0, had=view.querySelector('.nav');
     const motion=!prevPage || prevPage===page ? '' : navPages.includes(prevPage) && navbar ? 'anim-tab' : restore ? 'anim-pop' : 'anim-push';
+    const slide=app.leave(motion);
     view.innerHTML=`<div class="page ${motion}">${html}</div>${navbar?nav():''}`;
+    slide();
     if (had && navbar) view.querySelector('.nav').classList.add('still');
+    if (navbar && prevPage && prevPage!==page) view.querySelector('.nav').classList.add('moved');
     const name=state.content.settings.appName;
     const title=view.querySelector('h1')?.textContent;
     document.title=title ? title+' · '+name : name;
@@ -329,7 +332,15 @@
     }
     document.getElementById('retry').onclick=()=>boot();
   }
+  function hideSplash() {
+    const splash=document.getElementById('splash');
+    if (!splash) return;
+    splash.classList.add('hide');
+    setTimeout(()=>splash.remove(),320);
+  }
   async function boot(restore=false) {
+    // The launch logo fades into the skeleton even when the library is still loading.
+    if (!state.content && !view.firstElementChild) { view.innerHTML=app.skeleton('home'); setTimeout(hideSplash,360); }
     try {
       if (window.__ALLEN_NATIVE_ERROR) throw new Error(window.__ALLEN_NATIVE_ERROR);
       state.session=await api('/api/session');
@@ -347,7 +358,7 @@
       state.content=null;
       if (e.status===401) {put('allenc.lastProfile','');app.gate();}
       else disconnected(e);
-    } finally {document.getElementById('splash')?.remove();}
+    } finally {hideSplash();}
   }
   Object.assign(app,{header,empty,go,back,render,boot});
   boot();

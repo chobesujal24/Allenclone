@@ -11,8 +11,7 @@
   const add = (what, label) => `<button type="button" class="btn btn-ghost btn-sm" data-editor="${what}">+ ${label}</button>`;
   let selected = 'enrollment';
 
-  window.StudentEditor = function mount(container, data, save, toast, initialPane) {
-    if (initialPane) selected = initialPane;
+  window.StudentEditor = function mount(container, data, save, toast) {
     const cat = window.AllenCatalog;
     const ui = cat.read(data.settings.workspace);
     const subjectOptions = selectedId => data.subjects.map(s => `<option value="${esc(s.id)}" ${s.id === selectedId ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
@@ -26,7 +25,7 @@
       <summary><span class="q-sum-text">${esc(q.prompt || 'New question')}</span>${q.exam ? `<span class="chip" style="margin-left:8px">${esc(q.exam)}</span>` : ''}</summary>
       <div class="question-fields"><div class="field-row">
       <label class="editor-field"><span>Subject</span><select name="subject" class="select" required>${subjectOptions(q.subjectId)}</select></label>
-      ${field('Exam & year (for PYQ zone)', 'exam', q.exam, 64, 'placeholder="Optional, e.g. JEE Mains 2025"')}</div>
+      ${field('Exam & year (for PYQ zone)', 'exam', q.exam, 64, 'placeholder="Optional, e.g. JEE Main 2024"')}</div>
       ${field('Question', 'prompt', q.prompt, 600, 'required')}
       <div class="field-row">${field('Correct answer', 'answer', q.options[0], 240, 'required')}${field('Alternative 1', 'option1', q.options[1], 240, 'required')}</div>
       <div class="field-row">${field('Alternative 2', 'option2', q.options[2], 240)}${field('Alternative 3', 'option3', q.options[3], 240)}</div>
@@ -37,19 +36,6 @@
       ${field('Question', 'faq_q', f.q, 160, 'required')}
       <label class="editor-field"><span>Answer</span><textarea name="faq_a" class="textarea" maxlength="600" required>${esc(f.a)}</textarea></label>
       <div class="editor-item-actions">${moveBtns}${remove}</div></div>`;
-
-    const htuRow = h => `<details class="editor-item" data-htu="${esc(h.id)}">
-      <summary><span class="chip" style="margin-right:8px">${esc(h.id)}</span><b>${esc(h.title)}</b></summary>
-      <div class="question-fields">
-        <div class="field-row-3">
-          ${field('Label', 'htu_title', h.title, 28, 'required')}
-          ${field('Destination hash', 'htu_target', h.target, 60, 'required placeholder="#/practice"')}
-          ${field('Ring hex colour', 'htu_color', h.color, 10, 'placeholder="#3B82F6"')}
-        </div>
-        ${field('Walkthrough summary', 'htu_summary', h.summary, 240, 'required')}
-        ${field('Pro tip', 'htu_tip', h.tip, 180, 'required')}
-        <div class="editor-item-actions">${moveBtns}</div>
-      </div></details>`;
 
     const actions = ui.tools.map((t, i) => {
       const artIdx = cat.toolArt?.[t.id] ?? i;
@@ -93,18 +79,8 @@
       <div class="field-row">${field('Chapter / Topic title', 'o_title', o.title, 120, 'required')}<label class="editor-field"><span>Subject</span><select name="o_subject" class="select">${subjectOptions(o.subjectId)}</select></label></div>
       <div class="editor-item-actions">${moveBtns}${remove}</div></div>`;
 
-    const noticeFileRow = a => `<div class="editor-item" data-nfile style="padding:10px;display:grid;gap:8px">
-      <div class="field-row">
-        ${field('PDF chip label (e.g. JEE-Main-2027-Guide.pdf)', 'nf_name', a.name || '', 80)}
-        <div class="upload-row" style="align-items:end;gap:8px">
-          <div style="flex:1;min-width:140px">${field('PDF URL (optional)', 'nf_url', a.url || '', 500, 'placeholder="/uploads/… or https://…"')}</div>
-          ${window.ALLEN_NATIVE ? '' : `<label class="btn btn-ghost btn-sm file-btn">Upload PDF<input type="file" accept="application/pdf" data-source="notice"/></label>`}
-          <button type="button" class="btn btn-danger btn-sm" data-editor="remove-nfile">×</button>
-        </div>
-      </div></div>`;
-
     const noticeRow = n => `<details class="editor-item" data-notice="${esc(n.id)}" ${n.title ? '' : 'open'}>
-      <summary><span class="n-sum">${esc(n.title || 'New notice')}</span>${n.important ? '<span class="chip ok" style="margin-left:8px">IMPORTANT</span>' : ''}</summary>
+      <summary>${esc(n.title || 'New notice')}${n.important ? '<span class="chip ok" style="margin-left:8px">IMPORTANT</span>' : ''}</summary>
       <div class="question-fields">
         <div class="field-row-3">
           <label class="editor-field"><span>Category</span><select name="n_cat" class="select"><option ${n.category === 'Announcements' ? 'selected' : ''}>Announcements</option><option ${n.category === 'General' ? 'selected' : ''}>General</option></select></label>
@@ -113,27 +89,12 @@
         </div>
         ${field('Notice title', 'n_title', n.title, 180, 'required')}
         <label class="editor-field"><span>Summary</span><textarea name="n_body" class="textarea" maxlength="800">${esc(n.body)}</textarea></label>
-        <div style="display:grid;gap:8px">
-          <b style="font-size:12px">PDF Attachments (${(n.attachments || []).length})</b>
-          <div data-notice-files style="display:grid;gap:8px">${(n.attachments || []).map(noticeFileRow).join('')}</div>
-          <div><button type="button" class="btn btn-ghost btn-sm" data-editor="add-nfile">+ Add PDF attachment</button></div>
-        </div>
-        <div class="editor-item-actions">${moveBtns}<button type="button" class="btn btn-ghost btn-sm" data-editor="dup-notice">Duplicate</button>${remove}</div>
-      </div></details>`;
-
-    const testRow = t => `<details class="editor-item test-item" data-test="${esc(t.id)}" ${t.title ? '' : 'open'}>
-      <summary><span class="t-sum">${esc(t.title)} · ${esc(t.dateLabel)}</span><span class="chip">${esc(({ attempted: 'Attempted', missed: 'Missed', upcoming: 'Upcoming' })[t.status] || t.status)}</span></summary>
-      <div class="question-fields">
-        ${window.TestEditor.html(t)}
-        <div class="editor-item-actions" style="padding-top:8px;border-top:1px solid var(--line)">
-          ${moveBtns}
-          <button type="button" class="btn btn-ghost btn-sm" data-editor="dup-test">Duplicate test</button>
-          ${remove}
-        </div>
+        <div class="field-row">${field('PDF Attachment name (optional)', 'n_pdf_name', n.attachments?.[0]?.name || '', 80)}${field('PDF URL (optional)', 'n_pdf_url', n.attachments?.[0]?.url || '', 500, 'placeholder="/uploads/… or https://…"')}</div>
+        <div class="editor-item-actions">${moveBtns}${remove}</div>
       </div></details>`;
 
     container.innerHTML = `<form id="student-settings" novalidate>
-      <div class="editor-switch">${[['enrollment', 'Enrollment'], ['home', 'Home & Nav'], ['profile', 'Profile & Support'], ['blueprint', 'Tests & Mentor'], ['questions', 'Questions']].map(([key, label]) => `<button type="button" data-pane="${key}">${label}</button>`).join('')}</div>
+      <div class="editor-switch">${[['enrollment', 'Enrollment'], ['home', 'Home & Nav'], ['profile', 'Profile & Support'], ['blueprint', 'Mentor & Notices'], ['questions', 'Questions']].map(([key, label]) => `<button type="button" data-pane="${key}">${label}</button>`).join('')}</div>
 
       <div data-panel="enrollment">
         ${card('Student card', `<p>These details are visible to everyone with student access. A signed-in name takes priority over the default name.</p>
@@ -168,11 +129,9 @@
             ${check('Show Home library & subjects', 'showHomeLibrary', ui.showHomeLibrary)}
           </div>`)}
         ${card('Study tab · Ongoing Topics', `<p>Topics pinned at the top of the Study tab.</p><div id="editor-ongoing">${(ui.ongoingTopics || []).map(ongoingRow).join('')}</div><div style="margin-top:10px">${add('ongoing', 'Add ongoing topic')}</div>`)}
-        ${card('How to use ALLEN app stories', `<p>Customize or reorder the 8 walkthrough story circles on Home.</p><div id="editor-htu">${(ui.howToUse || []).map(htuRow).join('')}</div>`)}
         ${card('Referral & Learning Tablet banners', `<div class="field-row">${field('Referral headline', 'ref_head', ref.headline, 60)}${field('Referral ribbon', 'ref_ribbon', ref.ribbon, 30)}</div>
           <div class="field-row">${field('You win reward', 'ref_you', ref.youWin, 60)}${field('They win reward', 'ref_they', ref.theyWin, 60)}</div>
           <div class="field-row">${field('Tablet banner title', 'tab_title', tab.title, 50)}${field('Tablet subtitle', 'tab_sub', tab.subtitle, 80)}</div>
-          ${field('Tablet 4 features (comma-separated)', 'tab_features', (tab.features || []).join(', '), 180)}
           <div class="field-row">${field('Tablet CTA', 'tab_cta', tab.cta, 24)}${field('Tablet link (optional HTTPS)', 'tab_url', tab.url, 500)}</div>`)}
         ${card('Quick Actions', `<p>Rename, show/hide, toggle NEW ribbons and reorder the seven home shortcuts. Icons stay matched to each tool.</p><div id="editor-tools">${actions}</div>`)}
         ${card('Practice banner', `<div class="field-row">${field('Weekly question target', 'goal', ui.goal, 3, 'type="number" min="1" max="999" required')}${field('Kicker override (optional)', 'heroKicker', ui.heroKicker, 32, 'placeholder="Uses Custom Practice label"')}</div>
@@ -217,22 +176,10 @@
       </div>
 
       <div data-panel="blueprint">
-        ${card('Tests & Result Analytics Catalog', `<p>Every test shown on Home, Tests tab, Your Tests list, Missed Test screen and Test Result analytics (score, marks summary, swipeable rank cards, Maths/Chemistry/Physics subject cards, low-scoring &amp; remaining topics, sub-topics, syllabus, answer key PDF and leaderboard). Expand any test to edit every number precisely.</p>
-          <div class="toolbar" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
-            <span class="chip" id="tests-count-chip">${(ui.testsCatalog || []).length} tests</span>
-            <span class="spacer"></span>
-            <button type="button" class="btn btn-ghost btn-sm" data-editor="export-tests">Export tests JSON</button>
-          </div>
-          <div id="editor-tests">${window.TestEditor ? (ui.testsCatalog || []).map(testRow).join('') : '<p class="muted">The test editor could not be loaded. Reload the page.</p>'}</div>
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-            ${add('test-item', 'Add blank test')}
-            ${add('test-full', 'Add test with full analytics')}
-          </div>`)}
-        ${card('PYQ Solutions', `<p>Papers on the Tests tab. A paper opens the questions whose Exam &amp; year matches it.</p>${field('Papers, separated by commas', 'pyq_papers', ui.pyqPapers.join(', '), 900)}`)}
         ${card('Personal Mentor (Break Tab)', `<p>Mentor shown under Guidance and Support on the Break tab.</p>
           <div class="field-row">${field('Mentor name', 'wb_name', wb.mentorName, 80, 'required')}${field('Role subtitle', 'wb_role', wb.mentorRole, 60)}</div>
           <div class="field-row">${field('Mentor phone (optional)', 'wb_phone', wb.mentorPhone, 30)}${field('Mentor note', 'wb_note', wb.mentorNote, 260)}</div>`)}
-        ${card('Noticeboard Notices (with PDF attachments)', `<p>Rich notices shown on Noticeboard alongside Announcements from the Announcements tab. Add multiple PDF attachments to show the "1 more..." attachment sheet.</p>
+        ${card('Noticeboard Notices (with PDF attachments)', `<p>Rich notices shown on Noticeboard alongside Announcements from the Announcements tab.</p>
           <div id="editor-notices">${(ui.notices || []).map(noticeRow).join('')}</div>
           <div style="margin-top:10px">${add('notice-item', 'Add notice')}</div>`)}
       </div>
@@ -250,7 +197,7 @@
           </div>
           <div id="q-import-box" class="editor-item" hidden style="margin-bottom:12px">
             <label class="editor-field"><span>Paste questions JSON array (<code>[{"subjectId":"...","prompt":"...","options":["Correct","B","C","D"],"reason":"...","exam":""}]</code>)</span>
-              <textarea id="q-import-raw" class="textarea mono" rows="4" placeholder='[{"subjectId":"sub_physics","prompt":"SI unit of force?","options":["Newton","Joule","Watt","Pascal"],"reason":"1 N = 1 kg·m/s²","exam":"JEE Mains 2025"}]'></textarea></label>
+              <textarea id="q-import-raw" class="textarea mono" rows="4" placeholder='[{"subjectId":"sub_physics","prompt":"SI unit of force?","options":["Newton","Joule","Watt","Pascal"],"reason":"1 N = 1 kg·m/s²","exam":"JEE Main 2024"}]'></textarea></label>
             <div class="editor-item-actions">
               <button type="button" class="btn btn-primary btn-sm" data-editor="apply-import-questions">Append questions</button>
               <button type="button" class="btn btn-ghost btn-sm" data-editor="cancel-import-questions">Cancel</button>
@@ -264,9 +211,8 @@
     </form>`;
 
     const form = container.querySelector('form');
-    if (window.TestEditor) window.TestEditor.wire();
     const all = (scope, selector) => Array.from(scope.querySelectorAll(selector));
-    const value = (scope, name) => scope.querySelector(`[name="${name}"]`)?.value.trim() || '';
+    const value = (scope, name) => scope.querySelector(`[name="${name}"]`).value.trim();
     const checked = name => Boolean(form.querySelector(`[name="${name}"]`)?.checked);
 
     function changePane(key) {
@@ -275,11 +221,6 @@
       all(form, '[data-panel]').forEach(s => { s.hidden = s.dataset.panel !== key; });
     }
     changePane(selected);
-
-    function updateTestCount() {
-      const chip = form.querySelector('#tests-count-chip');
-      if (chip) chip.textContent = `${all(form, '[data-test]').length} tests`;
-    }
 
     function filterQuestions() {
       const q = (form.querySelector('#q-filter-text')?.value || '').trim().toLowerCase();
@@ -303,10 +244,6 @@
       if (e.target.name === 'prompt') {
         const sum = e.target.closest('details')?.querySelector('.q-sum-text');
         if (sum) sum.textContent = e.target.value.trim() || 'New question';
-      }
-      if (e.target.name === 'n_title') {
-        const sum = e.target.closest('details')?.querySelector('.n-sum');
-        if (sum) sum.textContent = e.target.value.trim() || 'New notice';
       }
       if (e.target.id === 'q-filter-text') filterQuestions();
     });
@@ -335,18 +272,6 @@
         if (item.hasAttribute('data-course') && all(form, '[data-course]').length === 1) return toast('Keep at least one course.', 'error');
         item.remove();
         if (item.hasAttribute('data-question')) filterQuestions();
-        if (item.hasAttribute('data-test')) updateTestCount();
-        return;
-      }
-      if (ed === 'remove-nfile') {
-        btn.closest('[data-nfile]')?.remove();
-        return;
-      }
-      if (ed === 'add-nfile') {
-        const list = btn.closest('[data-notice]').querySelector('[data-notice-files]');
-        if (list.children.length >= 6) return toast('Up to 6 attachments per notice.', 'error');
-        list.insertAdjacentHTML('beforeend', noticeFileRow({ name: '', url: '' }));
-        list.lastElementChild.querySelector('input')?.focus();
         return;
       }
       if (ed === 'dup-course') {
@@ -355,37 +280,6 @@
         if (parent.children.length >= 30) return toast('Up to 30 courses are supported.', 'error');
         const copy = { grade: value(src, 'grade'), exam: value(src, 'exam') + ' Copy', mode: value(src, 'mode'), subjects: all(src, 'input[name="subjects"]:checked').map(x => x.value) };
         src.insertAdjacentHTML('afterend', course(copy));
-        return;
-      }
-      if (ed === 'dup-test' && window.TestEditor) {
-        const src = btn.closest('[data-test]');
-        const parent = form.querySelector('#editor-tests');
-        if (parent.children.length >= 40) return toast('Up to 40 tests are supported.', 'error');
-        const old = (ui.testsCatalog || []).find(x => x.id === src.dataset.test) || {};
-        const snap = window.TestEditor.read(src, old);
-        snap.id = 'test_' + id().slice(0, 8);
-        snap.title = `${snap.title} (Copy)`;
-        src.insertAdjacentHTML('afterend', testRow(snap));
-        src.nextElementSibling.open = true;
-        updateTestCount();
-        toast('Test duplicated — edit fields and click Save student app');
-        return;
-      }
-      if (ed === 'dup-notice') {
-        const src = btn.closest('[data-notice]');
-        const parent = form.querySelector('#editor-notices');
-        if (parent.children.length >= 60) return toast('Up to 60 notices are supported.', 'error');
-        const copy = {
-          id: 'nt_' + id().slice(0, 8),
-          category: value(src, 'n_cat'),
-          dateLabel: value(src, 'n_date'),
-          important: src.querySelector('[name=n_imp]').checked,
-          title: value(src, 'n_title') + ' (Copy)',
-          body: value(src, 'n_body'),
-          attachments: all(src, '[data-nfile]').map(f => ({ name: value(f, 'nf_name'), url: value(f, 'nf_url') })).filter(a => a.name),
-        };
-        src.insertAdjacentHTML('afterend', noticeRow(copy));
-        src.nextElementSibling.open = true;
         return;
       }
       if (ed === 'course') {
@@ -414,29 +308,6 @@
         if (parent.children.length >= 12) return toast('Up to 12 ongoing topics are supported.', 'error');
         parent.insertAdjacentHTML('beforeend', ongoingRow({ title: '', subjectId: data.subjects[0]?.id || '', subject: data.subjects[0]?.name || '' }));
         parent.lastElementChild.querySelector('input').focus();
-        return;
-      }
-      if (ed === 'test-item' || ed === 'test-full') {
-        const parent = form.querySelector('#editor-tests');
-        if (parent.children.length >= 40) return toast('Up to 40 tests are supported.', 'error');
-        const newTestId = 'test_' + id().slice(0, 8);
-        const model = ed === 'test-full' && window.TestEditor?.fullTemplate
-          ? window.TestEditor.fullTemplate(newTestId)
-          : { id: newTestId, title: 'MINOR TEST', dateLabel: '10 Jan', fullDate: '10th Jan, 2027', durationMin: 180, mode: 'Offline', paperType: 'Main Test', status: 'upcoming', resultsOut: false, syllabus: '', score: 0, maxScore: 300, classAvg: 0, accuracy: 0, summary: { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 75 }, ranks: [], subjects: [], leaderboard: [] };
-        parent.insertAdjacentHTML('beforeend', testRow(model));
-        parent.lastElementChild.open = true;
-        parent.lastElementChild.querySelector('input')?.focus();
-        updateTestCount();
-        return;
-      }
-      if (ed === 'export-tests' && window.TestEditor) {
-        const ts = all(form, '[data-test]').map(t => window.TestEditor.read(t, (ui.testsCatalog || []).find(x => x.id === t.dataset.test) || {}));
-        const blob = new Blob([JSON.stringify(ts, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = 'allen-tests.json'; document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-        toast(`Exported ${ts.length} tests`);
         return;
       }
       if (ed === 'notice-item') {
@@ -547,8 +418,8 @@
           form.querySelector('#q-filter-pyq').checked = false;
           filterQuestions();
         }
-        let p = invalid.parentElement;
-        while (p && p !== form) { if (p.tagName === 'DETAILS') p.open = true; p = p.parentElement; }
+        const details = invalid.closest('details');
+        if (details) details.open = true;
         invalid.focus(); invalid.reportValidity(); toast('Check the highlighted field.', 'error'); return;
       }
       const config = {};
@@ -569,20 +440,7 @@
       config.focusPresets = ['focus_1', 'focus_2', 'focus_3'].map(n => Number(value(form, n)));
       config.breakPresets = ['break_1', 'break_2', 'break_3'].map(n => Number(value(form, n)));
       config.referral = { headline: value(form, 'ref_head'), ribbon: value(form, 'ref_ribbon'), youWin: value(form, 'ref_you'), theyWin: value(form, 'ref_they') };
-      const tabFeats = value(form, 'tab_features').split(',').map(s => s.trim()).filter(Boolean);
-      config.tabletPromo = { ...tab, title: value(form, 'tab_title'), subtitle: value(form, 'tab_sub'), features: tabFeats.length ? tabFeats : tab.features, cta: value(form, 'tab_cta'), url: value(form, 'tab_url') };
-      config.howToUse = all(form, '[data-htu]').map(h => {
-        const old = (ui.howToUse || []).find(x => x.id === h.dataset.htu) || {};
-        return {
-          ...old,
-          id: h.dataset.htu,
-          title: value(h, 'htu_title'),
-          target: value(h, 'htu_target'),
-          color: value(h, 'htu_color') || old.color,
-          summary: value(h, 'htu_summary'),
-          tip: value(h, 'htu_tip'),
-        };
-      });
+      config.tabletPromo = { ...tab, title: value(form, 'tab_title'), subtitle: value(form, 'tab_sub'), cta: value(form, 'tab_cta'), url: value(form, 'tab_url') };
       config.personalDetails = {
         gender: value(form, 'pd_gender'), bloodGroup: value(form, 'pd_blood'), dob: value(form, 'pd_dob'),
         parentName: value(form, 'pd_pname'), parentPhone: value(form, 'pd_pphone'),
@@ -594,23 +452,18 @@
         const sObj = data.subjects.find(s => s.id === sid);
         return { title: value(o, 'o_title'), subjectId: sid, subject: sObj?.name || '' };
       });
-      config.completedChapters = ui.completedChapters;
-      config.pyqPapers = value(form, 'pyq_papers').split(',').map(v => v.trim()).filter(Boolean);
-      config.testsCatalog = window.TestEditor ? all(form, '[data-test]').map(t => {
-        const old = (ui.testsCatalog || []).find(x => x.id === t.dataset.test) || {};
-        const next = window.TestEditor.read(t, old);
-        t.querySelector('.t-sum').textContent = `${next.title} · ${next.dateLabel}`;
-        return next;
-      }) : ui.testsCatalog;
-      config.notices = all(form, '[data-notice]').map(n => ({
-        id: n.dataset.notice,
-        category: value(n, 'n_cat'),
-        dateLabel: value(n, 'n_date'),
-        important: n.querySelector('[name=n_imp]').checked,
-        title: value(n, 'n_title'),
-        body: value(n, 'n_body'),
-        attachments: all(n, '[data-nfile]').map(f => ({ name: value(f, 'nf_name'), url: value(f, 'nf_url') })).filter(a => a.name),
-      }));
+      config.notices = all(form, '[data-notice]').map(n => {
+        const pname = value(n, 'n_pdf_name'), purl = value(n, 'n_pdf_url');
+        return {
+          id: n.dataset.notice,
+          category: value(n, 'n_cat'),
+          dateLabel: value(n, 'n_date'),
+          important: n.querySelector('[name=n_imp]').checked,
+          title: value(n, 'n_title'),
+          body: value(n, 'n_body'),
+          attachments: pname ? [{ name: pname, url: purl }, ...(ui.notices.find(x => x.id === n.dataset.notice)?.attachments || []).slice(1)] : [],
+        };
+      });
       config.courses = all(form, '[data-course]').map(c => ({
         grade: value(c, 'grade'), exam: value(c, 'exam'), mode: value(c, 'mode'),
         subjects: all(c, 'input[name="subjects"]:checked').map(x => x.value),

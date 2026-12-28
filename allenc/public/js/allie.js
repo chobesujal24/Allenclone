@@ -89,11 +89,21 @@
     const allowImg = cfg.allowImages !== false;
     const heroTitle = cfg.heroTitle && cfg.heroTitle !== 'Ask your doubt' ? cfg.heroTitle : 'How can Allie help you today?';
     const heroSub = cfg.heroSubtitle && cfg.heroSubtitle !== 'Explain your question clearly so we can give a better answer' ? cfg.heroSubtitle : 'Clear doubts & simplify concepts';
-    return `<section class="allie-home"><header><h1>Allie</h1><button class="allie-hist" data-go="#/my-doubts" aria-label="My Doubts">${icon('ic_history')}<span>My Doubts</span></button></header>
-      <div class="allie-mid"><span class="allie-orb2"><i></i><i></i><img src="/assets/art/allie-avatar.png" alt="" draggable="false"></span><h2>${esc(heroTitle)}</h2><p>${esc(heroSub)}</p></div>
-      ${moduleBannerDismissed || app.load('module-tip', false) ? '' : `<div class="module-tip" id="module-banner"><span><b>Module solutions are back!</b>Type your code and get instant solutions.</span><button data-action="allie-dismiss-module" aria-label="Dismiss">${icon('ui-close')}</button></div>`}
-      ${composer('allie-quick', 'Type, scan or speak your doubt', allowImg, true)}
-      <p class="or">OR</p><button class="module-go" data-action="allie-module-lookup">${icon('ic_search_normal')}Search Module Solutions</button></section>`;
+    return `<section class="allie-home ${cfg.morph === false ? 'calm-allie' : ''}"><header><h1>${esc(cfg.title || 'Allie')}</h1><button class="allie-hist open" data-go="#/my-doubts" aria-label="My Doubts">${icon('ic_history')}<span>My Doubts</span></button></header>
+      <div class="allie-mid">${app.mascot('live')}<h2>${esc(heroTitle)}</h2><p>${esc(heroSub)}</p></div>
+      ${cfg.moduleTip === false || moduleBannerDismissed || app.load('module-tip', false) ? '' : `<div class="module-tip" id="module-banner"><span><b>${esc(cfg.moduleTipTitle || 'Module solutions are back!')}</b>${esc(cfg.moduleTipText || 'Type your code and get instant solutions.')}</span><button data-action="allie-dismiss-module" aria-label="Dismiss">${icon('ui-close')}</button></div>`}
+      ${composer('allie-quick', cfg.placeholder || 'Type, scan or speak your doubt', allowImg, true)}
+      ${cfg.moduleSearch === false ? '' : `<p class="or">OR</p><button class="module-go" data-action="allie-module-lookup">${icon('ic_search_normal')}Search Module Solutions</button>`}</section>`;
+  }
+  /** "My Doubts" opens as a pill, folds after two seconds and opens again while typing. */
+  function foldHistory() {
+    const pill = view.querySelector('.allie-hist'), clock = pill?.querySelector('.ico'), text = view.querySelector('#allie-quick-text');
+    if (!pill) return;
+    const size = () => pill.style.setProperty('--fold', `${pill.offsetWidth - pill.offsetHeight / 2 - clock.offsetLeft - clock.offsetWidth / 2}px`);
+    const fold = () => { size(); pill.classList.toggle('open', document.activeElement === text); };
+    setTimeout(() => { if (pill.isConnected) fold(); }, 2200);
+    text?.addEventListener('focus', () => { size(); pill.classList.add('open'); });
+    text?.addEventListener('blur', () => setTimeout(fold, 120));
   }
   /** One input card for the landing screen and the chat. */
   function composer(id, hint, camera, mode) {
@@ -260,7 +270,7 @@
     if (d.status === 'answered' && last?.role === 'allie') chips.push(`<button class="good" data-action="doubt-resolve" data-id="${esc(d.id)}">Got it</button>`, `<button data-action="doubt-escalate" data-id="${esc(d.id)}">Ask teacher</button>`);
     if (d.status === 'answered' && left) (Array.isArray(cfg.quickReplies) ? cfg.quickReplies : QUICK).forEach(q => chips.push(`<button data-action="doubt-quick" data-text="${esc(q)}">${esc(q)}</button>`));
     const note = { sent: ['Sent to your teacher', 'Teacher will reply in a few minutes. Stay tuned and keep learning!'], replied: ['Teacher replied', 'Your teacher has answered this doubt. Start a new doubt to ask more.'], resolved: ['Doubt Resolved', 'Have another question?'], closed: ['This doubt is closed', 'Have another question?'] }[d.status];
-    const foot = open && left ? `${composer('reply', 'Ask followups here', cfg.allowImages !== false)}<p class="fine">${left <= 2 ? `${left} follow-up${left === 1 ? '' : 's'} left · ` : ''}Allie is AI and can make mistakes</p>`
+    const foot = open && left ? `${composer('reply', 'Ask followups here', cfg.allowImages !== false)}<p class="fine">${left <= 2 ? `${left} follow-up${left === 1 ? '' : 's'} left · ` : ''}${esc(config().footnote || 'Allie is AI and can make mistakes')}</p>`
       : `${open ? '<p class="fine">You’ve reached the follow-up limit for this doubt.</p>' : ''}<button class="secondary" data-go="#/doubts">New doubt</button>`;
     return chatPage(`<p class="day">${longDate(d.createdAt)}</p><div id="convo">${d.messages.filter(m => m.kind !== 'sent' && m.kind !== 'resolved' && m.kind !== 'closed').map(m => bubble(m, d)).join('')}<div id="convo-pending"></div></div>
       ${note ? `<div class="chat-note"><b>${note[0]}</b><p>${note[1]}</p></div>` : ''}${chips.length ? `<div class="chat-chips">${chips.join('')}</div>` : ''}`,
@@ -306,11 +316,20 @@
   }
 
   /* ------------------------------------------------ Pop Quiz result */
-  const sounds = {};
+  // Two short tones made on the device, so no sound file has to load.
+  let audio = null;
   function sound(name) {
     try {
-      const a = sounds[name] || (sounds[name] = new Audio(`/assets/sounds/${name}.mp3`));
-      a.currentTime = 0; a.volume = 0.55; a.play().catch(() => {});
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      (name === 'success' ? [660, 880] : [330, 247]).forEach((pitch, i) => {
+        const tone = audio.createOscillator(), level = audio.createGain(), at = audio.currentTime + i * 0.11;
+        tone.frequency.value = pitch;
+        level.gain.setValueAtTime(0.0001, at);
+        level.gain.exponentialRampToValueAtTime(0.16, at + 0.02);
+        level.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
+        tone.connect(level).connect(audio.destination);
+        tone.start(at); tone.stop(at + 0.26);
+      });
     } catch { /* audio unavailable */ }
   }
   /** Bottom sheet shown after a practice answer, as in ALLEN's pop quiz. */
@@ -419,6 +438,7 @@
       base.bind();
       const route = state.page;
       if ((route === 'doubts' || route === 'my-doubts') && listCache === null) refreshList();
+      if (route === 'doubts') foldHistory();
       if (route === 'doubts') bindComposer('allie-quick', async raw => {
         if (!raw && !draft.image) return toast('Type, scan or speak your doubt');
         const image = draft.image;
@@ -497,11 +517,12 @@
           document.getElementById('mod-lookup-form').onsubmit = e => {
             e.preventDefault();
             const q = String(new FormData(e.target).get('code') || '').trim().toLowerCase();
+            const mods = (state.ui?.modules || []).filter(m => m.code.toLowerCase() === q || [m.code, m.title].join(' ').toLowerCase().includes(q)).slice(0, 6);
             const qs = (state.ui?.questions || []).filter(x => [x.prompt, x.reason, x.exam].join(' ').toLowerCase().includes(q));
             const lecs = (state.content?.lectures || []).filter(l => [l.title, l.description, l.faculty].join(' ').toLowerCase().includes(q));
             const out = document.getElementById('mod-lookup-out');
-            out.innerHTML = (qs.length || lecs.length)
-              ? `${qs.slice(0, 4).map(x => `<div class="panel"><b>${esc(x.prompt)}</b><p style="color:#22c55e;margin-top:.4rem">Solution: ${esc(x.options[0])}</p><p style="color:var(--muted)">${esc(x.reason)}</p></div>`).join('')}
+            out.innerHTML = (mods.length || qs.length || lecs.length)
+              ? `${mods.map(m => `<div class="panel"><small>${esc(m.code)}</small><b>${esc(m.title || 'Module solution')}</b>${m.answer ? `<div class="copy">${rich(m.answer)}</div>` : ''}${m.url ? app.link(m.url, 'Open solution', 'ic_pdf') : ''}</div>`).join('')}${qs.slice(0, 4).map(x => `<div class="panel"><b>${esc(x.prompt)}</b><p style="color:#22c55e;margin-top:.4rem">Solution: ${esc(x.options[0])}</p><p style="color:var(--muted)">${esc(x.reason)}</p></div>`).join('')}
                  ${lecs.slice(0, 4).map(l => `<button class="option" data-go="#/class/${esc(l.id)}"><span>${esc(l.title)}<small>Open lecture</small></span></button>`).join('')}`
               : '<p class="copy muted">No exact module match found. Ask Allie directly on the main screen!</p>';
           };

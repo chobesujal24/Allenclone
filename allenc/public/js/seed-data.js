@@ -238,10 +238,11 @@
   // Generate local calendar times only when a new database is first seeded.
   // Existing databases are never reset, or shifted to today's date on reload.
   function onDay(days, time) {
-    const date = new Date();
-    date.setDate(date.getDate() + days);
-    const pad = n => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${time}:00`;
+    // Phones and home servers use their own clock. A cloud server on UTC follows India's day.
+    const zone = -new Date().getTimezoneOffset();
+    const today = new Date(Date.now() + (typeof window === 'undefined' && !zone ? 330 : zone) * 60000);
+    today.setUTCDate(today.getUTCDate() + days);
+    return `${today.toISOString().slice(0, 10)}T${time}:00`;
   }
   LECTURES.push(
     { id: 'lec_functions', subjectId: 'sub_maths', chapterId: 'chap_math_1', title: 'Understanding Functions: Types And Examples',
@@ -255,11 +256,11 @@
   [0, 1, 2].forEach(function (day) {
     var suffix = day ? '_d' + day : '';
     LECTURES.push(
-      { id: 'lec_maths' + suffix, subjectId: 'sub_maths', title: 'OFFLINE MATH CLASS', faculty: 'Amit Sharma', durationMin: 100,
+      { id: 'lec_maths' + suffix, subjectId: 'sub_maths', title: 'OFFLINE MATH CLASS', faculty: 'Shitesh Srivastava', durationMin: day ? 90 : 100,
         scheduledAt: onDay(day, day ? '09:45' : '09:40'), thumbnail: '/assets/art/maths-graph.webp', classType: 'live', order: 11 },
       { id: 'lec_physics' + suffix, subjectId: 'sub_physics', title: 'OFFLINE PHYSICS CLASS', faculty: 'Neeraj Kumar', durationMin: 90,
         scheduledAt: onDay(day, day ? '08:00' : '11:30'), thumbnail: '/assets/art/physics-track.webp', classType: 'offline', order: 10 },
-      { id: 'lec_chemistry' + suffix, subjectId: 'sub_chemistry', title: 'OFFLINE CHEMISTRY CLASS', faculty: 'Sanjeev Kumar', durationMin: 90,
+      { id: 'lec_chemistry' + suffix, subjectId: 'sub_chemistry', title: 'OFFLINE CHEMISTRY CLASS', faculty: 'Daya Shankar Chaudhary', durationMin: 90,
         scheduledAt: onDay(day, day ? '11:30' : '08:00'), thumbnail: '/assets/art/chemistry-atom.webp', classType: 'recorded', order: 12 }
     );
   });

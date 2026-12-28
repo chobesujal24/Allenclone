@@ -1,4 +1,5 @@
 'use strict';
+process.env.TZ ||= 'Asia/Kolkata'; // classes follow Indian time
 /* Exercise the APK's *packaged* UI and SQL with Chromium. The test bridge
  * exists only in a Playwright page route; no HTTP server exposes database
  * commands. Android window/inset and native dialog behavior require a phone. */
@@ -10,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {chromium} = require('playwright');
 const root = path.resolve(__dirname,'..');
-const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.4-debug.apk'));
+const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.5-debug.apk'));
 const out = process.env.SCREEN_DIR || path.join(root,'..','screenshots','apk');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'apk-ui-'));
 const db = new DatabaseSync(path.join(temp,'allenc.db'));
@@ -34,7 +35,7 @@ function transact(cmd, args) {
       case 'hasAdminPassword':return password?'1':'0';
       case 'setAdminPassword':password=sql;db.prepare("INSERT OR REPLACE INTO admin (id,salt,hash) VALUES (1,'test','test')").run();break;
       case 'checkAdminPassword':return password && password===sql?'1':'0';
-      case 'appInfo':return JSON.stringify({versionName:'1.4.0',versionCode:5});
+      case 'appInfo':return JSON.stringify({versionName:'1.5.0',versionCode:6});
       case 'dbInfo':return JSON.stringify({file:'allenc.db',sizeBytes:4096});
       case 'exportBackup':return JSON.stringify({ok:true,path:'/storage/emulated/0/Android/data/com.allenc.study/files/allen-backup.json'});
       case 'saveUpload':return JSON.stringify({ok:true,url:'/uploads/apk-test.mp3',size:16});
@@ -95,7 +96,7 @@ async function run() {
     await page.waitForSelector(selector);await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(210);
     const check=await page.evaluate(()=>({
       width:document.documentElement.scrollWidth,
-      bars:document.querySelectorAll('.page-head').length,
+      bars:[...document.querySelectorAll('.page-head')].filter(el=>!el.closest('.leaving')).length, // the old screen is still sliding out
       fakeStatus:document.querySelector('.device') ? document.querySelector('.device').getBoundingClientRect().height : 0,
       surface:window.chromeStyle.surface,
       theme:document.documentElement.dataset.theme,
@@ -117,7 +118,7 @@ async function run() {
   assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
   assert.equal(await page.locator('#gate-form').count(),0);
   console.log('PASS: a new port and origin keep login, progress and theme in SQLite');
-  /* Exercise all 1.4 blueprint categories + native permission bridge from packaged APK assets */
+  /* Exercise all blueprint categories + native permission bridge from packaged APK assets */
   await page.goto(start+'#/profile');
   await page.tap('[data-action=theme]'); // back to dark mode
   await page.goto(start+'#/home');
@@ -135,7 +136,7 @@ async function run() {
   assert.ok((await page.locator('#view').innerText()).includes('21 chapters'));
 
   await page.goto(start+'#/doubts');
-  await shot('allie','.allie-orb2');
+  await shot('allie','.allie-live');
   await page.goto(start+'#/tests');
   await shot('tests','.report');
   await page.goto(start+'#/your-tests');

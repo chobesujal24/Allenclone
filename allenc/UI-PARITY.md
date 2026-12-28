@@ -1,4 +1,22 @@
-# UI verification · 1.2
+# UI verification · 1.5
+
+Checked against `allenclone_v15_animations_and_missed_screens.zip` and `allenclone_1to1_blueprint.zip` in Chromium at 390 × 844, dark and light.
+
+| Blueprint section | Result |
+| --- | --- |
+| 01 Allie morph loop, My Doubts pill | 18 s loop: diamond, headphones, waveform, halo. The pill folds after 2.2 s and opens again while typing. |
+| 02 Navigation | Spring on tap, Allie glow and lift, Break flips on its vertical axis. |
+| 03 Custom Practice | New progress screen at `#/practice`. The question builder moved to `#/practice-set`. |
+| 04 Story viewer | Eight stories, 5 s slides, hold to pause, tap to move, Back closes it. |
+| 05 Slides, skeletons, class details | 260 ms push and pop, 115° shimmer, blueprint faculty and times. |
+
+**Reference frames that differ from their file names.** `05_class_detail_physics_28dec.png`, `06_class_detail_maths_28dec.png` and `07_class_detail_chemistry_28dec.png` show the Home schedule, not Class Detail. `06_nav_break_active_smiley_star.png` and `07_nav_break_icon_3d_flip_midframe.png` show the Tests tab. Those parts follow the written spec and the earlier Class Detail capture.
+
+**Artwork.** The 1.4 pictures were cropped from 720 px captures and looked soft on phones. They are redrawn at 3 to 4 times the display size. `tools/build-art.js` renders the icons. The physics track, atom, P-block cubes, missed-test student, referral and Break pictures are new illustrations in the same style, not copies.
+
+**Lesson videos.** The three sample videos were MPEG-4 Part 2, which browsers cannot play. They are now H.264.
+
+## Earlier measurements (1.2)
 
 Compared to the four unique 1080 × 2392 dark app screenshots supplied with this request (Home, Study Planner, Offline Physics Class and Your Profile). The attached images are the reference, not embedded in the application. Profile contact examples are masked or illustrative. The app contains no simulated phone status bar. On Android and installed mobile browsers, the operating system supplies the clock, notifications and signal indicators; in a desktop browser the app simply starts at the top of the page.
 

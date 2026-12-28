@@ -10,6 +10,10 @@
   const sheet = document.getElementById('sheet');
   const native = !!window.ALLEN_NATIVE;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
+  /* Owner-editable text and artwork. *Stars* in a sentence mark the part to emphasise. */
+  const label = key => state.ui?.labels?.[key] || window.AllenCatalog.labelText[key] || '';
+  const rich = (text, tag='b') => esc(text).replace(/\*([^*]+)\*/g, `<${tag}>$1</${tag}>`);
+  const picture = name => state.ui?.images?.[name] || `/assets/art/${name}.webp`;
   const icon = (id, cls='') => {
     const dir = id.startsWith('ui-') ? 'ui' : 'extra';
     return `<i class="ico ${cls}" aria-hidden="true" style="--icon:url('/assets/${dir}/${id}.svg')"></i>`;
@@ -315,7 +319,7 @@
     window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
   }
   applyTheme(get('allenc.theme'));
-  window.StudyApp = {state, view, sheet, native, esc, icon, resource, subjectMark, toast, openSheet, closeSheet, get, put, load, store, api, post,
+  window.StudyApp = {state, view, sheet, native, esc, label, rich, picture, icon, resource, subjectMark, toast, openSheet, closeSheet, get, put, load, store, api, post,
     applyTheme, course, subjects, subjectOf, subjectName, lectures, lecture, profile, dayKey, shift, monday, when, scheduled, range, watched, hydrateProgress,
     external, link, download, media, bindPlayer, disposePlayer, toggleMark, gate};
 })();

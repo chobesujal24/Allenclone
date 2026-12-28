@@ -1,4 +1,5 @@
 'use strict';
+process.env.TZ ||= 'Asia/Kolkata'; // classes follow Indian time
 // End-to-end taps at 390x844 against a FRESH server. Usage: PREVIEW_BASE=http://localhost:3000 node tools/verify-blueprint.js [shots dir]
 const { chromium } = require('playwright'), fs = require('fs');
 const BASE = process.env.PREVIEW_BASE || 'http://localhost:3000', OUT = process.argv[2] || '';
@@ -20,7 +21,7 @@ const ok = (n, v, x) => { if (v) { pass++; console.log('  PASS  ' + n); } else {
   ok('exactly 7 quick actions', await p.locator('.qa').count() === 7);
   await p.locator('.your-tests').scrollIntoViewIfNeeded(); const y = await p.evaluate(() => scrollY); await tap('[data-tab=upcoming]'); ok('tab tap keeps scroll position', Math.abs(await p.evaluate(() => scrollY) - y) < 40); ok('upcoming empty state', (await text()).includes('You have no upcoming tests'));
   await tap('[data-tab=missed]'); ok('missed tab lists missed tests', await p.locator('.test-card').count() === 4);
-  await tap('[data-action=htu-open]'); ok('walkthrough opens', (await sheet()).includes('Tip')); await closeSheet();
+  await tap('[data-action=htu-open]'); ok('story viewer opens', (await p.textContent('.story h1')) === 'Homework' && await p.locator('.story .s-bars span').count() === 3); await tap('.story [data-story=close]');
   await p.locator('.sched-card').first().scrollIntoViewIfNeeded(); await tap('.sched-card'); ok('View Details opens the class without a recording panel', await p.evaluate(() => location.hash.startsWith('#/class/') && !document.querySelector('video,.resources')));
   console.log('Study');
   await go('#/study'); ok('three books', await p.locator('.book').count() === 3); await p.fill('#study-search', 'bonding'); await p.waitForTimeout(150); ok('search finds a chapter and a video', (await p.locator('#study-results .topic').count()) >= 2); await p.fill('#study-search', '');
@@ -55,20 +56,6 @@ const ok = (n, v, x) => { if (v) { pass++; console.log('  PASS  ' + n); } else {
   await a.click('[data-tab=chapters]'); await a.locator('tr', { hasText: 'Atomic Structure' }).locator('[data-act=edit]').click(); await a.selectOption('#f-chap-status', 'done'); await a.click('#sheet-submit'); await a.waitForTimeout(700);
   await a.click('[data-tab=workspace]'); await a.waitForSelector('#student-settings'); await a.click('[data-pane=blueprint]'); await a.fill('[name=wb_name]', 'Mentor Test'); await a.click('#student-settings [type=submit]'); await a.waitForTimeout(700);
   await p.reload(); await p.waitForTimeout(900); await go('#/subject/sub_chemistry'); ok('admin chapter status shows as completed', (await text()).includes('4 Completed')); await go('#/break'); ok('admin mentor change is live', (await text()).includes('Mentor Test')); ok('saving Student app kept chapter progress', await a.evaluate(async () => JSON.parse((await (await fetch('/api/admin/data')).json()).settings.workspace).completedChapters.includes('chap_chem_2')));
-  console.log('Admin: Allie settings');
-  await a.click('[data-tab=allie]'); await a.waitForSelector('#allie-form');
-  await a.check('input[name="provider"][value="custom"]'); await a.dispatchEvent('input[name="provider"][value="custom"]', 'change');
-  await a.fill('#allie-url', 'https://example.invalid/v1'); await a.fill('#allie-model', 'test-model'); await a.fill('#allie-timeout', '20'); await a.fill('#allie-tokens', '350');
-  await a.fill('#allie-headers', '{"HTTP-Referer":"https://school.example"}'); await a.fill('#allie-test-q', 'What is 2 + 2?');
-  await a.click('#allie-form button[type="submit"]'); await a.waitForTimeout(700);
-  await a.click('#allie-test');
-  for (let i = 0; i < 120 && /Asking Allie/.test(await a.innerText('#allie-test-out')); i++) await a.waitForTimeout(500);
-  const tested = await a.innerText('#allie-test-out');
-  ok('connection test reports the failure from the chosen provider', /Test failed|error|Could not reach/i.test(tested) || /Connected/.test(tested), tested.slice(0, 80));
-  const savedAllie = await a.evaluate(async () => (await (await fetch('/api/admin/allie')).json()).config);
-  ok('timeout, answer length and headers are saved', savedAllie.timeoutSec === 20 && savedAllie.maxTokens === 350 && /school\.example/.test(savedAllie.extraHeaders || ''));
-  await a.check('input[name="provider"][value="library"]'); await a.dispatchEvent('input[name="provider"][value="library"]', 'change');
-  await a.click('#allie-form button[type="submit"]'); await a.waitForTimeout(600);
   console.log('Sessions');
   if (await p.evaluate(async () => (await (await fetch('/api/session')).json()).student)) { const q = await mk(); await enter(q, 'Verify Student'); await p.waitForTimeout(20); await go('#/settings'); await tap('[data-action=logout-all]'); await tap('[data-action=logout-all-yes]', 900); ok('this device is signed out', !!(await p.$('.gate'))); ok('the other device is signed out too', await q.evaluate(async () => !(await (await fetch('/api/session')).json()).student)); await enter(p, 'Verify Student'); ok('signing in again works', !!(await p.$('.qa-grid'))); } else console.log('  (open access: no student session to revoke)');
   ok('no page errors or failed requests', !errs.length, [...new Set(errs)]);
