@@ -199,7 +199,7 @@ function publicContent(db) {
       appName: db.settings.appName,
       tagline: db.settings.tagline,
       support: db.settings.support,
-      workspace: db.settings.workspace || '',
+      workspace: catalog.publish(db.settings.workspace),
       requireCode: db.settings.requireCode,
     },
     subjects: sortByOrder(
@@ -251,7 +251,7 @@ function adminPayload(db) {
     chapters: sortByOrder(db.chapters.map((c) => ({ ...c }))),
     lectures: db.lectures
       .map((l) => ({ ...l }))
-      .sort((a, b) => (a.order || 0) - (b.order || 0) || String(b.createdAt).localeCompare(String(a.createdAt))),
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
     announcements: db.announcements
       .map((a) => ({ ...a }))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
@@ -488,7 +488,6 @@ async function dispatch(req, store) {
     const student = studentFromReq(req, db);
     return reply(200, {
       admin: Boolean(adminFromReq(req, db)),
-      ...(req.hosted ? {hasBuilds:true} : {}),
       student: student ? { name: student.name || 'Student' } : null,
       unlocked: contentUnlocked(req, db),
       requireCode: Boolean(db.settings.requireCode),
@@ -630,6 +629,17 @@ async function dispatch(req, store) {
     const file = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}${ext}`;
     await store.writeUpload(file, mime, buffer);
     return reply(201, { ok: true, url: `/uploads/${file}`, size: buffer.length });
+  }
+
+  if (pathname === '/api/admin/uploads') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    if (req.method === 'GET') return reply(200, { files: (await store.listUploads()).map((f) => ({ ...f, url: `/uploads/${f.name}`, used: uploadUses(db, `/uploads/${f.name}`) })) });
+    if (req.method === 'DELETE') {
+      const names = ((await req.read()).names || []).filter((n) => typeof n === 'string' && /^[\w-]+(?:\.[\w-]+)*$/.test(n)).slice(0, 500);
+      if (!names.length) return reject(400, 'Choose at least one file.');
+      await store.deleteUploads(names);
+      return reply(200, { ok: true, removed: names.length });
+    }
   }
 
   /* ---------------- admin: subjects ---------------- */
@@ -782,9 +792,10 @@ async function dispatch(req, store) {
 
   if (pathname === '/api/admin/settings' && req.method === 'POST') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
-    const body = await req.read();
+    const body = await req.read(4 * 1024 * 1024);
     const s = { ...db.settings };
-    if (body.workspace !== undefined) s.workspace = JSON.stringify(catalog.read(body.workspace));
+    // Each editor sends only its own keys, so saving one never resets another.
+    if (body.workspace !== undefined) s.workspace = JSON.stringify(catalog.merge(s.workspace, body.workspace));
     if (body.appName !== undefined) {
       const name = str(body.appName, 40);
       if (!name) return reject(400, 'The app needs a name.');
@@ -942,17 +953,24 @@ async function dispatch(req, store) {
     return reply(200, { ok: true });
   }
 
-  if (pathname === '/api/admin/allie' || pathname === '/api/admin/allie/test') {
+  if (pathname === '/api/admin/allie' || pathname === '/api/admin/allie/test' || pathname === '/api/admin/allie/models') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
     if (pathname === '/api/admin/allie' && req.method === 'GET') {
       return reply(200, { config: allie.masked(allie.read(db.settings.allie)), providers: allie.PROVIDERS, languages: allie.LANGUAGES });
     }
     if (pathname === '/api/admin/allie' && req.method === 'POST') {
       const cfg = allie.merge(db.settings.allie, await req.read());
-      if (cfg.extraHeaders && /^(authorization|host|content-length|connection|transfer-encoding)$/im.test(Object.keys(JSON.parse(cfg.extraHeaders)).join('\n'))) return reject(400, 'Authorization and host headers are set by the app and cannot be overridden.');
       db.settings = { ...db.settings, allie: JSON.stringify(cfg), updatedAt: store.now() };
       store.saveNow();
       return reply(200, { ok: true, config: allie.masked(cfg) });
+    }
+    if (pathname === '/api/admin/allie/models' && req.method === 'POST') {
+      const body = await req.read();
+      try {
+        return reply(200, { ok: true, models: await allie.listModels(body.draft ? allie.merge(db.settings.allie, body.draft) : allie.read(db.settings.allie)) });
+      } catch (error) {
+        return reply(200, { ok: false, error: error.message });
+      }
     }
     if (pathname === '/api/admin/allie/test' && req.method === 'POST') {
       const body = await req.read();
@@ -1024,6 +1042,15 @@ async function dispatch(req, store) {
   if (pathname === '/api/admin/lectures/bulk' && req.method === 'POST') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
     const body = await req.read();
+    if (body.action === 'create') {
+      const rows = Array.isArray(body.lectures) ? body.lectures : [];
+      if (!rows.length || rows.length > 200) return reject(400, 'Add between 1 and 200 classes at a time.');
+      const stamp = store.now();
+      const created = rows.map((row, i) => ({ id: store.newId('lec'), ...lectureFields({ ...row, order: row.order === undefined ? db.lectures.length + i + 1 : row.order }, db), createdAt: stamp, updatedAt: stamp }));
+      db.lectures.push(...created);
+      store.saveNow();
+      return reply(201, { ok: true, affected: created.length, ids: created.map((l) => l.id) });
+    }
     const idSet = new Set((Array.isArray(body.ids) ? body.ids : []).map((v) => str(v, 60)).filter(Boolean));
     if (!idSet.size) return reject(400, 'Select at least one lecture.');
     const action = str(body.action, 24);
@@ -1122,6 +1149,16 @@ async function dispatch(req, store) {
   }
 
   return reject(404, 'Unknown API route.');
+}
+
+/** Where an uploaded file is still shown, so the media list never hides a file in use. */
+function uploadUses(db, url) {
+  const uses = [];
+  for (const l of db.lectures) if ([l.thumbnail, l.notesUrl, l.sourceUrl].includes(url)) uses.push(l.title);
+  for (const s of db.subjects) if (s.icon === url) uses.push(s.name);
+  if (String(db.settings.workspace || '').includes(JSON.stringify(url).slice(1, -1))) uses.push('Student app');
+  if (/\/doubt-/.test(url)) uses.push('A student doubt');
+  return uses.slice(0, 4);
 }
 
 /* ---------------- admin analytics + backup import helpers ---------------- */
@@ -1364,10 +1401,10 @@ async function allieAnswer(db, doubt, opts) {
   try {
     let result;
     try {
-      result = await allie.ask(cfg, withImage);
+      result = await allie.ask(cfg, withImage, { timeout: cfg.timeout * 1000 });
     } catch (error) {
       if (withImage === messages || !(error.providerStatus >= 400 && error.providerStatus < 500)) throw error;
-      result = await allie.ask(cfg, messages);
+      result = await allie.ask(cfg, messages, { timeout: cfg.timeout * 1000 });
     }
     doubt.messages.push(allie.message('allie', result.text, { model: result.model }));
     doubt.status = 'answered';
@@ -1375,7 +1412,7 @@ async function allieAnswer(db, doubt, opts) {
   } catch (error) {
     doubt.lastError = error.message;
     doubt.messages.push(allie.message('system', allie.COPY.checkFailed, { kind: 'check-failed' }));
-    if (hits.length) doubt.messages.push(allie.message('allie', allie.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
+    if (hits.length && cfg.libraryFallback) doubt.messages.push(allie.message('allie', allie.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
     doubt.messages.push(allie.message('system', allie.COPY.sentToTeacher, { kind: 'sent' }));
     doubt.status = 'sent';
   }

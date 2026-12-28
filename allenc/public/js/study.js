@@ -114,7 +114,7 @@
       ${kind==='tests'?`<h2>Test results</h2>${load('scores',[]).map(t=>`<div class="list-line"><span>${esc(t.date)}</span><b>${esc(t.score)} / ${esc(t.count)}</b></div>`).join('')||app.empty('Completed tests will appear here.')}`:''}`);
   }
   let round=null;
-  function startRound(subjectId) { return begin({kind:state.page==='round'?'practice':state.page,subjectId}); }
+  function startRound(subjectId) { return begin({kind:['round','practice-set'].includes(state.page)?'practice':state.page,subjectId}); }
   // exam limits the round to one paper; returns false when the bank has nothing for it.
   function begin({kind,subjectId,exam,label,limit}) {
     let qs=shuffle(choices(kind).filter(q=>(!subjectId||q.subjectId===subjectId) && (!exam||exam.test(q.exam))));

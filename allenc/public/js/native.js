@@ -323,7 +323,7 @@
         appName: settings.appName,
         tagline: settings.tagline,
         support: settings.support,
-        workspace: settings.workspace,
+        workspace: window.AllenCatalog.publish(settings.workspace),
         requireCode: settings.requireCode,
       },
       subjects: subjects.map(function (s) {
@@ -726,7 +726,7 @@
     if (pathname === '/api/admin/settings' && method === 'POST') {
       requireAdmin();
       var patch = [];
-      if (body.workspace !== undefined) patch.push(['workspace', JSON.stringify(window.AllenCatalog.read(body.workspace))]);
+      if (body.workspace !== undefined) patch.push(['workspace', JSON.stringify(window.AllenCatalog.merge(settingsMap().workspace, body.workspace))]);
       if (body.appName !== undefined) {
         var appName = str(body.appName, 40);
         if (!appName) throw fail(400, 'The app needs a name.');
@@ -778,8 +778,31 @@
       return { ok: true };
     }
 
+    if (pathname === '/api/admin/uploads') {
+      requireAdmin();
+      if (method === 'GET') {
+        var files = typeof bridge.listUploads === 'function' ? parse(bridge.listUploads()).files || [] : [];
+        var haystack = JSON.stringify([DB.all('SELECT thumbnail, notes_url, source_url FROM lectures'), DB.all('SELECT icon FROM subjects'), settingsMap().workspace]);
+        return { files: files.map(function (f) { return { name: f.name, size: f.size, createdAt: f.createdAt, url: '/uploads/' + f.name, used: haystack.indexOf('/uploads/' + f.name) !== -1 ? ['Student app'] : /^doubt-/.test(f.name) ? ['A student doubt'] : [] }; }) };
+      }
+      if (method === 'DELETE') {
+        var gone = (Array.isArray(body.names) ? body.names : []).filter(function (n) { return typeof n === 'string' && /^[\w-]+(?:\.[\w-]+)*$/.test(n); });
+        if (!gone.length) throw fail(400, 'Choose at least one file.');
+        var wiped = parse(bridge.deleteUploads(JSON.stringify(gone)));
+        if (wiped.error) throw fail(400, wiped.error);
+        return { ok: true, removed: gone.length };
+      }
+    }
+
     if (pathname === '/api/admin/lectures/bulk' && method === 'POST') {
       requireAdmin();
+      if (body.action === 'create') {
+        var rows = Array.isArray(body.lectures) ? body.lectures : [];
+        if (!rows.length || rows.length > 200) throw fail(400, 'Add between 1 and 200 classes at a time.');
+        // Check every row before writing, so one bad row never leaves half a timetable.
+        rows.forEach(function (row) { lectureFields(row); });
+        return { ok: true, affected: rows.length, ids: rows.map(function (row) { return saveLecture(row).id; }) };
+      }
       var idsArr = (Array.isArray(body.ids) ? body.ids : []).map(function (v) { return str(v, 80); }).filter(Boolean);
       if (!idsArr.length) throw fail(400, 'Select at least one lecture.');
       var act = str(body.action, 24);
@@ -1060,7 +1083,7 @@
     }, function (error) {
       doubt.lastError = error.message;
       doubt.messages.push(AC.message('system', AC.COPY.checkFailed, { kind: 'check-failed' }));
-      if (hits.length) doubt.messages.push(AC.message('allie', AC.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
+      if (hits.length && cfg.libraryFallback) doubt.messages.push(AC.message('allie', AC.libraryAnswer(question, content, doubt.subjectId), { source: 'library' }));
       doubt.messages.push(AC.message('system', AC.COPY.sentToTeacher, { kind: 'sent' }));
       doubt.status = 'sent';
     });
@@ -1077,9 +1100,12 @@
         if (pathname === '/api/admin/allie' && method === 'GET') return { config: AC.masked(cfg), providers: AC.PROVIDERS, languages: AC.LANGUAGES };
         if (pathname === '/api/admin/allie' && method === 'POST') {
           var next = AC.merge(set.allie, body);
-          if (next.extraHeaders && /^(authorization|host|content-length|connection|transfer-encoding)$/im.test(Object.keys(JSON.parse(next.extraHeaders)).join('\n'))) throw fail(400, 'Authorization and host headers are set by the app and cannot be overridden.');
           setSetting('allie', JSON.stringify(next));
           return { ok: true, config: AC.masked(next) };
+        }
+        if (pathname === '/api/admin/allie/models' && method === 'POST') {
+          return AC.listModels(body.draft ? AC.merge(set.allie, body.draft) : cfg)
+            .then(function (models) { return { ok: true, models: models }; }, function (e) { return { ok: false, error: e.message }; });
         }
         if (pathname === '/api/admin/allie/test' && method === 'POST') {
           var tcfg = body.draft ? AC.merge(set.allie, body.draft) : cfg;

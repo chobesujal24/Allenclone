@@ -39,12 +39,26 @@
   var DEFAULT_RULES = ['Only academic doubts are allowed', 'Misuse of this feature will lead to strict action', 'Chat is private between you & your teacher', 'Ask one doubt at once'];
   var DEFAULTS = {
     enabled: true, provider: 'free', baseUrl: '', model: '', apiKey: '', prompt: '',
-    followUps: 5, teacher: 'Teacher', temperature: 0.4, timeoutSec: 45, maxTokens: 900,
+    followUps: 5, teacher: 'Teacher', temperature: 0.4,
     heroTitle: 'Ask your doubt',
     heroSubtitle: 'Explain your question clearly so we can give a better answer',
     allowAnonymous: true, allowImages: true, defaultLanguage: 'English',
     quickReplies: DEFAULT_QUICK, rules: DEFAULT_RULES,
+    maxTokens: 900, timeout: 45, libraryFallback: true, basePrompt: '',
+    title: 'Allie', placeholder: 'Type, scan or speak your doubt', footnote: 'Allie is AI and can make mistakes',
+    moduleTip: true, moduleTipTitle: 'Module solutions are back!', moduleTipText: 'Type your code and get instant solutions.', moduleSearch: true, morph: true,
   };
+  var TEXTS = { title: 24, placeholder: 60, footnote: 80, moduleTipTitle: 60, moduleTipText: 120 };
+  var FLAGS = ['libraryFallback', 'moduleTip', 'moduleSearch', 'morph'];
+  // Fields added after 1.4, cleaned the same way whether they come from storage or from the form.
+  function extras(cfg, from) {
+    if (from.maxTokens !== undefined) cfg.maxTokens = Math.round(num(from.maxTokens, 900, 100, 8000));
+    if (from.timeout !== undefined) cfg.timeout = Math.round(num(from.timeout, 45, 5, 120));
+    if (from.basePrompt !== undefined) cfg.basePrompt = str(from.basePrompt, 4000);
+    for (var k in TEXTS) if (from[k] !== undefined) cfg[k] = str(from[k], TEXTS[k]) || DEFAULTS[k];
+    FLAGS.forEach(function (f) { if (from[f] !== undefined) cfg[f] = !(from[f] === false || from[f] === 'false' || from[f] === '0' || from[f] === 0); });
+    return cfg;
+  }
   // Small, conservative list: the real app rejects banned words server side.
   var BANNED = ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'dick', 'chutiya', 'madarchod', 'behenchod', 'bhenchod', 'gandu', 'randi', 'bsdk', 'mc', 'bc'];
 
@@ -56,14 +70,6 @@
     if (!isFinite(n)) n = fallback;
     return Math.max(min, Math.min(max, n));
   }
-  /** Optional provider headers as a JSON object string. Invalid JSON is ignored, not saved. */
-  function readHeaders(raw) {
-    if (raw && typeof raw === 'object') { try { return JSON.stringify(raw); } catch (e) { return ''; } }
-    var s = str(raw, 800);
-    if (!s) return '';
-    try { var o = JSON.parse(s); return o && typeof o === 'object' && !Array.isArray(o) ? JSON.stringify(o) : ''; } catch (e) { return ''; }
-  }
-
   function read(raw) {
     var parsed = {};
     if (raw && typeof raw === 'object') parsed = raw;
@@ -81,9 +87,6 @@
     cfg.teacher = str(cfg.teacher, 40) || 'Teacher';
     cfg.followUps = Math.round(num(cfg.followUps, 5, 0, 50));
     cfg.temperature = num(cfg.temperature, 0.4, 0, 1.5);
-    cfg.timeoutSec = Math.round(num(cfg.timeoutSec, 45, 5, 180));
-    cfg.maxTokens = Math.round(num(cfg.maxTokens, 900, 100, 4000));
-    cfg.extraHeaders = readHeaders(parsed.extraHeaders);
     cfg.heroTitle = str(cfg.heroTitle, 60) || DEFAULTS.heroTitle;
     cfg.heroSubtitle = str(cfg.heroSubtitle, 160) || DEFAULTS.heroSubtitle;
     cfg.allowAnonymous = cfg.allowAnonymous !== false && cfg.allowAnonymous !== '0' && cfg.allowAnonymous !== 'false';
@@ -95,7 +98,7 @@
     cfg.rules = Array.isArray(parsed.rules)
       ? parsed.rules.map(function (r) { return str(r, 140); }).filter(Boolean).slice(0, 8)
       : DEFAULT_RULES.slice();
-    return cfg;
+    return extras(cfg, parsed);
   }
   /** Owner-facing view: the key itself never leaves the host. */
   function masked(cfg) {
@@ -113,7 +116,8 @@
       provider: cfg.provider, offline: cfg.provider === 'library',
       heroTitle: cfg.heroTitle, heroSubtitle: cfg.heroSubtitle,
       allowAnonymous: cfg.allowAnonymous, allowImages: cfg.allowImages, defaultLanguage: cfg.defaultLanguage,
-      quickReplies: cfg.quickReplies, rules: cfg.rules,
+      quickReplies: cfg.quickReplies, rules: cfg.rules, title: cfg.title, placeholder: cfg.placeholder, footnote: cfg.footnote,
+      moduleTip: cfg.moduleTip, moduleTipTitle: cfg.moduleTipTitle, moduleTipText: cfg.moduleTipText, moduleSearch: cfg.moduleSearch, morph: cfg.morph,
     };
   }
   function merge(existing, body) {
@@ -135,9 +139,6 @@
     if (body.teacher !== undefined) cfg.teacher = str(body.teacher, 40) || 'Teacher';
     if (body.followUps !== undefined) cfg.followUps = Math.round(num(body.followUps, 5, 0, 50));
     if (body.temperature !== undefined) cfg.temperature = num(body.temperature, 0.4, 0, 1.5);
-    if (body.timeoutSec !== undefined) cfg.timeoutSec = Math.round(num(body.timeoutSec, 45, 5, 180));
-    if (body.maxTokens !== undefined) cfg.maxTokens = Math.round(num(body.maxTokens, 900, 100, 4000));
-    if (body.extraHeaders !== undefined) cfg.extraHeaders = readHeaders(body.extraHeaders);
     if (body.heroTitle !== undefined) cfg.heroTitle = str(body.heroTitle, 60) || DEFAULTS.heroTitle;
     if (body.heroSubtitle !== undefined) cfg.heroSubtitle = str(body.heroSubtitle, 160) || DEFAULTS.heroSubtitle;
     if (body.allowAnonymous !== undefined) cfg.allowAnonymous = isOn(body.allowAnonymous);
@@ -145,6 +146,7 @@
     if (body.defaultLanguage !== undefined && LANGUAGES.indexOf(body.defaultLanguage) !== -1) cfg.defaultLanguage = body.defaultLanguage;
     if (Array.isArray(body.quickReplies)) cfg.quickReplies = body.quickReplies.map(function (q) { return str(q, 80); }).filter(Boolean).slice(0, 8);
     if (Array.isArray(body.rules)) cfg.rules = body.rules.map(function (r) { return str(r, 140); }).filter(Boolean).slice(0, 8);
+    extras(cfg, body);
     if (body.clearKey) cfg.apiKey = '';
     else if (typeof body.apiKey === 'string' && body.apiKey.trim()) cfg.apiKey = str(body.apiKey, 400);
     if (cfg.provider === 'custom' && !cfg.baseUrl) cfg.baseUrl = PROVIDERS.custom.baseUrl;
@@ -155,11 +157,7 @@
     return words.some(function (w) { return BANNED.indexOf(w) !== -1; });
   }
   function endpoint(cfg) {
-    if (cfg.provider === 'free') {
-      if (!cfg.baseUrl) return PROVIDERS.free.baseUrl;
-      var fbase = cfg.baseUrl.replace(/\/+$/, '');
-      return /\/(openai|chat\/completions)$/.test(fbase) ? fbase : fbase + '/chat/completions';
-    }
+    if (cfg.provider === 'free') return PROVIDERS.free.baseUrl;
     var base = (cfg.baseUrl || PROVIDERS.custom.baseUrl).replace(/\/+$/, '');
     return /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
   }
@@ -170,7 +168,7 @@
     ctx = ctx || {};
     var language = LANGUAGES.indexOf(ctx.language) !== -1 ? ctx.language : 'English';
     var lines = [
-      'You are Allie, the friendly AI doubt-solving tutor inside the ' + (ctx.appName || 'ALLEN') + ' study app.',
+      cfg.basePrompt || 'You are Allie, the friendly AI doubt-solving tutor inside the ' + (ctx.appName || 'ALLEN') + ' study app.',
       ctx.course ? 'The student is enrolled in: ' + ctx.course + '.' : '',
       ctx.subject ? 'This doubt is about ' + ctx.subject + '.' : '',
       'Only answer academic questions (school, JEE, NEET, olympiad level). Politely refuse anything else in one sentence.',
@@ -238,11 +236,10 @@
     var started = Date.now();
     var headers = { 'Content-Type': 'application/json' };
     if (cfg.provider === 'custom' && cfg.apiKey) headers.Authorization = 'Bearer ' + cfg.apiKey;
-    if (cfg.provider === 'custom' && cfg.extraHeaders) { try { Object.assign(headers, JSON.parse(cfg.extraHeaders)); } catch (e) { /* saved config is always valid JSON */ } }
-    var body = { model: modelOf(cfg), messages: messages, temperature: cfg.temperature, max_tokens: cfg.maxTokens };
+    var body = { model: modelOf(cfg), messages: messages, temperature: cfg.temperature, max_tokens: cfg.maxTokens || 900 };
     if (cfg.provider === 'free') { body.private = true; body.referrer = 'allenc'; }
     var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = controller ? setTimeout(function () { controller.abort(); }, Math.min(options.timeout || cfg.timeoutSec * 1000, cfg.timeoutSec * 1000)) : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, options.timeout || (cfg.timeout || 45) * 1000) : null;
     return fetchImpl(endpoint(cfg), {
       method: 'POST', headers: headers, body: JSON.stringify(body), signal: controller ? controller.signal : undefined,
     }).then(function (res) {
@@ -267,6 +264,23 @@
       if (timer) clearTimeout(timer);
       throw err;
     });
+  }
+  /** Asks the provider which models the key can use. Resolves an array of model names. */
+  function listModels(cfg, options) {
+    var fetchImpl = (options && options.fetch) || (typeof fetch !== 'undefined' ? fetch : null);
+    if (cfg.provider === 'library') return Promise.resolve([]);
+    if (!fetchImpl) return Promise.reject(new Error('This device cannot reach the AI provider.'));
+    var url = cfg.provider === 'free' ? 'https://text.pollinations.ai/models' : endpoint(cfg).replace(/\/chat\/completions$/, '/models');
+    var headers = cfg.provider === 'custom' && cfg.apiKey ? { Authorization: 'Bearer ' + cfg.apiKey } : {};
+    return fetchImpl(url, { headers: headers }).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        if (!res.ok) throw new Error('AI provider error ' + res.status + (data && data.error ? ': ' + String(data.error.message || data.error).slice(0, 200) : ''));
+        var rows = Array.isArray(data) ? data : (data && (data.data || data.models)) || [];
+        var names = rows.map(function (m) { return typeof m === 'string' ? m : String((m && (m.id || m.name)) || '').replace(/^models\//, ''); }).filter(Boolean);
+        if (!names.length) throw new Error('The provider did not return a model list. Type the model name instead.');
+        return names.sort().slice(0, 400);
+      });
+    }, function (err) { throw new Error('Could not reach the AI provider (' + (err && err.message || 'network error') + ').'); });
   }
   function message(role, text, extra) {
     var m = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), role: role, text: text || '', at: new Date().toISOString() };
@@ -293,7 +307,7 @@
   return {
     PROVIDERS: PROVIDERS, LANGUAGES: LANGUAGES, STATUS: STATUS, COPY: COPY, DEFAULTS: DEFAULTS,
     read: read, masked: masked, publicView: publicView, merge: merge, profane: profane, endpoint: endpoint, modelOf: modelOf,
-    systemPrompt: systemPrompt, history: history, libraryMatches: libraryMatches, libraryAnswer: libraryAnswer, ask: ask,
+    systemPrompt: systemPrompt, history: history, libraryMatches: libraryMatches, libraryAnswer: libraryAnswer, ask: ask, listModels: listModels,
     message: message, summary: summary, studentView: studentView,
   };
 });

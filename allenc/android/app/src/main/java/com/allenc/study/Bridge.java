@@ -220,6 +220,43 @@ final class Bridge {
         }
     }
 
+    /** Every file this app copied into its private uploads folder, newest first. */
+    @JavascriptInterface
+    public String listUploads() {
+        try {
+            JSONArray files = new JSONArray();
+            File[] found = new File(activity.getFilesDir(), "uploads").listFiles(File::isFile);
+            if (found != null) {
+                java.util.Arrays.sort(found, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                for (File file : found) {
+                    if (file.getName().endsWith(".part")) continue;
+                    files.put(new JSONObject().put("name", file.getName()).put("size", file.length())
+                            .put("createdAt", iso(new Date(file.lastModified()))));
+                }
+            }
+            return new JSONObject().put("files", files).toString();
+        } catch (Exception err) {
+            return error(err);
+        }
+    }
+
+    /** namesJson: ["1712-ab.png"]. Only plain names inside the uploads folder are accepted. */
+    @JavascriptInterface
+    public String deleteUploads(String namesJson) {
+        try {
+            JSONArray names = new JSONArray(namesJson == null ? "[]" : namesJson);
+            File dir = new File(activity.getFilesDir(), "uploads").getCanonicalFile();
+            for (int i = 0; i < names.length(); i++) {
+                File target = new File(dir, names.getString(i)).getCanonicalFile();
+                if (!dir.equals(target.getParentFile())) return error("That file is not in the uploads folder.");
+                if (target.isFile() && !target.delete()) return error("Could not delete " + target.getName() + ".");
+            }
+            return "{\"ok\":true}";
+        } catch (Exception err) {
+            return error(err);
+        }
+    }
+
     /** Called by MainActivity after the user picks a file from storage. */
     String copyPickedFile(Uri uri, String kind) {
         File partial = null;
@@ -342,9 +379,13 @@ final class Bridge {
     }
 
     static String nowIso() {
+        return iso(new Date());
+    }
+
+    private static String iso(Date date) {
         SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
         iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-        return iso.format(new Date());
+        return iso.format(date);
     }
 
     static String error(String message) {

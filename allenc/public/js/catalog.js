@@ -32,16 +32,71 @@
     { q: 'Why is a recording missing?', a: 'Offline classes show the recording only after it is attached to the class by the course owner.' },
   ];
 
+  /* How to use ALLEN app: ring icon, themed backdrop and the slides of each story.
+     `card` picks the screen drawn inside the phone; an uploaded image replaces it. */
+  const story = (id, title, color, target, slides) => ({ id, title, color, target, visible: true, image: '', slides: slides.map(([head, text, card]) => ({ title: head, text, card, image: '' })) });
+  const storyCards = ['assigned', 'question', 'planner', 'progress', 'leaderboard', 'mistake', 'flash', 'chat', 'teacher', 'tests', 'rank', 'gain', 'mentor', 'mood', 'timer', 'chapters', 'video', 'notes'];
   const defaultHowToUse = [
-    { id: 'homework', title: 'Homework', color: '#EC4899', glyph: 'HW', summary: 'Track daily practice sheets, classroom tasks and submission deadlines in one place.', tip: 'Check Study Planner every evening to mark completed lessons.', target: '#/planner' },
-    { id: 'practice', title: 'Custom Practice', color: '#A855F7', glyph: '◎', summary: 'Build targeted question sets by subject to hit your weekly practice target.', tip: 'Aim for 50 questions per week to stay at your peak.', target: '#/practice' },
-    { id: 'improvement', title: 'Improvement Book', color: '#10B981', glyph: '↗', summary: 'Every missed question is automatically collected here for focused revision.', tip: 'Answer a missed question correctly once to resolve it.', target: '#/improvement' },
-    { id: 'flashcards', title: 'Flash Cards', color: '#F59E0B', glyph: '⚡', summary: 'Active-recall formula and concept cards for rapid 5-minute revision before tests.', tip: 'Recall the formula mentally before flipping the card.', target: '#/flashcards' },
-    { id: 'doubts', title: 'Doubts', color: '#22C55E', glyph: '?', summary: 'Ask Allie AI by typing, scanning a photo or speaking — or search Module Solutions.', tip: 'Toggle Detailed mode for full step-by-step derivations.', target: '#/doubts' },
-    { id: 'tests', title: 'Tests', color: '#3B82F6', glyph: '✓', summary: 'Review Upcoming, Past and Missed tests with deep Overview, Subject and Chapter analytics.', tip: 'Use "Where can you improve?" to pick up easy marks first.', target: '#/tests' },
-    { id: 'break', title: 'Break', color: '#F97316', glyph: '★', summary: 'Connect with your personal mentor, take a quick mood check-in or schedule counsellor support.', tip: 'Short breaks keep memory retention sharp during long study blocks.', target: '#/break' },
-    { id: 'library', title: 'Library', color: '#8B5CF6', glyph: '▤', summary: 'Browse all subjects, chapters, recorded lectures and saved revision notes.', tip: 'Save important notes for offline reading before exams.', target: '#/library' },
+    story('homework', 'Homework', '#640A3C', '#/planner', [['Get Homework Daily', 'Teachers share homework after class to help you learn better.', 'assigned'], ['Module Questions', 'Solve questions from ALLEN modules for best results', 'question'], ['Stay On Schedule', 'Open Study Planner to see every class and what to revise next.', 'planner']]),
+    story('practice', 'Custom Practice', '#3C0A78', '#/practice', [['Build Your Own Practice', 'Pick a subject and start a set that suits you.', 'question'], ['Hit Your Weekly Target', 'Solve questions every week and watch your accuracy grow.', 'progress'], ['Climb the Leaderboard', 'Compare your practice with your centre and your batch.', 'leaderboard']]),
+    story('improvement', 'Improvement Book', '#064A3C', '#/improvement', [['Every Mistake, One Place', 'Questions you miss are collected here automatically.', 'mistake'], ['Retry Until It Sticks', 'Answer a missed question correctly once to resolve it.', 'question'], ['Walk In Prepared', 'Go through your Improvement Book before every test.', 'progress']]),
+    story('flashcards', 'Flash Cards', '#6B3206', '#/flashcards', [['Revise In Five Minutes', 'Quick cards for formulas and key concepts.', 'flash'], ['Recall, Then Flip', 'Say the answer in your head before you turn the card.', 'flash'], ['Repeat The Tough Ones', 'Cards you miss go to your Improvement Book.', 'mistake']]),
+    story('doubts', 'Doubts', '#1F4D14', '#/doubts', [['Ask Allie Anytime', 'Type, scan or speak your doubt.', 'chat'], ['Step-By-Step Answers', 'Turn on Detailed to see the full solution.', 'chat'], ['Need A Teacher?', 'Send any doubt to your teacher with one tap.', 'teacher']]),
+    story('tests', 'Tests', '#0B2A6B', '#/tests', [['Every Test In One List', 'See upcoming, past and missed tests together.', 'tests'], ['Know Your Rank', 'Open a result for marks, ranks and subject reports.', 'rank'], ['Find Easy Marks', 'See which questions to fix first after each test.', 'gain']]),
+    story('break', 'Break', '#5C3A02', '#/break', [['Talk To Your Mentor', 'Get help with planning, tests and routine.', 'mentor'], ['Check In With Yourself', 'A quick, private mood check whenever you need it.', 'mood'], ['Take A Real Break', 'Short breaks help you remember more.', 'timer']]),
+    story('library', 'Library', '#2E1266', '#/library', [['All Your Chapters', 'Browse every subject and chapter in your course.', 'chapters'], ['Watch At Your Pace', 'Videos resume from where you stopped.', 'video'], ['Save Your Notes', 'Keep important notes on this device for later.', 'notes']]),
   ];
+
+  /* Every fixed sentence on the student screens. Owners override them one by one. */
+  const labelDefs = [
+    ['Study tab', 'study.search', 'Search chapters, videos & more'], ['Study tab', 'study.ongoing', 'Ongoing Topics'], ['Study tab', 'study.browse', 'Browse'],
+    ['Study tab', 'study.continue', 'Continue learning'], ['Study tab', 'study.videos', 'VIDEOS'], ['Study tab', 'study.practice', 'Practice More'], ['Study tab', 'study.revise', 'Revise Now'],
+    ['Tests tab', 'tests.title', 'Your tests'], ['Tests tab', 'tests.all', 'View all'], ['Tests tab', 'tests.upcoming', 'Upcoming'], ['Tests tab', 'tests.past', 'Past Tests'], ['Tests tab', 'tests.missed', 'Missed Tests'],
+    ['Tests tab', 'tests.strip', 'Results are out'], ['Tests tab', 'tests.waiting', 'Result awaited'], ['Tests tab', 'tests.syllabus', 'View Syllabus'], ['Tests tab', 'tests.again', 'Re-attempt'], ['Tests tab', 'tests.result', 'View Result'],
+    ['Tests tab', 'tests.missedTag', 'MISSED TEST'], ['Tests tab', 'tests.noneUpcoming', 'You have no upcoming tests'], ['Tests tab', 'tests.nonePast', 'You have no past tests'], ['Tests tab', 'tests.noneMissed', 'You have no missed tests'], ['Tests tab', 'tests.noneNote', 'Tests will appear once admin schedules them'],
+    ['Tests tab', 'tests.report', 'Test Performance Report'], ['Tests tab', 'tests.reportSub', 'Based on your recent tests'], ['Tests tab', 'tests.reportFoot', 'See where you’re gaining marks and *topics to improve*'],
+    ['Tests tab', 'tests.mock', '*Mock* Test zone'], ['Tests tab', 'tests.improvement', 'Improvement Book'], ['Tests tab', 'tests.pyq', 'PYQ Solutions'],
+    ['Missed test', 'missed.title', 'Looks like you missed this test'], ['Missed test', 'missed.text', 'Students who take the test regularly see up to *20% improvement* in score'], ['Missed test', 'missed.button', 'Answer key'],
+    ['Test result', 'result.average', 'Class average'], ['Test result', 'result.solution', 'View test solution'], ['Test result', 'result.summary', 'Marks Summary'], ['Test result', 'result.answered', 'You’ve answered {n}% questions correctly'],
+    ['Test result', 'result.correct', 'Correct'], ['Test result', 'result.incorrect', 'Incorrect'], ['Test result', 'result.unattempted', 'Unattempted'], ['Test result', 'result.improve', 'Where can you improve?'],
+    ['Test result', 'result.easy', 'Most students answer these Q.s correctly, allows you to earn quick marks.'], ['Test result', 'result.medium', 'Don’t miss out, attempting these will significantly boost your score.'], ['Test result', 'result.hard', 'Solving these Q.s will set you apart from other students'],
+    ['Test result', 'result.leaderboard', 'Leaderboard'], ['Test result', 'result.low', 'Low scoring topics'], ['Test result', 'result.lowNote', 'Topics where you scored < 40% and have subject weightage > 5%'], ['Test result', 'result.remaining', 'Remaining topics in the test'],
+    ['Rank and result status', 'rank.calculating', 'Rank is being calculated'], ['Rank and result status', 'rank.calculatingNote', 'Your rank will appear here once every paper has been checked.'],
+    ['Rank and result status', 'result.pending', 'Your result is being prepared'], ['Rank and result status', 'result.pendingNote', 'Your marks will appear here once your paper has been checked.'],
+    ['Custom Practice', 'practice.subtitle', 'Your progress'], ['Custom Practice', 'practice.total', 'TOTAL PRACTICED'], ['Custom Practice', 'practice.subjects', 'SUBJECT-WISE ACCURACY'], ['Custom Practice', 'practice.weekly', 'Weekly Progress'], ['Custom Practice', 'practice.weeks', 'Last 6 weeks'],
+    ['Custom Practice', 'practice.left', 'left to complete this week’s target'], ['Custom Practice', 'practice.done', 'This week’s target is complete'], ['Custom Practice', 'practice.board', 'Leaderboard'], ['Custom Practice', 'practice.refresh', 'Ranks update every 1 hr'],
+    ['Custom Practice', 'practice.refreshInfo', 'You earn one point for every question you answer in practice. Questions you answer now are added straight away.'], ['Custom Practice', 'practice.cta', 'Keep going, practice more'], ['Custom Practice', 'practice.live', 'students practiced in last 30 minutes'],
+    ['Break tab', 'break.title', 'Guidance and Support'], ['Break tab', 'break.mentors', 'Talk to your mentors'], ['Break tab', 'break.recharge', 'Recharge and reset'], ['Break tab', 'break.rechargeNote', 'Take a moment for yourself. Your well being matters'],
+    ['Break tab', 'break.survey', 'Mental health survey'], ['Break tab', 'break.surveyNote', 'Quick & anonymous'], ['Break tab', 'break.help', 'Professional help'], ['Break tab', 'break.helpNote', 'Schedule a call with counsellor'],
+    ['Break tab', 'break.friend', 'Help a friend'], ['Break tab', 'break.friendNote', 'Provide anonymous support.'], ['Break tab', 'break.history', 'Past mental health related activities'],
+    ['Home', 'home.how', 'How to use ALLEN app'], ['Home', 'home.newKicker', 'INTRODUCING'], ['Home', 'home.newTitle', 'New ALLIE'], ['Home', 'home.newButton', 'Try it now'],
+    ['Legal pages', 'legal.terms', 'This is a private study library run by your course owner. Lessons, tests and notes are for enrolled students only. Keep your access code to yourself.\n\nThe ALLEN name and artwork belong to their owners. This app is not an official ALLEN service.', 1],
+    ['Legal pages', 'legal.privacy', 'Watch progress and doubts are stored in this installation’s database. Saved notes, practice history, leaves, mood check-ins and detail edits stay on this device.\n\nWhen you ask Allie, your question and any photo are sent to the AI provider the course owner has chosen. Counsellor requests are sent to the course owner with your name; “Help a friend” notes are sent without it.', 1],
+  ];
+  const labelText = Object.fromEntries(labelDefs.map(([, key, text]) => [key, text]));
+
+  /* Artwork the owner can replace. Names match /assets/art/<name>.webp unless noted. */
+  const artwork = [
+    ['avatar', 'Student photo', 'Your Profile'], ['mentor', 'Mentor photo', 'Break tab'], ['missed', 'Missed test', 'Missed test screen'], ['no-tests', 'No tests', 'Your tests, empty'],
+    ['refer-students', 'Referral, students', 'Home banner'], ['refer-gift', 'Referral, gift', 'Home banner'], ['climber', 'Result, climber', 'Test result'],
+    ['mood', 'Mental health survey', 'Break tab'], ['counsellor', 'Professional help', 'Break tab'], ['friend', 'Help a friend', 'Break tab'],
+    ['book-chemistry', 'Chemistry book', 'Study tab'], ['book-maths', 'Maths book', 'Study tab'], ['book-physics', 'Physics book', 'Study tab'],
+    ['how-homework', 'Story ring, Homework', 'Home'], ['how-practice', 'Story ring, Custom Practice', 'Home'], ['how-improvement', 'Story ring, Improvement Book', 'Home'], ['how-flashcards', 'Story ring, Flash Cards', 'Home'], ['how-doubts', 'Story ring, Doubts', 'Home'],
+    ['medal-1', 'Gold medal', 'Leaderboards'], ['medal-2', 'Silver medal', 'Leaderboards'], ['medal-3', 'Bronze medal', 'Leaderboards'],
+    ['notice-announcement', 'Announcement icon', 'Noticeboard'], ['notice-general', 'General icon', 'Noticeboard'], ['exam', 'Exam emblem', 'PYQ Solutions'], ['set-square', 'Improvement Book, Maths', 'Tests tab'], ['mock-tests', 'Mock Tests tile', 'Study tab'],
+  ];
+  const coverArt = [['/assets/art/physics-track.webp', 'Physics track'], ['/assets/art/maths-graph.webp', 'Maths graph'], ['/assets/art/chemistry-atom.webp', 'Chemistry atom'], ['/assets/art/functions.webp', 'Functions'], ['/assets/art/pblock.webp', 'P-Block']];
+
+  const defaultTimetable = [
+    { subjectId: 'sub_physics', title: 'OFFLINE PHYSICS CLASS', faculty: 'Neeraj Kumar', start: '08:00', end: '09:30', classType: 'offline', thumbnail: '/assets/art/physics-track.webp' },
+    { subjectId: 'sub_maths', title: 'OFFLINE MATH CLASS', faculty: 'Shitesh Srivastava', start: '09:45', end: '11:15', classType: 'live', thumbnail: '/assets/art/maths-graph.webp' },
+    { subjectId: 'sub_chemistry', title: 'OFFLINE CHEMISTRY CLASS', faculty: 'Daya Shankar Chaudhary', start: '11:30', end: '13:00', classType: 'recorded', thumbnail: '/assets/art/chemistry-atom.webp' },
+  ];
+  // Starting numbers are added to what the student really answers on the device.
+  const defaultPractice = { base: [{ subjectId: 'sub_chemistry', correct: 4, incorrect: 3 }], weeks: [0, 0, 0, 0, 0], weekDone: 0, campus: 'PIONEER HEIGHTS CAMPUS', rankStatus: 'published', entries: [], showLive: true, liveCount: 1110 };
+  const defaultImprovement = { title: 'Straight Line', resolved: 0, total: 5 };
+  const defaultSections = { report: true, mock: true, improvement: true, pyq: true };
+  const defaultExams = ['JEE MAINS', 'JEE ADVANCED', 'BITSAT'];
 
   const topic = (name, scored, max, correct, incorrect, subtopics) => ({ name, scored, max, correct, incorrect, unattempted: max / 4 - correct - incorrect, subtopics });
   const paper = (id, dateLabel, fullDate, status, rest = {}) => ({
@@ -168,6 +223,8 @@
     ongoingTopics: defaultOngoing,
     completedChapters: ['chap_phy_1', 'chap_phy_4', 'chap_phy_5', 'chap_chem_4', 'chap_chem_5', 'chap_chem_3', 'chap_math_4', 'chap_math_2'],
     testsCatalog: defaultTests,
+    homeTestTab: 'upcoming', testSections: defaultSections, mockExams: defaultExams, improvementCard: defaultImprovement,
+    practiceBoard: defaultPractice, timetable: defaultTimetable, modules: [], labels: {}, images: {},
     pyqPapers: defaultPyqPapers,
     notices: defaultNotices,
     personalDetails: defaultPersonal,
@@ -182,6 +239,31 @@
 
   const clean = (text, n = 100) => typeof text === 'string' ? text.trim().slice(0, n) : '';
   const bool = (v, fallback = true) => v === undefined ? fallback : (v === true || v === 1 || v === '1' || v === 'true');
+  const num = (v, d = 0, lo = -99999, hi = 99999) => { const n = v === null || v === undefined || (typeof v === 'string' && !v.trim()) ? NaN : Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const whole = (v, d = 0, lo = 0, hi = 99999) => Math.round(num(v, d, lo, hi));
+  const link = (v, n = 500) => (/^(https?:\/\/|\/(uploads|assets)\/)[^\s"'<>\\]+$/i.test(v || '') ? clean(v, n) : '');
+  const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
+  const clock = (v, d = '') => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v || '') ? v : d);
+  const RANK_STATES = ['published', 'calculating', 'hidden'];
+
+  /* Test dates are stored as YYYY-MM-DD; the two printed forms follow the app: 27 Dec / 27th Dec,2026. */
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const two = n => String(n).padStart(2, '0');
+  const ordinal = d => (d % 100 > 10 && d % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][d % 10] || 'th');
+  const dates = {
+    iso(text) {
+      const t = clean(text, 40);
+      if (/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(t)) return t;
+      const m = /(\d{1,2})(?:st|nd|rd|th)?[\s,-]+([A-Za-z]{3})[A-Za-z]*[\s,.-]*(\d{4})/.exec(t);
+      const at = m ? MONTHS.findIndex(x => x.toLowerCase() === m[2].toLowerCase()) : -1;
+      return at >= 0 && Number(m[1]) >= 1 && Number(m[1]) <= 31 ? `${m[3]}-${two(at + 1)}-${two(Number(m[1]))}` : '';
+    },
+    label(iso) { const [, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]}`; },
+    full(iso) { const [y, m, d] = iso.split('-').map(Number); return `${d}${ordinal(d)} ${MONTHS[m - 1]},${y}`; },
+  };
+  /** The formula behind every percentile on the reference result: rank 212 of 219 is 3.65. */
+  const percentile = (rank, total) => (rank > 0 && total > 0 && rank <= total ? ((total - rank + 1) / total * 100).toFixed(2) : '');
+
   const presets = (list, fallback) => {
     if (!Array.isArray(list)) return fallback.slice();
     const nums = list.map(n => Math.max(1, Math.min(240, parseInt(n, 10) || 0))).filter(Boolean).slice(0, 4);
@@ -253,35 +335,79 @@
     })).filter(n => n.title);
   }
 
+  const cleanTopic = t => ({ name: clean(t?.name, 90), scored: num(t?.scored), max: num(t?.max, 0, 0), correct: whole(t?.correct), incorrect: whole(t?.incorrect), unattempted: whole(t?.unattempted), subtopics: list(t?.subtopics, 20).map(v => clean(v, 90)).filter(Boolean) });
+  const cleanTopics = rows => list(rows, 30).map(cleanTopic).filter(t => t.name);
+  const cleanRanks = rows => list(rows, 10).map(r => ({ label: clean(r?.label, 32) || 'Rank', rank: whole(r?.rank), total: whole(r?.total), percentile: clean(String(r?.percentile ?? ''), 8), ...(r?.pending ? { pending: true } : {}) }));
+  function cleanSubjectReport(s, i) {
+    const name = clean(s?.name, 24) || clean(s?.label, 24).toUpperCase() || `SUBJECT ${i + 1}`;
+    return {
+      id: clean(s?.id, 40) || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, label: clean(s?.label, 24) || name, theme: ['teal', 'purple', 'indigo', 'green'].includes(s?.theme) ? s.theme : 'indigo',
+      score: num(s?.score), maxScore: whole(s?.maxScore, 100, 1), classAvg: num(s?.classAvg), rank: whole(s?.rank), total: whole(s?.total), percentile: clean(String(s?.percentile ?? ''), 8), accuracy: whole(s?.accuracy, 0, 0, 100),
+      correct: whole(s?.correct), correctMarks: num(s?.correctMarks), incorrect: whole(s?.incorrect), incorrectMarks: num(s?.incorrectMarks), unattempted: whole(s?.unattempted),
+      improvements: list(s?.improvements, 6).map(g => ({ gain: num(g?.gain), count: whole(g?.count), level: clean(g?.level, 16) || 'Easy' })),
+      lowTopics: cleanTopics(s?.lowTopics), remainingTopics: cleanTopics(s?.remainingTopics),
+      ...(Array.isArray(s?.ranks) && s.ranks.length ? { ranks: cleanRanks(s.ranks) } : {}), ...(link(s?.solutionUrl) ? { solutionUrl: link(s.solutionUrl) } : {}),
+    };
+  }
   function cleanTests(raw) {
-    if (!Array.isArray(raw)) return JSON.parse(JSON.stringify(defaultTests));
-    return raw.slice(0, 40).map((t, i) => ({
-      id: clean(t?.id, 50) || `test_${i + 1}`,
-      title: clean(t?.title, 80) || 'MINOR TEST',
-      dateLabel: clean(t?.dateLabel, 24) || '27 Dec',
-      fullDate: clean(t?.fullDate, 40) || clean(t?.dateLabel, 24) || '27th Dec, 2026',
-      durationMin: Math.max(10, Math.min(600, parseInt(t?.durationMin, 10) || 180)),
-      mode: clean(t?.mode, 20) || 'Offline',
-      paperType: clean(t?.paperType, 32) || 'Main Test',
-      status: ['upcoming', 'attempted', 'missed'].includes(t?.status) ? t.status : 'attempted',
-      resultsOut: bool(t?.resultsOut, true),
-      syllabus: clean(t?.syllabus, 500),
-      solutionUrl: /^(https?:\/\/|\/(uploads|assets)\/)/i.test(t?.solutionUrl || '') ? clean(t.solutionUrl, 500) : '',
-      score: Number.isFinite(Number(t?.score)) ? Number(t.score) : 0,
-      maxScore: Math.max(1, Number.isFinite(Number(t?.maxScore)) ? Number(t.maxScore) : 300),
-      classAvg: Number.isFinite(Number(t?.classAvg)) ? Number(t.classAvg) : 0,
-      accuracy: Math.max(0, Math.min(100, Number.isFinite(Number(t?.accuracy)) ? Number(t.accuracy) : 0)),
-      summary: t?.summary && typeof t.summary === 'object' ? {
-        correct: Math.max(0, parseInt(t.summary.correct, 10) || 0),
-        correctMarks: Number.isFinite(Number(t.summary.correctMarks)) ? Number(t.summary.correctMarks) : 0,
-        incorrect: Math.max(0, parseInt(t.summary.incorrect, 10) || 0),
-        incorrectMarks: Number.isFinite(Number(t.summary.incorrectMarks)) ? Number(t.summary.incorrectMarks) : 0,
-        unattempted: Math.max(0, parseInt(t.summary.unattempted, 10) || 0),
-      } : { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 0 },
-      ranks: Array.isArray(t?.ranks) ? t.ranks.slice(0, 8) : [],
-      subjects: Array.isArray(t?.subjects) ? t.subjects.slice(0, 6) : [],
-      leaderboard: Array.isArray(t?.leaderboard) ? t.leaderboard.slice(0, 20) : [],
-    }));
+    if (!Array.isArray(raw)) raw = JSON.parse(JSON.stringify(defaultTests));
+    const seen = new Set();
+    return raw.slice(0, 120).map((t, i) => {
+      let id = clean(t?.id, 50).replace(/[^\w-]/g, '') || `test_${i + 1}`;
+      while (seen.has(id)) id = `${id.slice(0, 44)}_${i + 1}`;
+      seen.add(id);
+      const date = dates.iso(t?.date) || dates.iso(t?.fullDate);
+      const dateLabel = clean(t?.dateLabel, 24) || (date ? dates.label(date) : '');
+      return {
+        id, title: clean(t?.title, 80) || 'MINOR TEST', date, time: clock(t?.time),
+        dateLabel, fullDate: clean(t?.fullDate, 40) || (date ? dates.full(date) : dateLabel),
+        durationMin: whole(t?.durationMin, 180, 5, 600), mode: clean(t?.mode, 20) || 'Offline', paperType: clean(t?.paperType, 32) || 'Main Test',
+        status: ['upcoming', 'attempted', 'missed'].includes(t?.status) ? t.status : 'attempted', visible: bool(t?.visible, true),
+        resultsOut: bool(t?.resultsOut, true), stripText: clean(t?.stripText, 48),
+        rankStatus: RANK_STATES.includes(t?.rankStatus) ? t.rankStatus : 'published', rankMessage: clean(t?.rankMessage, 120),
+        syllabus: clean(t?.syllabus, 1500), solutionUrl: link(t?.solutionUrl), answerKeyUrl: link(t?.answerKeyUrl),
+        score: num(t?.score), maxScore: whole(t?.maxScore, 300, 1), classAvg: num(t?.classAvg), accuracy: whole(t?.accuracy, 0, 0, 100),
+        summary: { correct: whole(t?.summary?.correct), correctMarks: num(t?.summary?.correctMarks), incorrect: whole(t?.summary?.incorrect), incorrectMarks: num(t?.summary?.incorrectMarks), unattempted: whole(t?.summary?.unattempted) },
+        ranks: cleanRanks(t?.ranks), subjects: list(t?.subjects, 8).map(cleanSubjectReport),
+        leaderboard: list(t?.leaderboard, 50).map(r => ({ rank: whole(r?.rank), name: clean(r?.name, 60) || 'Student', score: num(r?.score), ...(r?.medal ? { medal: clean(r.medal, 10) } : {}), ...(r?.isYou ? { isYou: true } : {}) })),
+      };
+    });
+  }
+  function cleanStories(raw) {
+    if (!Array.isArray(raw)) return JSON.parse(JSON.stringify(defaultHowToUse));
+    return raw.slice(0, 16).map((h, i) => {
+      const base = defaultHowToUse.find(d => d.id === h?.id) || {};
+      const slides = Array.isArray(h?.slides) && h.slides.length ? h.slides : base.slides || [{ title: clean(h?.title, 40), text: clean(h?.summary, 160), card: 'assigned' }];
+      return {
+        id: clean(h?.id, 30).replace(/[^\w-]/g, '') || `story_${i + 1}`, title: clean(h?.title, 32) || base.title || 'Story',
+        color: Array.isArray(h?.slides) && /^#[0-9a-f]{6}$/i.test(h?.color) ? h.color : base.color || '#0B2A6B', target: /^#\/[a-z-]+/.test(h?.target || '') ? clean(h.target, 80) : base.target || '#/home', visible: bool(h?.visible, true), image: link(h?.image),
+        slides: slides.slice(0, 8).map(s => ({ title: clean(s?.title, 48), text: clean(s?.text, 160), card: storyCards.includes(s?.card) ? s.card : 'assigned', image: link(s?.image) })).filter(s => s.title || s.image),
+      };
+    }).filter(h => h.slides.length);
+  }
+  function cleanPractice(raw) {
+    const p = raw && typeof raw === 'object' ? raw : defaultPractice;
+    const weeks = list(p.weeks, 5).map(v => whole(v)); while (weeks.length < 5) weeks.unshift(0);
+    return {
+      base: list(p.base, 12).map(b => ({ subjectId: clean(b?.subjectId, 60), correct: whole(b?.correct), incorrect: whole(b?.incorrect) })).filter(b => b.subjectId),
+      weeks, weekDone: whole(p.weekDone), campus: clean(p.campus, 60), rankStatus: RANK_STATES.includes(p.rankStatus) ? p.rankStatus : 'published',
+      entries: list(p.entries, 100).map((e, i) => ({ id: clean(e?.id, 40) || `lb_${i + 1}`, name: clean(e?.name, 60), campus: clean(e?.campus, 60), group: ['centre', 'batch', 'both'].includes(e?.group) ? e.group : 'both', week: whole(e?.week), last: whole(e?.last) })).filter(e => e.name),
+      showLive: bool(p.showLive, true), liveCount: whole(p.liveCount, 0),
+    };
+  }
+  const cleanTimetable = raw => (Array.isArray(raw) ? raw : defaultTimetable).slice(0, 12).map(s => ({
+    subjectId: clean(s?.subjectId, 60), title: clean(s?.title, 160), faculty: clean(s?.faculty, 80), start: clock(s?.start, '08:00'), end: clock(s?.end, '09:30'),
+    classType: ['offline', 'live', 'recorded'].includes(s?.classType) ? s.classType : 'offline', thumbnail: link(s?.thumbnail),
+  })).filter(s => s.title && s.subjectId);
+  function cleanLabels(raw) {
+    const out = {};
+    for (const [, key, text, long] of labelDefs) { const v = clean(raw?.[key], long ? 4000 : 200); if (v && v !== text) out[key] = v; }
+    return out;
+  }
+  function cleanImages(raw) {
+    const out = {};
+    for (const [name] of artwork) { const v = link(raw?.[name]); if (v) out[name] = v; }
+    return out;
   }
 
   function read(input) {
@@ -348,15 +474,7 @@
       leaveNote: clean(x.leaveNote, 240) || defaults.leaveNote,
       focusPresets: presets(x.focusPresets, defaults.focusPresets),
       breakPresets: presets(x.breakPresets, defaults.breakPresets),
-      howToUse: readOrdered(x.howToUse, defaultHowToUse, (item, base) => ({
-        id: base.id,
-        title: (item && clean(item.title, 28)) || base.title,
-        color: (item && /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : base.color),
-        glyph: (item && clean(item.glyph, 4)) || base.glyph,
-        summary: (item && clean(item.summary, 240)) || base.summary,
-        tip: (item && clean(item.tip, 180)) || base.tip,
-        target: (item && /^#\/[a-z0-9/_-]+$/i.test(item.target || '') ? clean(item.target, 60) : base.target),
-      })),
+      howToUse: cleanStories(input?.howToUse),
       referral: {
         headline: clean(refRaw.headline, 60) || defaultReferral.headline,
         ribbon: clean(refRaw.ribbon, 30) || defaultReferral.ribbon,
@@ -373,6 +491,15 @@
       ongoingTopics,
       completedChapters: (Array.isArray(x.completedChapters) ? x.completedChapters : []).map(v => clean(v, 60)).filter(Boolean).slice(0, 1000),
       testsCatalog: cleanTests(input?.testsCatalog),
+      homeTestTab: ['upcoming', 'past', 'missed'].includes(x.homeTestTab) ? x.homeTestTab : 'upcoming',
+      testSections: Object.fromEntries(Object.keys(defaultSections).map(k => [k, bool(x.testSections?.[k], true)])),
+      mockExams: Array.isArray(x.mockExams) ? x.mockExams.map(v => clean(v, 24)).filter(Boolean).slice(0, 9) : defaultExams.slice(),
+      improvementCard: { title: clean(x.improvementCard?.title, 60), resolved: whole(x.improvementCard?.resolved), total: whole(x.improvementCard?.total) },
+      practiceBoard: cleanPractice(input?.practiceBoard),
+      timetable: cleanTimetable(input?.timetable),
+      modules: list(x.modules, 500).map(m => ({ code: clean(m?.code, 40), title: clean(m?.title, 120), answer: clean(m?.answer, 2000), url: link(m?.url) })).filter(m => m.code && (m.answer || m.url)),
+      labels: cleanLabels(x.labels),
+      images: cleanImages(x.images),
       pyqPapers,
       notices: cleanNotices(input?.notices),
       personalDetails: cleanPersonal(input?.personalDetails),
@@ -391,7 +518,23 @@
       })).filter(q => q.id && q.subjectId && q.prompt && q.options.length >= 2),
     };
   }
-  const catalog = { read, defaults, toolArt, profileMeta };
+  /** Saves only the keys an editor sends; everything else in the document stays as it was. */
+  function merge(current, patch) {
+    if (typeof patch === 'string') { try { patch = JSON.parse(patch); } catch { patch = {}; } }
+    return read({ ...read(current), ...(patch && typeof patch === 'object' ? patch : {}) });
+  }
+  /** What students receive: hidden tests stay out, and so do marks or ranks the owner has not released. */
+  function publish(raw) {
+    const doc = read(raw);
+    const noRank = s => ({ ...s, rank: 0, total: 0, percentile: '', ...(s.ranks ? { ranks: [] } : {}) });
+    doc.testsCatalog = doc.testsCatalog.filter(t => t.visible).map(t => {
+      if (t.status !== 'attempted' || t.resultsOut === false) return { ...t, score: 0, classAvg: 0, accuracy: 0, summary: { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 0 }, ranks: [], subjects: [], leaderboard: [] };
+      return t.rankStatus === 'published' ? t : { ...t, ranks: t.ranks.map(r => ({ label: r.label, rank: 0, total: 0, percentile: '' })), subjects: t.subjects.map(noRank), leaderboard: [] };
+    });
+    doc.howToUse = doc.howToUse.filter(h => h.visible);
+    return JSON.stringify(doc);
+  }
+  const catalog = { read, merge, publish, defaults, toolArt, profileMeta, dates, percentile, labelDefs, labelText, artwork, coverArt, storyCards };
   if (typeof module !== 'undefined' && module.exports) module.exports = catalog;
   else global.AllenCatalog = catalog;
 })(globalThis);
