@@ -1,0 +1,119 @@
+# Allenclone (`ALLEN` 1.5 · Private Study App & Standalone Android APK)
+
+> **For AI coding agents:** Read this file completely before editing any code. Do **not** assume earlier blueprint prompts or refactors are unfinished—everything listed under **Completed Work** is already implemented and working in `allenc/`. Only modify what the current user prompt specifically asks for.
+
+---
+
+## 1. Architecture & Single-Codebase Rule
+
+This repository uses a **single-codebase Web/PWA + zero-dependency Android WebView shell** architecture:
+
+* **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the owner Admin Panel (`/admin` and `/admin.html`).
+* **Android APK (`allenc/android/`):** Pure Java Android `WebView` + local loopback server (`LocalServer.java`) + on-device SQLite (`Db.java`) + native file/permission bridge (`Bridge.java`, `MainActivity.java`).
+  * `allenc/android/app/build.gradle` automatically copies `allenc/public/` → `assets/www` and `allenc/lib/schema.sql` → `assets/schema.sql` via the `syncWebApp` task.
+  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.5.0"`, `versionCode 6`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
+  * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.5-debug.apk` and `ALLEN-1.5-preview.apk`.
+* **No cloud sync:** The Node server and Android APK run completely independently with their own local SQLite databases.
+
+---
+
+## 2. Ground-Truth Repository Map
+
+```text
+Allenclone/
+├── README.md                          # This file (AI & developer ground truth)
+├── .github/workflows/build-apk.yml    # Builds ALLEN-1.5-debug.apk & ALLEN-1.5-preview.apk
+└── allenc/
+    ├── server.js                      # Node 22 HTTP + API server
+    ├── package.json                   # npm start / npm test
+    ├── Dockerfile                     # Creates data/ and uploads/ at runtime
+    ├── README.md                      # Detailed v1.2–v1.5 technical & admin docs
+    ├── UI-PARITY.md                   # Headless browser measurements & visual checks
+    ├── REFERENCE-CHECK.md             # Reference APK inspection notes
+    ├── lib/                           # schema.sql, db.js, store.js, auth.js, seed.js
+    ├── android/                       # Gradle project (MainActivity, Bridge, Db, LocalServer + mipmap icons)
+    ├── public/
+    │   ├── index.html                 # Student app shell
+    │   ├── admin.html                 # Owner admin panel
+    │   ├── manifest.webmanifest / sw.js
+    │   ├── css/                       # shell.css, app.css, allie.css, screens.css, practice.css, motion.css, admin.css
+    │   ├── js/                        # Student: catalog, seed-data, allie-core, native, app, motion, study, allie, screens, practice, stories, shell, hls, vendor/lottie.min.js
+    │   │                              # Admin: workspace, admin-kit, admin-tests, admin-schedule, admin-screens, admin, admin-allie
+    │   └── assets/
+    │       ├── art/                   # 34 real 3×-upscaled ALLEN crops + APK Allie PNGs (DO NOT REPLACE)
+    │       ├── fonts/                 # 4 Plus Jakarta Sans TTF weights (regular, medium, semibold, bold)
+    │       ├── img/                   # Brand SVGs + 5 PNG app icons (allen-round, icon-192/512, maskable, apple-touch)
+    │       ├── lottie/                # 3 extracted Lottie JSONs (Allie thinking, new chat, upload loader)
+    │       ├── extra/                 # 107 extracted UI vector SVGs
+    │       ├── subjects/              # 33 filled + outline subject SVGs
+    │       ├── ui/                    # 23 core nav/UI SVGs
+    │       └── lessons/               # 5 sample lesson files (units.mp4/pdf/png, functions.mp4, backbonding.mp4)
+    ├── tests/                         # native-backend.js, native-ui.js, native-admin.js, partial-put.js, owner-tools.js
+    └── tools/                         # verify-flows.js, verify-apk.js, verify-admin.js, verify-blueprint.js, capture-screens.js
+```
+
+---
+
+## 3. Completed Work & Prompts Already Done (Do NOT Redo)
+
+### Core Engineering & Bug Fixes (v1.2 — DONE)
+* Removed legacy Android `DarkActionBar` (`themes.xml` uses `NoActionBar` + edge-to-edge styling); zero fake OS status bars in HTML.
+* Fixed Android cold-launch origin-reset data loss (student session, watch progress, theme, and Allie settings persist in SQLite across port changes and Activity recreation).
+* Moved Android file picker copy (`copyPickedFile()`) off the main UI thread to prevent ANRs on large videos.
+* Fixed `server.js` partial `PUT` toggles (`{ visible }`, `{ published }`), Android `/api/admin/data` handling, `/admin` & `/admin.html` Back-to-app routing, and `Dockerfile` build without gitignored `data/`.
+
+### Allie AI & APK Extraction (v1.3 — DONE)
+* Full Allie AI doubt solver backed by SQLite `doubts` table, Lottie thinking animation, configurable providers (OpenAI-compatible API key, free wrapper, offline library fallback), teacher inbox, quick replies, and ratings.
+* Extracted real `Plus Jakarta Sans` fonts, icons, Lottie files, and brand assets from the reference APK.
+
+### Blueprint Prompt Pack 1 — `allenclone_1to1_blueprint` (v1.4 — ALL 8 CATEGORIES DONE)
+* **`00_global_shell_and_animations`:** Dark-first palette + Light Mode (`App Theme` toggle), floating split-pill bottom nav, skeleton shimmers, push/pop transitions.
+* **`01_home_tab`:** Expandable `WHAT'S NEW` Allie hero drawer, course/batch chips + `Change course`, exact 7 Quick Actions squircle tiles, teal Custom Practice hero, Schedule carousel, Your Tests tabs, How to Use carousel, Referral & Learning Tablet promo banners.
+* **`02_study_planner_and_class_detail`:** 7-day horizontal Study Planner week strip + time-slotted cards; Class Detail with conditional player (clean dark body when offline / no recording).
+* **`03_study_tab_and_chapters`:** Study tab (Search, Ongoing Topics, 3 subject gradient tiles, Continue learning, Practice More, Revise Now) + Chemistry/Maths/Physics chapter lists with completion badges.
+* **`04_allie_ai_doubt_solver`:** Allie landing, Module solutions banner, Detailed toggle, keyboard-focused state, full chat screen, TTS, feedback, `My Doubts`.
+* **`05_tests_and_result_analytics`:** Tests tab (`Test Performance Report`, `Mock Test zone`, `Improvement Book`, `PYQ Solutions`), full `Your tests` list with Status/Mode filters, Missed Test (`Answer key`), and full `Test Result` analytics (`Overview`, `Subjects`, `Chapters`, swipeable rank cards, `Where can you improve?`, `Leaderboard`).
+* **`06_break_wellbeing_and_mentorship`:** Personal Mentor card with call action, Mental health survey, Professional help, Help a friend, past activities.
+* **`07_profile_personal_noticeboard_settings`:** Profile card + App Theme switch + full menu rows, editable Personal Details + Batch cards, Noticeboard with `IMPORTANT` pills + PDF chips, Settings with app permission toggles + account actions.
+
+### Blueprint Prompt Pack 2 — `allenclone_v15_animations_and_missed_screens` (v1.5 — ALL 5 CATEGORIES DONE)
+* **`01_allie_mascot_and_pill_animations`:** 18s 4-stage Allie idle morph loop (diamond → headphones → waveform → halo) + auto-folding `My Doubts` pill (`motion.js`, `motion.css`).
+* **`02_navbar_and_tab_icon_animations`:** Active tab spring pop, center Allie diamond glow/lift, Break icon 3D `rotateY` flip.
+* **`03_custom_practice_progress_screen`:** Complete Custom Practice (`Your progress`) screen at `#/practice` (`practice.js`, `practice.css`) with Total Practiced hero, Subject-wise Accuracy, 6-week timeline, Leaderboard (`My Centre`, `My Batch`, `+ Create NEW`), and live counter CTA.
+* **`04_how_to_use_story_viewer_modal`:** Full-screen interactive Story Viewer (`stories.js`, 8 stories, 5s segmented bars, hold-to-pause, tap navigation) + Android Back button support in `MainActivity.java`.
+* **`05_screen_transitions_skeletons_and_class_details`:** 260ms horizontal push/pop slides, 115° diagonal shimmer, real seeded faculty/times (`Neeraj Kumar`, `Shitesh Srivastava`, `Daya Shankar Chaudhary`), modular Admin editors (`admin-kit.js`, `admin-tests.js`, `admin-schedule.js`, `admin-screens.js`), native upload manager in `Bridge.java`, and **3×-upscaled real ALLEN crops** in `allenc/public/assets/art/`.
+
+---
+
+## 4. Strict Guardrails for AI Agents (Do Not Break)
+
+1. **Do NOT treat archived blueprint prompts as open TODOs:** Both `allenclone_1to1_blueprint` (v1.4) and `allenclone_v15_animations_and_missed_screens` (v1.5) are complete.
+2. **Do NOT regenerate or overwrite `allenc/public/assets/art/*`:** Never run `tools/build-art.js` or use AI image generators to replace these 34 files—they are curated 3×-upscaled crops from real ALLEN captures and APK assets.
+3. **Never render a fake phone status bar:** Ignore the Android clock, battery, VoLTE, and network bar visible in reference screenshots.
+4. **Never render a fake video/recording panel** on offline classes that have no `sourceUrl` or `notesUrl`.
+5. **Preserve all binaries required for APK builds:** Never delete `allenc/android/app/src/main/res/mipmap-*/ic_launcher.png`, `allenc/public/assets/fonts/*.ttf`, or `allenc/public/assets/img/*.png`.
+6. **Keep the repo clean of sandbox/runtime files:** Never commit `allenc/data/`, `allenc/uploads/`, `.session-secret`, duplicate root `public/`, or Next.js wrapper files (`src/`, `next.config.ts`, `drizzle.config.json`, root `package.json`). Note also that `test-editor.js` was retired and replaced by `admin-tests.js`.
+7. **Do NOT rewrite the app in Kotlin/Jetpack Compose** unless explicitly requested—keep the shared HTML/CSS/JS + Java WebView shell intact.
+
+---
+
+## 5. Quick Start & Verification Commands
+
+```bash
+# Run standalone PWA server (Node 22.13+)
+cd allenc
+npm start                    # App: http://localhost:3000/ | Admin: http://localhost:3000/admin
+
+# Run automated test suite
+cd allenc
+npm test
+
+# Build Android APKs (JDK 17 + Gradle 8.7 + Android SDK 34)
+gradle -p allenc/android assembleDebug                    # com.allenc.study
+gradle -p allenc/android -PsideBySide=true assembleDebug  # com.allenc.study.preview (safe side-by-side)
+```
+
+Before reporting any UI or backend change complete:
+1. Run `npm test` inside `allenc/`.
+2. Verify modified screens in headless Chromium at `390x844` (both Dark and Light themes) with zero console/404 errors and zero layout clipping behind the floating bottom nav.
+3. Confirm `gradle -p allenc/android assembleDebug` succeeds (or verify no broken manifest/asset paths if the Android SDK is unavailable).
