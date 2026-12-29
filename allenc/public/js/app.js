@@ -101,8 +101,11 @@
     const light = state.theme === 'light';
     const surface = state.page === 'class';
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = light ? (surface ? '#ffffff' : '#f6f7f9') : (surface ? '#212121' : '#0f0f0f');
+    // The Allie tab's blue runs up behind the status bar.
+    const top = state.page === 'doubts' ? (light ? '#58b9ff' : '#1a98e7') : '';
+    if (meta) meta.content = top || (light ? (surface ? '#ffffff' : '#f6f7f9') : (surface ? '#212121' : '#0f0f0f'));
     if (native && window.AllenNative.setChrome) window.AllenNative.setChrome(light, surface);
+    if (native && top && window.AllenNative.setTopColor) window.AllenNative.setTopColor(top);
     document.querySelectorAll('[data-action="theme"]').forEach(button => button.setAttribute('aria-checked',String(!light)));
   }
   const course = () => state.ui.courses[state.course] || state.ui.courses[0];

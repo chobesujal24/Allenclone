@@ -373,6 +373,12 @@ final class Bridge {
         activity.applyChrome(light, surface);
     }
 
+    /** Colour behind the status bar only. setChrome() resets it. */
+    @JavascriptInterface
+    public void setTopColor(String hex) {
+        activity.applyTopColor(hex);
+    }
+
     @JavascriptInterface
     public String serverUrl() {
         return activity != null ? activity.serverUrl() : "";

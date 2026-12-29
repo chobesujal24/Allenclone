@@ -67,7 +67,7 @@
     const practiceTool = ui.tools.find(t=>t.id==='practice');
     const bp = app.blueprint || {};
     return `${ui.showWhatsNew !== false && bp.whatsNewDrawer ? bp.whatsNewDrawer() : ''}<header class="home-head">
-      ${ui.showWhatsNew !== false ? `<div class="news-row"><button class="whatsnew" data-action="wn-toggle">${icon('ui-whats-new')}${esc(ui.whatsNewLabel || "WHAT'S NEW")}</button></div>` : ''}
+      ${ui.showWhatsNew !== false ? `<div class="news-row"><button class="whatsnew" data-action="wn-toggle">${app.boltIcon ? app.boltIcon() : icon('ui-whats-new')}${esc(ui.whatsNewLabel || "WHAT'S NEW")}</button></div>` : ''}
       <div class="course"><div class="course-details">${chips(course())}
         <button class="change-course hit" data-action="change-course">Change course ${icon('ic_arrow_right_bold_2')}</button></div>
         <div class="actions"><button class="icon-button bell" data-go="#/notifications" aria-label="Notifications">${icon('ui-bell')}</button>
@@ -229,10 +229,11 @@
     const same=last===location.hash, y=window.scrollY || 0, had=view.querySelector('.nav');
     const motion=!prevPage || prevPage===page ? '' : navPages.includes(prevPage) && navbar ? 'anim-tab' : restore ? 'anim-pop' : 'anim-push';
     const slide=app.leave(motion);
-    view.innerHTML=`<div class="page ${motion}">${html}</div>${navbar?nav():''}`;
+    view.innerHTML=`<div class="page ${motion || (prevPage===page ? 'same' : '')}">${html}</div>${navbar?nav():''}`;
     slide();
     if (had && navbar) view.querySelector('.nav').classList.add('still');
     if (navbar && prevPage && prevPage!==page) view.querySelector('.nav').classList.add('moved');
+    app.playNav?.(navbar ? view.querySelector('.nav') : null, !!prevPage && prevPage!==page);
     const name=state.content.settings.appName;
     const title=view.querySelector('h1')?.textContent;
     document.title=title ? title+' · '+name : name;
@@ -311,8 +312,11 @@
   },true);
   if ('scrollRestoration' in history) history.scrollRestoration='manual';
   window.addEventListener('hashchange',()=>{
-    if (goingForward) history.replaceState({inApp:true},'');
-    goingForward=false; render(true);
+    // A tap in the app (or a plain link, which has no state yet) goes forward;
+    // only Back/Forward return to an entry that already carries its state.
+    const forward = goingForward || !history.state;
+    if (forward) history.replaceState({inApp:true},'');
+    goingForward=false; render(!forward);
   });
   window.addEventListener('pageshow',event=>{if(event.persisted) boot(true);});
   function disconnected(error) {

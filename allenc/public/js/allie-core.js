@@ -172,7 +172,9 @@
       ctx.course ? 'The student is enrolled in: ' + ctx.course + '.' : '',
       ctx.subject ? 'This doubt is about ' + ctx.subject + '.' : '',
       'Only answer academic questions (school, JEE, NEET, olympiad level). Politely refuse anything else in one sentence.',
-      ctx.concise ? 'Answer briefly: the key idea and the result in at most five short lines.' : 'Explain the full reasoning step by step.',
+      ctx.concise ? 'Answer briefly: the key idea and the result in at most five short lines.'
+        : ctx.guided ? 'Guide the student: give one numbered hint or step at a time, ask them to try the next step, and do not reveal the final answer until they have tried.'
+          : 'Explain the full reasoning step by step.',
       'Explain like a great teacher. Use short paragraphs, numbered steps and **bold** for key results.',
       'Write maths in plain text (e.g. v = u + a*t, x^2, sqrt(2)); do not use LaTeX.',
       'If an image is mentioned but you cannot see it, ask the student to type the question.',
@@ -293,6 +295,7 @@
     return {
       id: d.id, title: (first.text || (first.image ? 'Image doubt' : 'Doubt')).slice(0, 140), subject: d.subject || '', subjectId: d.subjectId || '',
       status: d.status, statusLabel: STATUS[d.status] || d.status, language: d.language, image: first.image || '',
+      text: (first.text || '').slice(0, 1500), mode: d.mode || (d.concise ? 'short' : 'detailed'),
       last: (last.text || '').slice(0, 160), lastRole: last.role || '', count: (d.messages || []).length,
       followUps: d.followUps || 0, createdAt: d.createdAt, updatedAt: d.updatedAt, name: d.name || 'Student', anonymous: !!d.anonymous,
     };

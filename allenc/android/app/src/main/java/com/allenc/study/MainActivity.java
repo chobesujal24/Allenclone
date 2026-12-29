@@ -7,6 +7,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
@@ -282,6 +284,24 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 26) mask |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~mask) | (light ? mask : 0));
             }
+        });
+    }
+
+    /** Tints the strip behind the status bar; the strip behind the navigation bar keeps the page colour. */
+    void applyTopColor(String hex) {
+        final int top;
+        try {
+            top = Color.parseColor(hex);
+        } catch (IllegalArgumentException | NullPointerException | StringIndexOutOfBoundsException err) {
+            return;
+        }
+        runOnUiThread(() -> {
+            if (webView == null || isDestroyed() || root == null) return;
+            if (!(root.getBackground() instanceof ColorDrawable)) return;
+            int page = ((ColorDrawable) root.getBackground()).getColor();
+            // Only the two ends show around the WebView: solid at the top, page colour below.
+            root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] {top, top, top, page, page}));
         });
     }
 

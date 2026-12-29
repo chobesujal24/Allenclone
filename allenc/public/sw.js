@@ -1,13 +1,14 @@
 'use strict';
 // Public shell only: never put a signed-in response, admin page or a student
 // API response in the Cache API. User-saved notes live in per-profile storage.
-const CACHE = 'allenc-shell-18';
+const CACHE = 'allenc-shell-20';
 const shell = [
   '/', '/css/shell.css', '/css/app.css', '/js/app.js', '/js/seed-data.js', '/js/catalog.js',
   '/js/native.js', '/js/study.js', '/js/shell.js', '/manifest.webmanifest',
   '/css/allie.css', '/css/screens.css', '/css/practice.css', '/css/motion.css', '/js/motion.js', '/js/practice.js', '/js/stories.js', '/js/allie-core.js', '/js/allie.js', '/js/screens.js',
   ...['regular','medium','semibold','bold'].map(w => `/assets/fonts/plusjakartasans${w}.ttf`),
   ...['allie-avatar.png','missed.webp','refer-students.webp','refer-gift.webp','medal-1.webp','book-chemistry.webp','book-maths.webp','book-physics.webp','physics-track.webp','maths-graph.webp','chemistry-atom.webp','no-tests.webp'].map(f => `/assets/art/${f}`),
+  '/js/vendor/lottie.min.js', ...['in_class_allie_thinking','allen_selected_dark','study_selected_dark','test_selected_dark','break_selected_dark','doubt_selected_v2_dark','doubt_selected_v2_light'].map(n => `/assets/lottie/${n}.json`),
   '/assets/img/icon-192.png', '/assets/img/allen-round.png', '/assets/img/actions.svg',
   '/assets/img/practice-target.svg', '/assets/img/squircle.svg',
 ];

@@ -4,7 +4,7 @@ Checked against `allenclone_v15_animations_and_missed_screens.zip` and `allenclo
 
 | Blueprint section | Result |
 | --- | --- |
-| 01 Allie morph loop, My Doubts pill | 18 s loop: diamond, headphones, waveform, halo. The pill folds after 2.2 s and opens again while typing. |
+| 01 Allie morph loop, My Doubts pill | 23.5 s loop: vortex, diamond, headphones, voice ribbons, skipping rope. The pill opens at 1.8 s, folds at 4.8 s and opens again while typing. |
 | 02 Navigation | Spring on tap, Allie glow and lift, Break flips on its vertical axis. |
 | 03 Custom Practice | New progress screen at `#/practice`. The question builder moved to `#/practice-set`. |
 | 04 Story viewer | Eight stories, 5 s slides, hold to pause, tap to move, Back closes it. |

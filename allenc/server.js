@@ -862,7 +862,7 @@ async function dispatch(req, store) {
       const doubt = {
         id: store.newId('dbt'), owner, name: bool(body.anonymous) ? 'Anonymous' : (student?.name || 'Student'), anonymous: bool(body.anonymous),
         subjectId: subject?.id || '', subject: subject?.name || '', language: allie.LANGUAGES.includes(body.language) ? body.language : 'English',
-        course: str(body.course, 120), concise: body.mode === 'concise', status: 'thinking', followUps: 0, createdAt: stamp, updatedAt: stamp,
+        course: str(body.course, 120), concise: body.mode === 'short' || body.mode === 'concise', mode: body.mode === 'guided' ? 'guided' : body.mode === 'short' || body.mode === 'concise' ? 'short' : 'detailed', status: 'thinking', followUps: 0, createdAt: stamp, updatedAt: stamp,
         messages: [allie.message('student', text, image ? { image } : null)],
       };
       await allieAnswer(db, doubt, { imageData });
@@ -1389,7 +1389,7 @@ async function allieAnswer(db, doubt, opts) {
   }
   const hits = allie.libraryMatches(question, content, 3, doubt.subjectId);
   const system = allie.systemPrompt(cfg, {
-    appName: db.settings.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise,
+    appName: db.settings.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise, guided: doubt.mode === 'guided',
     library: hits.map((h) => `- ${h.title} (${[h.subject, h.chapter].filter(Boolean).join(', ')})`).join('\n'),
   });
   const messages = [{ role: 'system', content: system }, ...allie.history(doubt)];

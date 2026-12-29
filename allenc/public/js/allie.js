@@ -5,7 +5,7 @@
 (function (app) {
   const {state, view, esc, icon, toast, openSheet, closeSheet, api, post, subjects, course, profile} = app;
   const base = app.tools;
-  let poll = null, pending = null, lottieLib = null;
+  let poll = null, pending = null;
   const draft = {text: '', subjectId: '', language: 'English', anonymous: false, image: ''};
   const filter = {status: 'all', subject: ''};
   const QUICK = ['Explain in simpler words', 'Give me an example', 'Show the formula used', 'Explain step by step'];
@@ -32,9 +32,12 @@
   const plainMath = t => String(t).replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g, (m, a, b, c, d) => tex(a || b || c || d));
   /** Escapes first, then applies a tiny, safe subset of markdown. */
   function rich(text) {
-    const lines = esc(plainMath(text)).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').split('\n');
+    const lines = esc(plainMath(text)).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      // *italic*, but never a multiplication sign: the stars must hug a word.
+      .replace(/(^|[\s(])\*(?![\s*])([^*\n]*[^\s*])\*(?=[\s).,;:!?]|$)/gm, '$1<em>$2</em>').split('\n');
     let html = '', list = '';
     for (const line of lines) {
+      if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { if (list) { html += `</${list}>`; list = ''; } html += '<hr>'; continue; }
       const m = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/.exec(line);
       if (m) {
         const tag = m[1] ? 'ol' : 'ul';
@@ -50,26 +53,15 @@
   function statusPill(status, label) {
     return `<span class="doubt-status ${STATUS_CLASS[status] || ''}">${esc(label || status)}</span>`;
   }
-  function loadLottie() {
-    if (lottieLib) return lottieLib;
-    lottieLib = new Promise((resolve, reject) => {
-      if (window.lottie) return resolve(window.lottie);
-      const s = document.createElement('script');
-      s.src = '/js/vendor/lottie.min.js';
-      s.onload = () => resolve(window.lottie);
-      s.onerror = () => { lottieLib = null; reject(new Error('lottie')); };
-      document.head.appendChild(s);
-    });
-    return lottieLib;
-  }
   function playLotties() {
     view.querySelectorAll('[data-lottie]:not([data-ready])').forEach(el => {
       el.dataset.ready = '1';
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      loadLottie().then(l => {
+      app.loadLottie().then(l => {
         if (!el.isConnected) return;
-        el.classList.add('playing');
-        l.loadAnimation({container: el, renderer: 'svg', loop: true, autoplay: true, path: `/assets/lottie/${el.dataset.lottie}.json`});
+        const anim = l.loadAnimation({container: el, renderer: 'svg', loop: true, autoplay: true, path: `/assets/lottie/${el.dataset.lottie}.json`});
+        // Hide the still fallback only once there is something to show.
+        anim.addEventListener('DOMLoaded', () => el.classList.add('playing'));
       }).catch(() => {});
     });
   }
@@ -79,7 +71,15 @@
 
   /* --------------------------------------------------- Your doubts list */
   let listCache = null;
-  let detailedMode = true;
+  // Answer style, as in ALLEN's sheet: Detailed, Guided or Short.
+  const MODES = [['detailed', 'Detailed', 'In-depth Explanation', 'ic_detailed_mode'], ['guided', 'Guided', 'Step by Step Guidance', ''], ['short', 'Short', 'Key Summary', 'ic_short_mode']];
+  const GUIDED_ICON = '<svg class="guided-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5H9a3.5 3.5 0 0 0 0 7h6a3.5 3.5 0 0 1 0 7H7"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="12" r="1.6"/></svg>';
+  let answerMode = app.load('allie-mode', 'detailed');
+  if (!MODES.some(m => m[0] === answerMode)) answerMode = 'detailed';
+  const modeIcon = m => m[3] ? icon(m[3]) : GUIDED_ICON;
+  const modeLabel = () => { const m = MODES.find(x => x[0] === answerMode); return `${modeIcon(m)}${m[1]}`; };
+  // When the Allie tab was entered: the intro and mascot loop resume from here.
+  let enteredAt = 0;
   let moduleBannerDismissed = false;
 
   function allieLandingScreen() {
@@ -89,28 +89,42 @@
     const allowImg = cfg.allowImages !== false;
     const heroTitle = cfg.heroTitle && cfg.heroTitle !== 'Ask your doubt' ? cfg.heroTitle : 'How can Allie help you today?';
     const heroSub = cfg.heroSubtitle && cfg.heroSubtitle !== 'Explain your question clearly so we can give a better answer' ? cfg.heroSubtitle : 'Clear doubts & simplify concepts';
-    return `<section class="allie-home ${cfg.morph === false ? 'calm-allie' : ''}"><header><h1>${esc(cfg.title || 'Allie')}</h1><button class="allie-hist open" data-go="#/my-doubts" aria-label="My Doubts">${icon('ic_history')}<span>My Doubts</span></button></header>
-      <div class="allie-mid">${app.mascot('live')}<h2>${esc(heroTitle)}</h2><p>${esc(heroSub)}</p></div>
+    if (!view.querySelector(':scope > .page .allie-home')) enteredAt = performance.now();
+    const t = (performance.now() - enteredAt) / 1000;
+    const intro = !app.calm() && t < 5.1;
+    return `<section class="allie-home ${cfg.morph === false ? 'calm-allie' : ''}" style="--t:${t.toFixed(2)}s"><header><h1>${esc(cfg.title || 'Allie')}</h1><button class="allie-hist ${intro ? 'intro open' : app.calm() ? 'open' : ''}" data-go="#/my-doubts" aria-label="My Doubts">${icon('ic_history')}<span>My Doubts</span></button></header>
+      <div class="allie-mid">${app.mascot('live', '', t % 23.5)}<h2>${esc(heroTitle)}</h2><p>${esc(heroSub)}</p></div>
       ${cfg.moduleTip === false || moduleBannerDismissed || app.load('module-tip', false) ? '' : `<div class="module-tip" id="module-banner"><span><b>${esc(cfg.moduleTipTitle || 'Module solutions are back!')}</b>${esc(cfg.moduleTipText || 'Type your code and get instant solutions.')}</span><button data-action="allie-dismiss-module" aria-label="Dismiss">${icon('ui-close')}</button></div>`}
       ${composer('allie-quick', cfg.placeholder || 'Type, scan or speak your doubt', allowImg, true)}
       ${cfg.moduleSearch === false ? '' : `<p class="or">OR</p><button class="module-go" data-action="allie-module-lookup">${icon('ic_search_normal')}Search Module Solutions</button>`}</section>`;
   }
-  /** "My Doubts" opens as a pill, folds after two seconds and opens again while typing. */
+  /** "My Doubts" reveals at 1.8 s, holds, folds into its clock at 4.8 s (motion.css)
+      and opens again while the student is typing. */
   function foldHistory() {
     const pill = view.querySelector('.allie-hist'), clock = pill?.querySelector('.ico'), text = view.querySelector('#allie-quick-text');
     if (!pill) return;
     const size = () => pill.style.setProperty('--fold', `${pill.offsetWidth - pill.offsetHeight / 2 - clock.offsetLeft - clock.offsetWidth / 2}px`);
-    const fold = () => { size(); pill.classList.toggle('open', document.activeElement === text); };
-    setTimeout(() => { if (pill.isConnected) fold(); }, 2200);
-    text?.addEventListener('focus', () => { size(); pill.classList.add('open'); });
-    text?.addEventListener('blur', () => setTimeout(fold, 120));
+    // Swap from the finished keyframes to the resting state without a second fold.
+    const settle = open => {
+      pill.style.transition = 'none';
+      pill.classList.remove('intro');
+      pill.classList.toggle('open', open);
+      void pill.offsetWidth;
+      pill.style.transition = '';
+    };
+    size();
+    document.fonts?.ready?.then(() => { if (pill.isConnected) size(); });
+    pill.addEventListener('animationend', event => { if (event.animationName === 'histIntro') settle(document.activeElement === text); });
+    if (app.calm()) setTimeout(() => { if (pill.isConnected) pill.classList.toggle('open', document.activeElement === text); }, 2200);
+    text?.addEventListener('focus', () => { size(); pill.classList.remove('intro'); pill.classList.add('open'); });
+    text?.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== text && !text.value.trim()) pill.classList.remove('open'); }, 120));
   }
   /** One input card for the landing screen and the chat. */
   function composer(id, hint, camera, mode) {
     return `<form class="ask-card" id="${id}-form">${draft.image ? `<figure><img src="${esc(draft.image)}" alt="Attached photo"><button type="button" data-action="ask-remove-image" aria-label="Remove photo">${icon('ui-close')}</button></figure>` : ''}
       <textarea id="${id}-text" rows="1" maxlength="1500" placeholder="${esc(hint)}" aria-label="${esc(hint)}">${esc(draft.text)}</textarea>
       <div>${camera ? `<label class="cam" aria-label="Add a photo of your doubt" tabindex="0">${icon('ic_camera_filled')}<input type="file" id="${id}-image" accept="image/png,image/jpeg,image/webp" hidden></label>` : ''}
-      ${mode ? `<button type="button" class="mode" data-action="allie-toggle-mode">${icon(detailedMode ? 'ic_detailed_mode' : 'ic_short_mode')}${detailedMode ? 'Detailed' : 'Concise'}</button>` : ''}
+      ${mode ? `<button type="button" class="mode" data-action="allie-mode-sheet" aria-haspopup="dialog">${modeLabel()}</button>` : ''}
       <button type="button" class="mic" data-action="allie-voice" aria-label="Speak your doubt">${icon('ic_mic')}</button><button type="submit" class="go ${draft.text.trim() || draft.image ? 'ready' : ''}" aria-label="Send">${icon('ic_send_filled')}</button></div></form>`;
   }
   function bindComposer(id, send) {
@@ -122,31 +136,34 @@
     form.onsubmit = e => { e.preventDefault(); send(ta.value.trim()); };
   }
 
+  const SOLVED = ['resolved', 'closed'];
+  const when = iso => {
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return '';
+    return d.toDateString() === new Date().toDateString()
+      ? d.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).toLowerCase()
+      : d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short'});
+  };
+  const tone = name => /math/i.test(name) ? 'maths' : /phys/i.test(name) ? 'physics' : /chem/i.test(name) ? 'chemistry' : /bio|bot|zoo/i.test(name) ? 'biology' : 'general';
   function doubtsScreen() {
     const cfg = config();
     if (!cfg.enabled) return page('My Doubts', `<div class="empty-box allie-empty">${icon('ic_doubt_v2_selected')}<h2>Doubts are disabled</h2><p>Doubts disabled by teacher</p></div>`, '#/doubts');
-    const rows = (listCache || []).filter(d => (filter.status === 'all' || d.status === filter.status) && (!filter.subject || d.subjectId === filter.subject));
-    const chips = [['all', 'All'], ['answered', 'Answered'], ['sent', 'Sent to teacher'], ['replied', 'Teacher replied'], ['resolved', 'Resolved']]
-      .map(([id, label]) => `<button class="chip ${filter.status === id ? 'on' : ''}" data-action="doubt-filter" data-status="${id}" aria-pressed="${filter.status === id}">${label}</button>`).join('');
-    const subjectName = subjects().find(s => s.id === filter.subject)?.name;
-    return page('My Doubts', `
-      <div class="allie-hero">
-        <div class="allie-hero-copy"><span class="allie-kicker">${icon('ic_moving_star')} ALLIE AI</span>
-          <h2>${esc(cfg.heroTitle || 'Ask your doubt')}</h2><p>${esc(cfg.heroSubtitle || 'Explain your question clearly so we can give a better answer')}</p>
-          <button class="primary" data-go="#/ask">${icon('ic_plus')} New doubt</button></div>
-        <span class="allie-orb" aria-hidden="true">${icon('ic_doubt_v2_selected')}</span>
-      </div>
-      <div class="chip-row" role="toolbar" aria-label="Filter doubts">${chips}
-        <button class="chip ${filter.subject ? 'on' : ''}" data-action="doubt-subject-filter">${icon('ui-filter')}${esc(subjectName || 'Subject')}</button></div>
+    if (filter.status !== 'resolved') filter.status = 'open';
+    const rows = (listCache || []).filter(d => (filter.status === 'resolved') === SOLVED.includes(d.status) && (!filter.subject || d.subjectId === filter.subject));
+    const tab = (id, label) => `<button class="md-chip ${filter.status === id ? 'on' : ''}" data-action="doubt-filter" data-status="${id}" aria-pressed="${filter.status === id}">${label}</button>`;
+    return page('My doubts', `
+      <div class="md-filters" role="toolbar" aria-label="Filter doubts">
+        <button class="md-chip" data-action="doubt-subject-filter"><b>${filter.subject ? 2 : 1}</b>Filter <svg class="md-sliders" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button>${tab('open', 'Open')}${tab('resolved', 'Resolved')}</div>
       <div id="doubt-list">${listCache === null ? '<div class="doubt-skeleton"></div><div class="doubt-skeleton"></div>' : rows.length ? rows.map(card).join('')
-        : `<div class="empty-box allie-empty">${icon('ic_doubt_v2_selected')}<h2>No doubts yet</h2><p>${listCache.length ? 'No doubts match this filter.' : 'Ask your first doubt to get started.'}</p></div>`}</div>
-      <button class="secondary" data-go="#/buddy">${icon('ui-search')} Search my library instead</button>`, '#/doubts');
+        : `<div class="empty-box allie-empty">${icon('ic_doubt_v2_selected')}<h2>No ${filter.status} doubts</h2><p>${listCache.length ? 'No doubts match this filter.' : 'Ask your first doubt to get started.'}</p><button class="secondary" data-go="#/buddy">${icon('ui-search')} Search my library instead</button></div>`}</div>
+      <button class="md-new" data-go="#/ask">${icon('ic_plus')} New doubt</button>`, '#/doubts');
   }
-  function card(d) {
-    return `<button class="doubt-card" data-go="#/doubt/${esc(d.id)}">
-      <span class="doubt-card-top"><small>${esc(d.subject || 'General')} · ${ago(d.updatedAt)}</small>${statusPill(d.status, d.statusLabel)}</span>
-      <b>${esc(d.title)}</b>${d.last && d.lastRole !== 'student' ? `<span class="doubt-last">${d.lastRole === 'teacher' ? 'Teacher: ' : 'Allie: '}${esc(d.last)}</span>` : ''}
-      ${d.image ? `<span class="doubt-attach">${icon('ic_document')} Photo attached</span>` : ''}</button>`;
+  function card(d, i) {
+    const note = ['sent', 'replied', 'closed', 'thinking'].includes(d.status) ? statusPill(d.status, d.statusLabel) : '';
+    return `<button class="doubt-card ${tone(d.subject || '')}" data-go="#/doubt/${esc(d.id)}" style="--i:${Math.min(i, 8)}">
+      <span class="doubt-card-top"><small><i></i>${esc(d.subject || 'General')}</small><time>${esc(when(d.createdAt || d.updatedAt))}</time></span>
+      <b>${esc(d.text || d.title)}</b>
+      ${d.image ? `<span class="doubt-attach">${icon('ic_document')} Photo attached</span>` : ''}${note}</button>`;
   }
   async function refreshList() {
     try {
@@ -159,7 +176,12 @@
     }
     if (state.page === 'my-doubts') {
       const el = view.querySelector('#doubt-list');
-      if (el) { const tmp = document.createElement('div'); tmp.innerHTML = doubtsScreen(); el.replaceWith(tmp.querySelector('#doubt-list')); }
+      if (el) {
+        const tmp = document.createElement('div'); tmp.innerHTML = doubtsScreen();
+        const next = tmp.querySelector('#doubt-list');
+        // Only swap when something changed, so the cards don't animate twice.
+        if (next.innerHTML !== el.innerHTML) el.replaceWith(next);
+      }
     }
   }
 
@@ -255,15 +277,18 @@
       ${img}<div class="msg-text">${rich(m.text)}</div>${m.role === 'allie' && m.id ? `<footer>${['up', 'down'].map(v => `<button class="${voted === v ? 'on' : ''}" aria-pressed="${voted === v}" data-action="allie-vote" data-mid="${esc(m.id)}" data-vote="${v}" aria-label="${v === 'up' ? 'Helpful' : 'Not helpful'}">${icon(`ic_thumbs${v}${voted === v ? '_selected' : ''}`)}</button>`).join('')}</footer>` : ''}</article>`;
   }
   function thinking() {
-    return `<div class="msg think" role="status"><img src="/assets/art/allie-avatar.png" alt=""><span>Receiving your doubt...</span></div>`;
+    return `<div class="msg think" role="status" aria-label="Allie is working on your doubt"><div class="thinking-anim" data-lottie="in_class_allie_thinking"></div>
+      <div class="think-still"><img src="/assets/art/allie-avatar.png" alt=""><span>Receiving your doubt...</span></div></div>`;
   }
+  /** The input stays in place, dimmed, until the answer arrives. */
+  const waitingFoot = () => `<div class="wait-foot" inert aria-hidden="true">${composer('wait', 'Type here', config().allowImages !== false)}</div>`;
   const chatPage = (inner, menu = '', bottom = '') => `<div class="chat"><header class="chat-bar"><button class="icon-button" data-back="#/doubts" aria-label="Back">${icon('ui-back')}</button><h1>Allie</h1>${menu}</header><div class="chat-body">${inner}</div>${bottom ? `<div class="chat-foot">${bottom}</div>` : ''}</div>`;
   const longDate = iso => new Date(iso || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   function conversationScreen(id) {
     const gone = `${app.empty('This doubt is not available.')}<button class="secondary" data-go="#/doubts">Ask Allie</button>`;
-    if (id === 'new') return pending ? chatPage(`<p class="day">${longDate()}</p>${bubble({role: 'student', text: pending.text, image: pending.image}, {})}${thinking()}`) : chatPage(gone);
+    if (id === 'new') return pending ? chatPage(`<p class="day">${longDate()}</p>${bubble({role: 'student', text: pending.text, image: pending.image}, {})}${thinking()}`, '', waitingFoot()) : chatPage(gone);
     const d = current && current.id === id ? current : null;
-    if (!d) return chatPage(thinking().replace('Receiving your doubt...', 'Opening your doubt...'));
+    if (!d) return chatPage('<div class="msg think"><div class="think-still"><img src="/assets/art/allie-avatar.png" alt=""><span>Opening your doubt...</span></div></div>', '', waitingFoot());
     const cfg = config(), last = d.messages.filter(m => m.role !== 'system').slice(-1)[0];
     const open = d.status === 'answered' || d.status === 'sent', left = Math.max(0, cfg.followUps - (d.followUps || 0));
     const chips = [];
@@ -281,28 +306,50 @@
       const {doubt} = await api(`/api/doubts/${encodeURIComponent(id)}`);
       const changed = !current || current.id !== doubt.id || current.updatedAt !== doubt.updatedAt;
       current = doubt;
+      // Re-drawing mid-slide would cut the push animation, so let it land first.
+      const sliding = view.querySelector(':scope > .page')?.getAnimations?.() || [];
+      await Promise.all(sliding.map(animation => animation.finished.catch(() => {})));
       if (changed && state.page === 'doubt' && routeId() === id) app.render();
     } catch (e) {
       if (state.page === 'doubt') view.querySelector('.chat-body').innerHTML = `${app.empty(e.message)}<button class="secondary" data-go="#/doubts">Ask Allie</button>`;
     }
   }
+  /** Animates just the answer that arrived and brings its first line into view. */
+  function revealAnswer() {
+    const last = [...view.querySelectorAll('.msg.allie, .msg.teacher')].pop();
+    if (!last) return;
+    last.classList.add('fresh');
+    view.querySelector('.chat-foot')?.classList.add('fresh-foot');
+    last.scrollIntoView({block: 'start', behavior: app.calm() ? 'auto' : 'smooth'});
+  }
   async function sendReply(text) {
     const d = current;
     if (!d) return;
     if (!text.trim()) return toast('Type your message first.');
-    const image = draft.image;
-    const box = view.querySelector('#convo-pending'), form = view.querySelector('#reply-form');
-    if (form) form.querySelector('.go').disabled = true;
+    if (view.querySelector('#convo-pending')?.children.length) return;
+    const image = draft.image, typed = draft.text;
+    const box = view.querySelector('#convo-pending'), form = view.querySelector('#reply-form'), field = form?.querySelector('textarea');
+    // The message moves into the chat at once; the emptied input waits, dimmed.
+    const wait = on => { view.querySelector('.chat')?.classList.toggle('busy', on); if (form) { form.inert = on; form.classList.toggle('busy', on); } };
+    wait(true);
+    if (field) { field.value = ''; field.style.height = 'auto'; }
+    draft.text = '';
     if (box) box.innerHTML = bubble({role: 'student', text, image}, d) + (d.status === 'sent' ? '' : thinking());
     playLotties();
     view.querySelector('#convo-pending')?.scrollIntoView({block: 'end', behavior: 'smooth'});
     try {
       const {doubt} = await post(`/api/doubts/${encodeURIComponent(d.id)}/messages`, {text, image});
-      Object.assign(draft, {text: '', image: ''}); current = doubt; listCache = null; app.render();
-      view.querySelector('#convo-pending')?.scrollIntoView({block: 'end'});
+      Object.assign(draft, {text: '', image: ''}); listCache = null;
+      if (state.page !== 'doubt' || routeId() !== d.id) return toast('Allie answered your doubt');
+      current = doubt; app.render();
+      revealAnswer();
     } catch (e) {
+      if (state.page !== 'doubt' || routeId() !== d.id) return toast(e.message);
       if (box) box.innerHTML = `<div class="msg-system check-failed">${icon('ic_info_circle_outlined')}<span>${esc(e.message)}</span></div>`;
-      if (form) form.querySelector('.go').disabled = false;
+      wait(false);
+      draft.text = typed;
+      if (field) { field.value = typed; field.dispatchEvent(new Event('input')); }
+      box?.scrollIntoView({block: 'end', behavior: 'smooth'});
     }
   }
   async function act(id, verb) {
@@ -424,6 +471,14 @@
     v.addEventListener('ratechange', () => { const c = document.getElementById('speed-chip'); if (c && !v.classList.contains('boost')) c.querySelector('span').textContent = `Speed · ${v.playbackRate === 1 ? 'Normal' : v.playbackRate + 'x'}`; });
   }
 
+  function closeMenu() {
+    view.querySelectorAll('.chat-menu, .chat-veil').forEach(el => el.remove());
+    view.querySelector('[data-action="doubt-menu"]')?.setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenu(); });
+  const sheetBox = document.getElementById('sheet');
+  sheetBox.addEventListener('close', () => sheetBox.classList.remove('mode-sheet'));
+
   /* -------------------------------------------------- tool wiring */
   app.tools = {
     ...base,
@@ -437,19 +492,22 @@
     bind() {
       base.bind();
       const route = state.page;
-      if ((route === 'doubts' || route === 'my-doubts') && listCache === null) refreshList();
+      // My Doubts re-checks on every visit, so a teacher's reply shows up.
+      if (route === 'my-doubts' || (route === 'doubts' && listCache === null)) refreshList();
       if (route === 'doubts') foldHistory();
+      if (route === 'doubts') app.playMascot(view.querySelector('.allie-live'));
       if (route === 'doubts') bindComposer('allie-quick', async raw => {
         if (!raw && !draft.image) return toast('Type, scan or speak your doubt');
+        if (pending) return;
         const image = draft.image;
         pending = { text: raw, image };
         Object.assign(draft, { text: '', image: '' });
         app.go('#/doubt/new');
         try {
-          const { doubt } = await post('/api/doubts', { text: raw, image, mode: detailedMode ? 'detailed' : 'concise', subjectId: '', language: config().defaultLanguage || 'English', course: profile().batch });
+          const { doubt } = await post('/api/doubts', { text: raw, image, mode: answerMode, subjectId: '', language: config().defaultLanguage || 'English', course: profile().batch });
           pending = null; listCache = null; current = doubt;
           if (state.page !== 'doubt') return toast('Allie answered your doubt');
-          history.replaceState(history.state, '', `#/doubt/${doubt.id}`); app.render();
+          history.replaceState(history.state, '', `#/doubt/${doubt.id}`); app.render(); revealAnswer();
         } catch (e) {
           pending = null; Object.assign(draft, { text: raw, image });
           if (state.page === 'doubt') { history.replaceState(history.state, '', '#/doubts'); app.render(); }
@@ -461,6 +519,7 @@
         if (id !== 'new') loadDoubt(id);
         if (current && current.id === id && current.status === 'sent') poll = setInterval(() => loadDoubt(id), 15000);
         bindComposer('reply', sendReply);
+        playLotties();
         if (current && current.id === id) view.querySelector('#convo')?.lastElementChild?.scrollIntoView({block: 'end'});
       }
       if (route === 'ask') {
@@ -496,8 +555,18 @@
         case 'doubt-escalate': return act(btn.dataset.id, 'escalate');
         case 'allie-dismiss-module':
           moduleBannerDismissed = true; app.store('module-tip', true); view.querySelector('#module-banner')?.remove(); return;
-        case 'allie-toggle-mode':
-          detailedMode = !detailedMode; app.render(); return;
+        case 'allie-mode-sheet':
+          openSheet('Answer style', `<div class="mode-list">${MODES.map((m, i) => `<button class="mode-row ${answerMode === m[0] ? 'on' : ''}" style="--i:${i}" data-action="allie-set-mode" data-mode="${m[0]}" aria-pressed="${answerMode === m[0]}">${modeIcon(m)}<span><b>${m[1]}</b><small>${m[2]}</small></span><em>${icon('ic_check')}</em></button>`).join('')}</div>`);
+          document.getElementById('sheet').classList.add('mode-sheet');
+          return;
+        case 'allie-set-mode': {
+          answerMode = btn.dataset.mode; app.store('allie-mode', answerMode);
+          btn.parentElement.querySelectorAll('.mode-row').forEach(row => { row.classList.toggle('on', row === btn); row.setAttribute('aria-pressed', String(row === btn)); });
+          const pill = view.querySelector('.ask-card .mode');
+          if (pill) { pill.innerHTML = modeLabel(); pill.classList.add('swapped'); }
+          setTimeout(closeSheet, app.calm() ? 0 : 220);
+          return;
+        }
         case 'allie-voice': {
           const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
           if (!SR) { toast('Voice input is not supported on this device'); return; }
@@ -505,8 +574,11 @@
           const rec = new SR(); rec.lang = 'en-IN';
           rec.onresult = ev => {
             const spoken = ev.results[0]?.[0]?.transcript || '';
-            if (spoken) { draft.text = (draft.text ? draft.text + ' ' : '') + spoken; app.render(); }
+            const box = btn.closest('form')?.querySelector('textarea');
+            if (spoken && box) { box.value = (box.value ? box.value + ' ' : '') + spoken; box.dispatchEvent(new Event('input')); }
           };
+          rec.onend = () => btn.classList.remove('listening');
+          btn.classList.add('listening');
           rec.onerror = () => toast('Could not capture voice');
           rec.start(); toast('Listening…'); return;
         }
@@ -542,20 +614,29 @@
           const votes = app.load('allie-votes', {});
           votes[btn.dataset.mid] = votes[btn.dataset.mid] === btn.dataset.vote ? '' : btn.dataset.vote;
           app.store('allie-votes', votes);
-          app.render();
+          btn.parentElement.querySelectorAll('[data-action="allie-vote"]').forEach(b => {
+            const on = votes[b.dataset.mid] === b.dataset.vote;
+            b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+            b.innerHTML = icon(`ic_thumbs${b.dataset.vote}${on ? '_selected' : ''}`);
+          });
           if (votes[btn.dataset.mid]) toast(votes[btn.dataset.mid] === 'up' ? 'Marked helpful' : votes[btn.dataset.mid] === 'down' ? 'Thanks for the feedback' : 'Feedback cleared');
           return;
         }
         case 'doubt-menu': {
-          const canRes = btn.dataset.resolvable === '1';
-          openSheet('Allie Chat', `<div class="option-list">
-            <button class="option" data-go="#/ask"><span>New doubt (detailed form)</span></button>
-            <button class="option" data-go="#/my-doubts"><span>My Doubts history</span></button>
-            ${canRes ? `<button class="option" data-action="doubt-resolve-ask" data-id="${esc(btn.dataset.id)}"><span>Resolve doubt</span></button>` : ''}
-          </div>`);
+          const bar = btn.closest('.chat-bar');
+          if (bar.querySelector('.chat-menu')) return closeMenu();
+          // "Got it" already resolves answered doubts; the menu covers the other states.
+          const canRes = btn.dataset.resolvable === '1' && !view.querySelector('.chat-chips .good');
+          bar.insertAdjacentHTML('beforeend', `<div class="chat-veil" data-action="doubt-menu-close"></div><div class="chat-menu" role="menu">
+            <button role="menuitem" data-go="#/my-doubts">${icon('ic_history')}My Doubts</button>
+            <button role="menuitem" data-go="#/report-an-issue">${icon('ic_warning_filled')}Report an issue</button>
+            ${canRes ? `<button role="menuitem" data-action="doubt-resolve-ask" data-id="${esc(btn.dataset.id)}">${icon('ic_tick_circle')}Resolve doubt</button>` : ''}</div>`);
+          btn.setAttribute('aria-expanded', 'true');
           return;
         }
+        case 'doubt-menu-close': return closeMenu();
         case 'doubt-resolve-ask':
+          closeMenu();
           openSheet('Resolve doubt', `<p class="copy">Are you sure you want resolve your doubt?</p><button class="primary" data-action="doubt-resolve" data-id="${esc(btn.dataset.id)}">Resolve</button><button class="secondary" data-action="close">Cancel</button>`);
           return;
         case 'pop-next': closeSheet(); return base.handle('next-question', btn);
