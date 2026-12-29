@@ -249,6 +249,23 @@
     questions,
   };
 
+  /* What a new account starts with: the app's own texts and shortcuts, and nothing personal.
+     A document marked `blank` falls back to these, so a missing or cleared field can never bring
+     the default account's name, batches, tests, mentor or notices into someone else's account. */
+  const blankDefaults = {
+    ...defaults, blank: true,
+    name: '', phone: '', email: '',
+    ongoingTopics: [], completedChapters: [], testsCatalog: [], mockExams: [], improvementCard: { title: '', resolved: 0, total: 0 },
+    practiceBoard: { base: [], weeks: [0, 0, 0, 0, 0], weekDone: 0, campus: '', rankStatus: 'published', entries: [], showLive: false, liveCount: 0 },
+    timetable: [], pyqPapers: [], pyqFiles: [], notices: [], questions: [],
+    personalDetails: { gender: '', bloodGroup: '', dob: '', parentName: '', parentPhone: '', batches: [] },
+    wellbeing: { mentorName: '', mentorRole: 'Your Personal Mentor', mentorPhone: '', mentorNote: '' },
+    courses: [{ grade: '11th', exam: 'JEE Main', mode: 'Classroom', subjects: [] }],
+  };
+  // Same three slots as the blueprint day, without anyone's faculty names.
+  const blankTimetable = defaultTimetable.map(s => ({ ...s, faculty: '', classType: 'offline' }));
+  const isBlank = doc => { if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { return false; } } return !!doc && doc.blank === true; };
+
   const clean = (text, n = 100) => typeof text === 'string' ? text.trim().slice(0, n) : '';
   const bool = (v, fallback = true) => v === undefined ? fallback : (v === true || v === 1 || v === '1' || v === 'true');
   const num = (v, d = 0, lo = -99999, hi = 99999) => { const n = v === null || v === undefined || (typeof v === 'string' && !v.trim()) ? NaN : Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -300,40 +317,42 @@
     return out;
   }
 
-  function cleanPersonal(raw) {
+  /** An absent value uses the default; an empty one is what the owner chose. */
+  const given = (value, n, fallback) => (value === undefined || value === null ? fallback : clean(value, n));
+  function cleanPersonal(raw, base) {
     const p = raw && typeof raw === 'object' ? raw : {};
-    const batches = Array.isArray(p.batches) && p.batches.length
+    const batches = Array.isArray(p.batches)
       ? p.batches.slice(0, 12).map(b => ({
-        program: clean(b?.program, 140) || 'JEE MAIN + XI (SCI.)',
+        program: clean(b?.program, 140) || clean(b?.batchName, 60) || 'My batch',
         tag: clean(b?.tag, 24) || 'Regular',
         timing: clean(b?.timing, 40) || 'Morning',
         batchName: clean(b?.batchName, 60),
         validTill: clean(b?.validTill, 32),
         formId: clean(b?.formId, 40),
       }))
-      : defaultPersonal.batches.map(b => ({ ...b }));
+      : base.batches.map(b => ({ ...b }));
     return {
-      gender: clean(p.gender, 20) || defaultPersonal.gender,
-      bloodGroup: clean(p.bloodGroup, 10) || defaultPersonal.bloodGroup,
-      dob: clean(p.dob, 24) || defaultPersonal.dob,
-      parentName: clean(p.parentName, 80) || defaultPersonal.parentName,
-      parentPhone: clean(p.parentPhone, 30) || defaultPersonal.parentPhone,
+      gender: given(p.gender, 20, base.gender),
+      bloodGroup: given(p.bloodGroup, 10, base.bloodGroup),
+      dob: given(p.dob, 24, base.dob),
+      parentName: given(p.parentName, 80, base.parentName),
+      parentPhone: given(p.parentPhone, 30, base.parentPhone),
       batches,
     };
   }
 
-  function cleanWellbeing(raw) {
+  function cleanWellbeing(raw, base) {
     const w = raw && typeof raw === 'object' ? raw : {};
     return {
-      mentorName: clean(w.mentorName, 80) || defaultWellbeing.mentorName,
-      mentorRole: clean(w.mentorRole, 60) || defaultWellbeing.mentorRole,
+      mentorName: given(w.mentorName, 80, base.mentorName),
+      mentorRole: given(w.mentorRole, 60, base.mentorRole),
       mentorPhone: clean(w.mentorPhone, 30),
-      mentorNote: clean(w.mentorNote, 260) || defaultWellbeing.mentorNote,
+      mentorNote: given(w.mentorNote, 260, base.mentorNote),
     };
   }
 
-  function cleanNotices(raw) {
-    if (!Array.isArray(raw)) return defaultNotices.map(n => ({ ...n, attachments: n.attachments.map(a => ({ ...a })) }));
+  function cleanNotices(raw, base) {
+    if (!Array.isArray(raw)) return base.map(n => ({ ...n, attachments: n.attachments.map(a => ({ ...a })) }));
     return raw.slice(0, 60).map((n, i) => ({
       id: clean(n?.id, 40) || `nt_${i + 1}`,
       category: clean(n?.category, 32) || 'Announcements',
@@ -361,8 +380,8 @@
       ...(Array.isArray(s?.ranks) && s.ranks.length ? { ranks: cleanRanks(s.ranks) } : {}), ...(link(s?.solutionUrl) ? { solutionUrl: link(s.solutionUrl) } : {}),
     };
   }
-  function cleanTests(raw) {
-    if (!Array.isArray(raw)) raw = JSON.parse(JSON.stringify(defaultTests));
+  function cleanTests(raw, base) {
+    if (!Array.isArray(raw)) raw = JSON.parse(JSON.stringify(base));
     const seen = new Set();
     return raw.slice(0, 120).map((t, i) => {
       let id = clean(t?.id, 50).replace(/[^\w-]/g, '') || `test_${i + 1}`;
@@ -397,8 +416,8 @@
       };
     }).filter(h => h.slides.length);
   }
-  function cleanPractice(raw) {
-    const p = raw && typeof raw === 'object' ? raw : defaultPractice;
+  function cleanPractice(raw, base) {
+    const p = raw && typeof raw === 'object' ? raw : base;
     const weeks = list(p.weeks, 5).map(v => whole(v)); while (weeks.length < 5) weeks.unshift(0);
     return {
       base: list(p.base, 12).map(b => ({ subjectId: clean(b?.subjectId, 60), correct: whole(b?.correct), incorrect: whole(b?.incorrect) })).filter(b => b.subjectId),
@@ -407,7 +426,7 @@
       showLive: bool(p.showLive, true), liveCount: whole(p.liveCount, 0),
     };
   }
-  const cleanTimetable = raw => (Array.isArray(raw) ? raw : defaultTimetable).slice(0, 12).map(s => ({
+  const cleanTimetable = (raw, base) => (Array.isArray(raw) ? raw : base).slice(0, 12).map(s => ({
     subjectId: clean(s?.subjectId, 60), title: clean(s?.title, 160), faculty: clean(s?.faculty, 80), start: clock(s?.start, '08:00'), end: clock(s?.end, '09:30'),
     classType: ['offline', 'live', 'recorded'].includes(s?.classType) ? s.classType : 'offline', thumbnail: link(s?.thumbnail),
   })).filter(s => s.title && s.subjectId);
@@ -426,7 +445,8 @@
     if (typeof input === 'string') {
       try { input = JSON.parse(input); } catch { input = {}; }
     }
-    const x = { ...defaults, ...(input && typeof input === 'object' ? input : {}) };
+    const blank = isBlank(input), base = blank ? blankDefaults : defaults;
+    const x = { ...base, ...(input && typeof input === 'object' ? input : {}) };
     const courses = (Array.isArray(x.courses) ? x.courses : []).slice(0, 30).map(c => ({
       grade: clean(c?.grade, 16), exam: clean(c?.exam, 32), mode: clean(c?.mode, 28),
       subjects: Array.isArray(c?.subjects) ? c.subjects.map(id => clean(id, 60)).filter(Boolean) : [],
@@ -440,15 +460,16 @@
     const tabRaw = x.tabletPromo && typeof x.tabletPromo === 'object' ? x.tabletPromo : {};
     const ongoingTopics = Array.isArray(input?.ongoingTopics)
       ? input.ongoingTopics.slice(0, 12).map(o => ({ title: clean(o?.title, 120), subjectId: clean(o?.subjectId, 60), subject: clean(o?.subject, 40) })).filter(o => o.title)
-      : defaultOngoing.map(o => ({ ...o }));
+      : base.ongoingTopics.map(o => ({ ...o }));
     const pyqPapers = Array.isArray(input?.pyqPapers)
       ? input.pyqPapers.map(p => clean(p, 48)).filter(Boolean).slice(0, 20)
-      : defaultPyqPapers.slice();
-    const pyqFiles = (Array.isArray(input?.pyqFiles) ? input.pyqFiles : defaultPyqFiles).slice(0, 120).map((f, i) => ({
+      : base.pyqPapers.slice();
+    const pyqFiles = (Array.isArray(input?.pyqFiles) ? input.pyqFiles : base.pyqFiles).slice(0, 120).map((f, i) => ({
       id: clean(f?.id, 40) || `pyq_${i + 1}`, paper: clean(f?.paper, 48), title: clean(f?.title, 80),
       kind: ['paper', 'key', 'link'].includes(f?.kind) ? f.kind : 'paper', url: link(f?.url),
     })).filter(f => f.paper && (f.title || f.url));
     return {
+      ...(blank ? { blank: true } : {}), ...(x.onboarding === 'new' ? { onboarding: 'new' } : {}),
       name: clean(x.name, 60), phone: clean(x.phone, 30), email: clean(x.email, 120),
       enrolledBadge: clean(x.enrolledBadge, 32) || defaults.enrolledBadge,
       appVersion: clean(x.appVersion, 16) || defaults.appVersion,
@@ -506,21 +527,21 @@
       },
       ongoingTopics,
       completedChapters: (Array.isArray(x.completedChapters) ? x.completedChapters : []).map(v => clean(v, 60)).filter(Boolean).slice(0, 1000),
-      testsCatalog: cleanTests(input?.testsCatalog),
+      testsCatalog: cleanTests(input?.testsCatalog, base.testsCatalog),
       homeTestTab: ['upcoming', 'past', 'missed'].includes(x.homeTestTab) ? x.homeTestTab : 'upcoming',
       testSections: Object.fromEntries(Object.keys(defaultSections).map(k => [k, bool(x.testSections?.[k], true)])),
-      mockExams: Array.isArray(x.mockExams) ? x.mockExams.map(v => clean(v, 24)).filter(Boolean).slice(0, 9) : defaultExams.slice(),
+      mockExams: Array.isArray(x.mockExams) ? x.mockExams.map(v => clean(v, 24)).filter(Boolean).slice(0, 9) : base.mockExams.slice(),
       improvementCard: { title: clean(x.improvementCard?.title, 60), resolved: whole(x.improvementCard?.resolved), total: whole(x.improvementCard?.total) },
-      practiceBoard: cleanPractice(input?.practiceBoard),
-      timetable: cleanTimetable(input?.timetable),
+      practiceBoard: cleanPractice(input?.practiceBoard, base.practiceBoard),
+      timetable: cleanTimetable(input?.timetable, base.timetable),
       modules: list(x.modules, 500).map(m => ({ code: clean(m?.code, 40), title: clean(m?.title, 120), answer: clean(m?.answer, 2000), url: link(m?.url) })).filter(m => m.code && (m.answer || m.url)),
       labels: cleanLabels(x.labels),
       images: cleanImages(x.images),
       pyqPapers, pyqFiles,
-      notices: cleanNotices(input?.notices),
-      personalDetails: cleanPersonal(input?.personalDetails),
-      wellbeing: cleanWellbeing(input?.wellbeing),
-      courses: courses.length ? courses : defaults.courses,
+      notices: cleanNotices(input?.notices, base.notices),
+      personalDetails: cleanPersonal(input?.personalDetails, base.personalDetails),
+      wellbeing: cleanWellbeing(input?.wellbeing, base.wellbeing),
+      courses: courses.length ? courses : base.courses,
       tools: readOrdered(x.tools, defaults.tools, (item, base) => ({
         id: base.id,
         title: (item && clean(item.title, 32)) || base.title,
@@ -537,7 +558,14 @@
   /** Saves only the keys an editor sends; everything else in the document stays as it was. */
   function merge(current, patch) {
     if (typeof patch === 'string') { try { patch = JSON.parse(patch); } catch { patch = {}; } }
-    return read({ ...read(current), ...(patch && typeof patch === 'object' ? patch : {}) });
+    return adopt(current, { ...read(current), ...(patch && typeof patch === 'object' ? patch : {}) });
+  }
+  /** Reads a document that came from elsewhere (an import, an editor). Whether a library is a clean
+      account or the default one is decided by the library it goes into, never by the file. */
+  function adopt(current, incoming) {
+    if (typeof incoming === 'string') { try { incoming = JSON.parse(incoming); } catch { incoming = {}; } }
+    const { blank, ...doc } = incoming && typeof incoming === 'object' ? incoming : {};
+    return read(isBlank(current) ? { ...doc, blank: true } : doc);
   }
   /** What students receive: hidden tests stay out, and so do marks or ranks the owner has not released. */
   function publish(raw) {
@@ -550,7 +578,7 @@
     doc.howToUse = doc.howToUse.filter(h => h.visible);
     return JSON.stringify(doc);
   }
-  const catalog = { read, merge, publish, defaults, toolArt, profileMeta, dates, percentile, labelDefs, labelText, artwork, coverArt, storyCards };
+  const catalog = { read, merge, adopt, publish, isBlank, defaults, blankDefaults, blankTimetable, toolArt, profileMeta, dates, percentile, labelDefs, labelText, artwork, coverArt, storyCards };
   if (typeof module !== 'undefined' && module.exports) module.exports = catalog;
   else global.AllenCatalog = catalog;
 })(globalThis);

@@ -177,7 +177,7 @@
 
       <div data-panel="blueprint">
         ${card('Personal Mentor (Break Tab)', `<p>Mentor shown under Guidance and Support on the Break tab.</p>
-          <div class="field-row">${field('Mentor name', 'wb_name', wb.mentorName, 80, 'required')}${field('Role subtitle', 'wb_role', wb.mentorRole, 60)}</div>
+          <div class="field-row">${field('Mentor name', 'wb_name', wb.mentorName, 80)}${field('Role subtitle', 'wb_role', wb.mentorRole, 60)}</div>
           <div class="field-row">${field('Mentor phone (optional)', 'wb_phone', wb.mentorPhone, 30)}${field('Mentor note', 'wb_note', wb.mentorNote, 260)}</div>`)}
         ${card('Noticeboard Notices (with PDF attachments)', `<p>Rich notices shown on Noticeboard alongside Announcements from the Announcements tab.</p>
           <div id="editor-notices">${(ui.notices || []).map(noticeRow).join('')}</div>

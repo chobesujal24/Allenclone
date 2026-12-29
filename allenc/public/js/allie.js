@@ -51,7 +51,7 @@
     return html + (list ? `</${list}>` : '');
   }
   function statusPill(status, label) {
-    return `<span class="doubt-status ${STATUS_CLASS[status] || ''}">${esc(label || status)}</span>`;
+    return `<span class="doubt-status ${STATUS_CLASS[status] || ''}">${esc(status === 'sent' && state.session?.account ? 'Saved' : label || status)}</span>`;
   }
   function playLotties() {
     view.querySelectorAll('[data-lottie]:not([data-ready])').forEach(el => {
@@ -165,6 +165,9 @@
       <b>${esc(d.text || d.title)}</b>
       ${d.image ? `<span class="doubt-attach">${icon('ic_document')} Photo attached</span>` : ''}${note}</button>`;
   }
+  // Kept in memory for speed, so it has to go when another account signs in on this device.
+  app.resetDoubts = () => { listCache = null; current = null; };
+  app.refreshDoubts = () => refreshList();
   async function refreshList() {
     try {
       const data = await api('/api/doubts');
@@ -265,7 +268,7 @@
   function bubble(m, d) {
     if (m.role === 'system') {
       const glyph = m.kind === 'resolved' ? 'ic_tick_circle' : m.kind === 'check-failed' ? 'ic_info_circle_outlined' : m.kind === 'closed' ? 'ic_lock' : 'ic_send_filled';
-      return `<div class="msg-system ${esc(m.kind || '')}">${icon(glyph)}<span>${esc(m.text)}</span></div>`;
+      return `<div class="msg-system ${esc(m.kind || '')}">${icon(glyph)}<span>${esc(m.kind === 'sent' && state.session?.account ? 'Saved in your doubts' : m.text)}</span></div>`;
     }
     const mine = m.role === 'student';
     const who = mine ? (d.anonymous ? 'You (anonymous)' : 'You') : m.role === 'teacher' ? `${m.name || config().teacher} · Teacher` : 'Allie';
@@ -294,7 +297,7 @@
     const chips = [];
     if (d.status === 'answered' && last?.role === 'allie') chips.push(`<button class="good" data-action="doubt-resolve" data-id="${esc(d.id)}">Got it</button>`, `<button data-action="doubt-escalate" data-id="${esc(d.id)}">Ask teacher</button>`);
     if (d.status === 'answered' && left) (Array.isArray(cfg.quickReplies) ? cfg.quickReplies : QUICK).forEach(q => chips.push(`<button data-action="doubt-quick" data-text="${esc(q)}">${esc(q)}</button>`));
-    const note = { sent: ['Sent to your teacher', 'Teacher will reply in a few minutes. Stay tuned and keep learning!'], replied: ['Teacher replied', 'Your teacher has answered this doubt. Start a new doubt to ask more.'], resolved: ['Doubt Resolved', 'Have another question?'], closed: ['This doubt is closed', 'Have another question?'] }[d.status];
+    const note = { sent: state.session?.account ? ['Saved in your doubts', 'Nobody is notified. Show it to your teacher, or answer it in Admin → Allie AI.'] : ['Sent to your teacher', 'Teacher will reply in a few minutes. Stay tuned and keep learning!'], replied: ['Teacher replied', 'Your teacher has answered this doubt. Start a new doubt to ask more.'], resolved: ['Doubt Resolved', 'Have another question?'], closed: ['This doubt is closed', 'Have another question?'] }[d.status];
     const foot = open && left ? `${composer('reply', 'Ask followups here', cfg.allowImages !== false)}<p class="fine">${left <= 2 ? `${left} follow-up${left === 1 ? '' : 's'} left · ` : ''}${esc(config().footnote || 'Allie is AI and can make mistakes')}</p>`
       : `${open ? '<p class="fine">You’ve reached the follow-up limit for this doubt.</p>' : ''}<button class="secondary" data-go="#/doubts">New doubt</button>`;
     return chatPage(`<p class="day">${longDate(d.createdAt)}</p><div id="convo">${d.messages.filter(m => m.kind !== 'sent' && m.kind !== 'resolved' && m.kind !== 'closed').map(m => bubble(m, d)).join('')}<div id="convo-pending"></div></div>

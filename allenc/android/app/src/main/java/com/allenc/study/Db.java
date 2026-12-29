@@ -240,7 +240,14 @@ final class Db extends SQLiteOpenHelper {
             JSONObject dump = new JSONObject();
             dump.put("exportedAt", Bridge.nowIso());
             for (String table : TABLES) {
-                dump.put(table, rowsOf(table));
+                // Sign-in tokens and other accounts' stored libraries never belong in an export.
+                JSONArray rows = rowsOf(table), kept = new JSONArray();
+                for (int i = 0; i < rows.length(); i++) {
+                    String key = rows.getJSONObject(i).optString("key", "");
+                    if (!key.startsWith("client.allenc.cloud.") && !key.startsWith("cloud.") && !key.startsWith("library.")
+                            && !key.startsWith("pin.") && !key.startsWith("files.")) kept.put(rows.get(i));
+                }
+                dump.put(table, kept);
             }
 
             File target = backupFile();

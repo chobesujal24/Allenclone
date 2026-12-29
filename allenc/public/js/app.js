@@ -11,7 +11,9 @@
   const native = !!window.ALLEN_NATIVE;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
   /* Owner-editable text and artwork. *Stars* in a sentence mark the part to emphasise. */
-  const label = key => state.ui?.labels?.[key] || window.AllenCatalog.labelText[key] || '';
+  // The built-in privacy text describes a library that never leaves the device. With an account it does.
+  const accountPrivacy = 'Your library, watch progress, practice history, saved notes, leaves, mood check-ins and doubts are saved in your account and on the devices where you sign in, so they can follow you. Other users cannot see them. The person who runs this app can open its database.\n\nWhen you ask Allie, your question and any photo are sent to the AI provider chosen in Admin → Allie AI.';
+  const label = key => state.ui?.labels?.[key] || (key === 'legal.privacy' && state.session?.account ? accountPrivacy : window.AllenCatalog.labelText[key]) || '';
   const rich = (text, tag='b') => esc(text).replace(/\*([^*]+)\*/g, `<${tag}>$1</${tag}>`);
   const picture = name => state.ui?.images?.[name] || `/assets/art/${name}.webp`;
   const icon = (id, cls='') => {
@@ -69,12 +71,13 @@
       toast('Device storage is not available. Changes may not persist.');
     }
   }
-  const identity = () => state.session?.student?.name || 'guest';
+  // An account keeps its own lists on this device even if two people share a name or one changes theirs.
+  const identity = () => state.session?.account?.id || state.session?.student?.name || 'guest';
   const scoped = key => `allenc.${key}.${identity()}`;
   function load(key, fallback) {
     try { return JSON.parse(get(scoped(key)) || 'null') ?? fallback; } catch { return fallback; }
   }
-  function store(key,value) { put(scoped(key),JSON.stringify(value)); }
+  function store(key,value) { put(scoped(key),JSON.stringify(value)); window.AllenCloud?.touch(key); }
   function device() {
     let id = get('allenc.device');
     if (!id) {
@@ -85,12 +88,14 @@
     return id;
   }
   async function api(path, options={}) {
-    if (native) return window.__nativeRequest(path, options);
-    const headers = { 'Content-Type':'application/json' };
+    const cloud = window.AllenCloud;
+    if (native) { const answer = await window.__nativeRequest(path, options); cloud?.wrote(path, options, answer); return answer; }
+    const headers = { 'Content-Type':'application/json', ...cloud?.headers() };
     if (path === '/api/progress' || path.startsWith('/api/doubts') || path === '/api/feedback') headers['X-Study-Device'] = device();
     const response = await fetch(path,{ credentials:'same-origin', cache:'no-store', headers, ...options });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw Object.assign(new Error(data.error || 'Unable to load data.'), {status:response.status});
+    cloud?.wrote(path, options, data);
     return data;
   }
   const post = (path, body) => api(path, {method:'POST', body:JSON.stringify(body)});

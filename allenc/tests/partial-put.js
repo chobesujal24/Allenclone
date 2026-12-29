@@ -36,6 +36,7 @@ module.exports = async function runPartialPutTests(check) {
       HOST: '127.0.0.1',
       ALLENC_DB: dbFile,
       SESSION_SECRET: require('node:crypto').randomBytes(32).toString('hex'),
+      SUPABASE_URL: '', // this suite is about the local library, without accounts
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

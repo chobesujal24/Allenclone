@@ -220,7 +220,213 @@
     return DB.one('SELECT * FROM admin WHERE id = 1');
   }
 
+  /* ------------------------------------------------------------ accounts
+     With Supabase set up, the content tables hold the library of whoever is signed in. Signing
+     in or out swaps libraries in one SQLite transaction, so a crash can never leave one person's
+     content under another person's name. Everyone else's copy waits in `meta`. */
+
+  var CORE = window.AllenAccount, CONFIG = window.ALLEN_SUPABASE || {};
+  var cloudOn = Boolean(CORE && CONFIG.url && CONFIG.publishableKey && !CORE.isSecretKey(CONFIG.publishableKey));
+  var PIECE = 400000; // Android cannot read a row above about 2 MB, so long values are kept in pieces
+
+  function metaStatements(key, value) {
+    var rest = String(value), out = [['DELETE FROM meta WHERE key LIKE ?', [key + '#%']]], i = 0;
+    while (rest) {
+      var cut = Math.min(PIECE, rest.length), last = rest.charCodeAt(cut - 1);
+      if (cut < rest.length && last >= 0xD800 && last <= 0xDBFF) cut -= 1; // never split an emoji
+      out.push(['INSERT INTO meta (key, value) VALUES (?, ?)', [key + '#' + String(i).padStart(4, '0'), rest.slice(0, cut)]]);
+      rest = rest.slice(cut); i += 1;
+    }
+    return out;
+  }
+  function metaSet(key, value) { DB.batch(metaStatements(key, value)); }
+  function metaGet(key) {
+    return DB.all('SELECT value FROM meta WHERE key LIKE ? ORDER BY key', [key + '#%']).map(function (r) { return r.value; }).join('');
+  }
+  function metaJson(key, fallback) { return CORE.parse(metaGet(key) || undefined, fallback); }
+
+  function account() { return cloudOn ? metaJson('cloud.scope', null) : null; }
+  function libraryPayload() {
+    return CORE.toPayload({ settings: settingsMap(), subjects: subjectsQuery(true), chapters: chaptersQuery(null), lectures: lecturesQuery(true), announcements: announcementsQuery(true) });
+  }
+  function libraryStatements(state) {
+    var set = state.settings, out = ['subjects', 'chapters', 'lectures', 'announcements'].map(function (t) { return ['DELETE FROM ' + t, []]; });
+    ['appName', 'tagline', 'support', 'accessCode', 'workspace', 'allie', 'feedback', 'requests'].forEach(function (key) {
+      out.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [key, String(set[key] || '')]]);
+    });
+    out.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['requireCode', set.requireCode === false ? '0' : '1']]);
+    state.subjects.forEach(function (x) { out.push(['INSERT OR REPLACE INTO subjects (id, name, icon, color, description, ord, visible) VALUES (?, ?, ?, ?, ?, ?, ?)', [x.id, x.name, x.icon, x.color, x.description, x.order, x.visible ? 1 : 0]]); });
+    state.chapters.forEach(function (x) { out.push(['INSERT OR REPLACE INTO chapters (id, subject_id, title, description, ord) VALUES (?, ?, ?, ?, ?)', [x.id, x.subjectId, x.title, x.description, x.order]]); });
+    state.lectures.forEach(function (x) {
+      out.push(['INSERT OR REPLACE INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [x.id, x.subjectId, x.chapterId, x.title, x.description, x.faculty, x.durationMin, x.thumbnail, x.notesUrl, x.sourceType, x.sourceUrl, x.free ? 1 : 0, x.published ? 1 : 0, x.scheduledAt, x.order, x.createdAt, x.updatedAt, x.classType]]);
+    });
+    state.announcements.forEach(function (x) { out.push(['INSERT OR REPLACE INTO announcements (id, title, body, active, created_at) VALUES (?, ?, ?, ?, ?)', [x.id, x.title, x.body, x.active ? 1 : 0, x.createdAt]]); });
+    return out;
+  }
+  function isDefaultLibrary() { return !window.AllenCatalog.isBlank(settingsMap().workspace); }
+  /** next: { id, email, who } for an account, or null for this phone's own library. */
+  function enter(next) {
+    var now = metaJson('cloud.scope', null), from = now ? now.id : 'local', to = next ? next.id : 'local';
+    var scope = next ? JSON.stringify({ id: next.id, email: next.email || '' }) : '';
+    adminSession = { ok: false, mustChange: false };
+    if (from === to) { metaSet('cloud.scope', scope); return; }
+    var saved = metaJson('library.' + to, null), payload = saved || (next ? CORE.blankPayload(next.who || {}) : null);
+    var steps = metaStatements('library.' + from, JSON.stringify(libraryPayload())).concat(metaStatements('cloud.scope', scope));
+    if (payload) steps = steps.concat(libraryStatements(CORE.fromPayload(payload, Boolean(saved) && !window.AllenCatalog.isBlank(saved.settings.workspace))));
+    DB.batch(steps);
+  }
+  /** The first sign-in of ALNC-2026 brings along the library, progress and doubts already on this
+      phone, so an update from 1.5 loses nothing. */
+  function adoptLocal(me) {
+    var local = metaJson('library.local', null) || libraryPayload(), state = CORE.fromPayload(local, true);
+    state.settings.accessCode = CORE.DEFAULT_CODE;
+    var steps = libraryStatements(state), old = CORE.parse(kvGet(STUDENT_KEY) || undefined, null), name = (old && old.name) || 'guest';
+    DB.all('SELECT * FROM progress WHERE student = ? OR student = ?', [name, '']).forEach(function (r) {
+      steps.push(['INSERT OR IGNORE INTO progress (id, lecture_id, student, percent, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [JSON.stringify([me.id, r.lecture_id]), r.lecture_id, me.id, r.percent, r.seconds, r.updated_at || nowIso()]]);
+    });
+    ensureDoubts();
+    listDoubts('device:' + name).forEach(function (d) { d.owner = me.id; steps.push(['UPDATE doubts SET student = ?, data = ? WHERE id = ?', [me.id, JSON.stringify(d), d.id]]); });
+    DB.batch(steps);
+    ['progress', 'attempts', 'mistakes', 'scores', 'saved', 'leaves', 'boards', 'wellbeing-log', 'personal-override', 'course'].forEach(function (key) {
+      var before = kvGet('allenc.' + key + '.' + name);
+      if (before && !kvGet('allenc.' + key + '.' + me.id)) kvSet('allenc.' + key + '.' + me.id, before);
+    });
+  }
+  /** Files on this phone that belong to the signed-in account. */
+  function ownFiles(me) {
+    var names = new Set(metaJson('files.' + me.id, []).concat(CORE.filesIn([libraryPayload(), listDoubts(me.id)])));
+    return names;
+  }
+  function noteFile(url) {
+    var me = account(), name = /^\/uploads\/([\w-]+(?:\.[\w-]+)+)$/.exec(url || '');
+    if (!me || !name) return;
+    var names = metaJson('files.' + me.id, []);
+    if (names.indexOf(name[1]) === -1) metaSet('files.' + me.id, JSON.stringify(names.concat(name[1])));
+  }
+  function person() {
+    var me = account();
+    if (!me) return cloudOn ? null : readStudent();
+    return { id: me.id, name: str(CORE.parse(settingsMap().workspace, {}).name, 60) || 'Student' };
+  }
+  function studentKey() { var p = person(); return (p && (p.id || p.name)) || 'guest'; }
+  function accountView(me) { return { id: me.id, email: me.email, code: settingsMap().accessCode, isDefault: isDefaultLibrary() }; }
+  function pinHash(pin, salt) { return typeof bridge.hashSecret === 'function' ? String(bridge.hashSecret(pin, salt)) : ''; }
+
+  var lastCheck = null;
+  function rowChanges() { return Number(DB.one('SELECT total_changes() AS n').n); }
+  /** Same routes as cloudRoute() in server.js. Returns undefined when the request should carry on. */
+  function cloudRoute(pathname, method, body) {
+    var me = account();
+    if (pathname === '/api/cloud/session' && method === 'POST') {
+      var user = body.user || {};
+      if (!/^[0-9a-f-]{36}$/i.test(user.id || '')) throw fail(401, 'Sign in again.');
+      enter({ id: String(user.id).toLowerCase(), email: user.email, who: user.who });
+      me = account();
+      return { ok: true, account: accountView(me) };
+    }
+    if ((pathname === '/api/session' && method === 'DELETE') || (pathname === '/api/session/revoke' && method === 'POST')) { enter(null); return { ok: true }; }
+    if (pathname === '/api/session' && method === 'GET') {
+      var p = person();
+      return { admin: Boolean(me) && (adminSession.ok || !metaGet('pin.' + me.id)), student: p ? { name: p.name } : null, unlocked: Boolean(me), requireCode: true, appName: settingsMap().appName, tagline: settingsMap().tagline, native: true, cloud: true, account: me ? accountView(me) : null };
+    }
+    if (pathname === '/api/session' && method === 'POST') throw fail(400, 'Sign in with your email and password.');
+    if (pathname === '/api/health' || pathname === '/api/icons') return undefined;
+    if (!me) throw fail(401, 'Sign in to your account.');
+
+    if (pathname === '/api/admin/login' && method === 'POST') {
+      var pin = metaJson('pin.' + me.id, null);
+      if (pin && pinHash(String(body.password || ''), pin.salt) !== pin.hash) throw fail(401, 'Incorrect PIN.');
+      adminSession = { ok: true, mustChange: false };
+      return { ok: true, mustChange: false };
+    }
+    if (pathname === '/api/admin/pin' && method === 'POST') {
+      requireAdmin();
+      var next = String(body.pin || '').trim();
+      if (next && !/^\d{4,8}$/.test(next)) throw fail(400, 'Use 4 to 8 digits.');
+      var salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (n) { return n.toString(16).padStart(2, '0'); }).join(''), hash = next ? pinHash(next, salt) : '';
+      if (next && !hash) throw fail(400, 'A PIN is not available on this version of the app.');
+      metaSet('pin.' + me.id, next ? JSON.stringify({ salt: salt, hash: hash }) : '');
+      adminSession = { ok: true, mustChange: false };
+      return { ok: true, hasPin: Boolean(next) };
+    }
+    if (pathname === '/api/admin/backup' && method === 'POST' && typeof bridge.saveDocument === 'function') {
+      requireAdmin();
+      var library = libraryPayload();
+      if (window.AllieCore) library.settings.allie = window.AllieCore.masked(window.AllieCore.read(JSON.stringify(library.settings.allie)));
+      var kept = parse(bridge.saveDocument('allen-backup.json', JSON.stringify(library, null, 2)));
+      if (kept.error) throw fail(500, kept.error);
+      return { ok: true, path: kept.path || 'your phone' };
+    }
+
+    if ((pathname === '/api/cloud/check' || pathname === '/api/cloud/state') && method === 'GET') {
+      // Asked every few seconds: when no row changed since, whatever page wrote it, the last answer holds.
+      if (pathname === '/api/cloud/check' && lastCheck && lastCheck.id === me.id && lastCheck.changes === rowChanges()) return lastCheck.answer;
+      var now = libraryPayload(), saved = metaJson('cloud.base.' + me.id, null);
+      if (!saved) metaSet('cloud.base.' + me.id, JSON.stringify(now));
+      var answer = { account: me.id, revision: Number(metaGet('cloud.revision.' + me.id)) || 0, dirty: saved ? !CORE.same(now, saved) : false, mark: CORE.mark(now), isDefault: isDefaultLibrary(), code: settingsMap().accessCode };
+      lastCheck = { changes: rowChanges(), id: me.id, answer: answer };
+      return pathname === '/api/cloud/check' ? answer : Object.assign({ payload: now, base: saved || now }, answer);
+    }
+    if (pathname === '/api/cloud/state' && method === 'POST') {
+      var steps = [];
+      if (body.payload) {
+        if (CORE.isEmptyPayload(body.payload)) throw fail(400, 'That library is empty.');
+        // Someone saved here while the newer copy was on its way: keep that edit and combine again.
+        if (body.expect && body.expect !== CORE.mark(libraryPayload())) throw fail(409, 'The library changed in the meantime.');
+        steps = libraryStatements(CORE.fromPayload(body.payload, body.isDefault === true));
+      }
+      if (body.base && body.base !== true) steps = steps.concat(metaStatements('cloud.base.' + me.id, JSON.stringify(body.base)));
+      if (body.revision !== undefined) steps = steps.concat(metaStatements('cloud.revision.' + me.id, String(int(body.revision, 0))));
+      if (body.code) steps.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['accessCode', str(body.code, 40)]]);
+      if (steps.length) DB.batch(steps);
+      if (body.base === true) metaSet('cloud.base.' + me.id, JSON.stringify(libraryPayload()));
+      return { ok: true, changed: Boolean(body.payload) };
+    }
+    if (pathname === '/api/cloud/seed' && method === 'POST') { adoptLocal(me); return { ok: true }; }
+    if (pathname === '/api/cloud/forget' && method === 'POST') {
+      // The owner deleted this account: its copy, files, lists and sign-in leave the phone too.
+      var files = Array.from(ownFiles(me));
+      enter(null);
+      DB.batch([['DELETE FROM meta WHERE key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?', ['library.' + me.id + '#%', 'cloud.%.' + me.id + '#%', 'pin.' + me.id + '#%', 'files.' + me.id + '#%']],
+        ['DELETE FROM settings WHERE key LIKE ?', ['client.allenc.%.' + me.id]], ['DELETE FROM progress WHERE student = ?', [me.id]], ['DELETE FROM doubts WHERE student = ?', [me.id]]]);
+      if (files.length && typeof bridge.deleteUploads === 'function') bridge.deleteUploads(JSON.stringify(files));
+      return { ok: true };
+    }
+    if (pathname === '/api/cloud/progress') {
+      var rows = {};
+      DB.all('SELECT lecture_id, percent, seconds, updated_at FROM progress WHERE student = ?', [me.id]).forEach(function (r) { rows[r.lecture_id] = { lectureId: r.lecture_id, percent: Number(r.percent), seconds: Number(r.seconds), watched: Number(r.percent) >= 100, updatedAt: r.updated_at || '' }; });
+      if (method === 'GET') return { progress: Object.keys(rows).map(function (k) { return rows[k]; }) };
+      var writes = (body.entries || []).filter(function (e) { return e && e.lectureId && String(e.updatedAt) > String((rows[e.lectureId] || {}).updatedAt || ''); }).map(function (e) {
+        var id = str(e.lectureId, 80);
+        return ['INSERT OR REPLACE INTO progress (id, lecture_id, student, percent, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [JSON.stringify([me.id, id]), id, me.id, Math.max(0, Math.min(100, int(e.percent, 0))), Math.max(0, int(e.seconds, 0)), str(e.updatedAt, 40)]];
+      });
+      var applied = writes.length;
+      (body.removed || []).forEach(function (id) { writes.push(['DELETE FROM progress WHERE student = ? AND lecture_id = ?', [me.id, str(id, 80)]]); });
+      if (writes.length) DB.batch(writes);
+      return { ok: true, applied: applied };
+    }
+    if (pathname === '/api/cloud/doubts/index' && method === 'GET') { ensureDoubts(); return { doubts: listDoubts(me.id).map(function (d) { return { id: d.id, updatedAt: d.updatedAt }; }) }; }
+    if (pathname === '/api/cloud/doubts') {
+      ensureDoubts();
+      if (method === 'GET') return { doubts: listDoubts(me.id) };
+      (body.doubts || []).forEach(function (d) {
+        if (!d || !/^[\w-]{1,120}$/.test(d.id || '') || !Array.isArray(d.messages)) return;
+        var mine = getDoubt(d.id);
+        if (!mine || (mine.owner === me.id && String(d.updatedAt) > String(mine.updatedAt))) saveDoubt(Object.assign({}, d, { owner: me.id }));
+      });
+      (body.removed || []).forEach(function (id) { DB.run('DELETE FROM doubts WHERE id = ? AND student = ?', [str(id, 120), me.id]); });
+      return { ok: true };
+    }
+    if (pathname === '/api/cloud/media' && method === 'GET') {
+      return { files: typeof bridge.listUploads === 'function' ? parse(bridge.listUploads()).files || [] : [] };
+    }
+    if (pathname === '/api/cloud/media' && method === 'POST') { noteFile('/uploads/' + body.name); return { ok: true }; }
+    return undefined;
+  }
+
   function isUnlocked(settings) {
+    if (cloudOn) return Boolean(account());
     var student = readStudent();
     if (!settings.requireCode) return true;
     if (!student) return false;
@@ -228,6 +434,10 @@
   }
 
   function requireAdmin() {
+    // Everyone is the admin of their own account; a PIN, if they set one, is asked for on top.
+    var me = account();
+    if (me && (adminSession.ok || !metaGet('pin.' + me.id))) return;
+    if (me) throw fail(401, 'Enter your admin PIN.');
     if (!adminSession.ok) throw fail(401, 'Please sign in again.');
   }
 
@@ -387,7 +597,8 @@
       chapters: chaptersQuery(null),
       lectures: lecturesQuery(true),
       announcements: announcementsQuery(true),
-      admin: { mustChange: adminSession.mustChange },
+      admin: { mustChange: adminSession.mustChange, hasPin: Boolean(account() && metaGet('pin.' + account().id)) },
+      account: account() ? accountView(account()) : undefined,
       activity: activity,
       meta: {
         updatedAt: nowIso(),
@@ -606,6 +817,10 @@
   /* -------------------------------------------------------------- router */
 
   function route(pathname, method, body) {
+    if (cloudOn) {
+      var answer = cloudRoute(pathname, method, body);
+      if (answer !== undefined) return answer;
+    }
     if (pathname === '/api/health') {
       return { ok: true, mode: 'native', storage: 'sqlite' };
     }
@@ -674,7 +889,9 @@
 
     if (pathname === '/api/admin/upload' && method === 'POST') {
       requireAdmin();
-      return saveUpload(body);
+      var stored = saveUpload(body);
+      noteFile(stored.url);
+      return stored;
     }
 
     var crud = [
@@ -782,11 +999,14 @@
       requireAdmin();
       if (method === 'GET') {
         var files = typeof bridge.listUploads === 'function' ? parse(bridge.listUploads()).files || [] : [];
+        var mineOnly = account() && ownFiles(account());
+        if (mineOnly) files = files.filter(function (f) { return mineOnly.has(f.name); });
         var haystack = JSON.stringify([DB.all('SELECT thumbnail, notes_url, source_url FROM lectures'), DB.all('SELECT icon FROM subjects'), settingsMap().workspace]);
         return { files: files.map(function (f) { return { name: f.name, size: f.size, createdAt: f.createdAt, url: '/uploads/' + f.name, used: haystack.indexOf('/uploads/' + f.name) !== -1 ? ['Student app'] : /^doubt-/.test(f.name) ? ['A student doubt'] : [] }; }) };
       }
       if (method === 'DELETE') {
         var gone = (Array.isArray(body.names) ? body.names : []).filter(function (n) { return typeof n === 'string' && /^[\w-]+(?:\.[\w-]+)*$/.test(n); });
+        if (account()) { var allowed = ownFiles(account()); gone = gone.filter(function (n) { return allowed.has(n); }); }
         if (!gone.length) throw fail(400, 'Choose at least one file.');
         var wiped = parse(bridge.deleteUploads(JSON.stringify(gone)));
         if (wiped.error) throw fail(400, wiped.error);
@@ -841,17 +1061,25 @@
       var tgt = str(body.target, 24);
       if (tgt === 'progress') {
         var plid = str(body.lectureId, 80);
-        if (plid) DB.run('DELETE FROM progress WHERE lecture_id = ?', [plid]);
+        if (account()) DB.run('DELETE FROM progress WHERE student = ? AND (? = \'\' OR lecture_id = ?)', [account().id, plid, plid]);
+        else if (plid) DB.run('DELETE FROM progress WHERE lecture_id = ?', [plid]);
         else DB.run('DELETE FROM progress', []);
         return { ok: true };
       }
       if (tgt === 'doubts') {
         ensureDoubts();
-        DB.run('DELETE FROM doubts', []);
+        if (account()) DB.run('DELETE FROM doubts WHERE student = ?', [account().id]);
+        else DB.run('DELETE FROM doubts', []);
         return { ok: true };
       }
       if (tgt === 'feedback') {
         setSetting('feedback', '[]');
+        return { ok: true };
+      }
+      if (tgt === 'demo' && account() && !isDefaultLibrary()) {
+        var was = settingsMap(), own = window.AllenCatalog.read(was.workspace), clean = CORE.fromPayload(CORE.blankPayload(Object.assign({}, own, own.courses[0], { code: was.accessCode })), false);
+        clean.settings = Object.assign({}, was, { workspace: clean.settings.workspace });
+        DB.batch(libraryStatements(clean));
         return { ok: true };
       }
       if (tgt === 'demo') {
@@ -904,7 +1132,7 @@
       var rlist = [];
       try { rlist = JSON.parse(rset.requests || '[]'); } catch (_) { rlist = []; }
       if (!Array.isArray(rlist)) rlist = [];
-      rlist.unshift({ id: newId('req'), kind: kind, name: kind === 'friend' ? 'Anonymous' : ((readStudent() || {}).name || str(body.name, 60) || 'Student'), who: str(body.who, 80), slot: str(body.slot, 60), note: str(body.note, 400), createdAt: nowIso() });
+      rlist.unshift({ id: newId('req'), kind: kind, name: kind === 'friend' ? 'Anonymous' : ((person() || {}).name || str(body.name, 60) || 'Student'), who: str(body.who, 80), slot: str(body.slot, 60), note: str(body.note, 400), createdAt: nowIso() });
       setSetting('requests', JSON.stringify(rlist.slice(0, 200)));
       return { ok: true };
     }
@@ -924,10 +1152,10 @@
 
     if (pathname === '/api/progress') {
       if (!isUnlocked(settingsMap())) throw fail(401, 'Please enter your access code.');
-      var studentKey = (readStudent() || {}).name || 'guest';
+      var learner = studentKey();
       if (method === 'GET') {
-        DB.run("UPDATE OR IGNORE progress SET student = ? WHERE student = ''", [studentKey]);
-        return { progress: DB.all('SELECT lecture_id, percent, seconds, updated_at FROM progress WHERE student = ?', [studentKey])
+        if (!account()) DB.run("UPDATE OR IGNORE progress SET student = ? WHERE student = ''", [learner]);
+        return { progress: DB.all('SELECT lecture_id, percent, seconds, updated_at FROM progress WHERE student = ?', [learner])
           .map(function (r) { return { lectureId: r.lecture_id, percent: Number(r.percent), seconds: Number(r.seconds), watched: Number(r.percent) >= 100, updatedAt: r.updated_at }; }) };
       }
       if (method === 'POST' || method === 'PUT') {
@@ -935,7 +1163,7 @@
         var updates = body.entries.filter(function (entry) {return entry && entry.lectureId;}).map(function (entry) {
           var lecture = str(entry.lectureId,80);
           return ['INSERT OR REPLACE INTO progress (id, lecture_id, student, percent, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-            [JSON.stringify([studentKey, lecture]), lecture, studentKey, entry.watched ? 100 : Math.max(0, Math.min(int(entry.percent, 0), 100)), Math.max(0,int(entry.seconds,0)), entry.updatedAt || nowIso()]];
+            [JSON.stringify([learner, lecture]), lecture, learner, entry.watched ? 100 : Math.max(0, Math.min(int(entry.percent, 0), 100)), Math.max(0,int(entry.seconds,0)), entry.updatedAt || nowIso()]];
         });
         if (updates.length) DB.batch(updates);
         return { ok: true };
@@ -1034,13 +1262,13 @@
       if (settingsIn.appName && str(settingsIn.appName, 40)) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['appName', str(settingsIn.appName, 40)]]);
       if (settingsIn.tagline !== undefined) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['tagline', str(settingsIn.tagline, 160)]]);
       if (settingsIn.support !== undefined) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['support', str(settingsIn.support, 400)]]);
-      if (settingsIn.requireCode !== undefined) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['requireCode', bool(settingsIn.requireCode) ? '1' : '0']]);
-      if (settingsIn.accessCode) {
+      if (settingsIn.requireCode !== undefined && !account()) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['requireCode', bool(settingsIn.requireCode) ? '1' : '0']]);
+      if (settingsIn.accessCode && !account()) {
         var ac = str(settingsIn.accessCode, 40).replace(/[^A-Za-z0-9-_ ]/g, '');
         if (ac) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['accessCode', ac]]);
       }
       if (settingsIn.workspace !== undefined && window.AllenCatalog) {
-        stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['workspace', JSON.stringify(window.AllenCatalog.read(settingsIn.workspace))]]);
+        stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['workspace', JSON.stringify(window.AllenCatalog.adopt(settingsMap().workspace, settingsIn.workspace))]]);
       }
       if (settingsIn.allie !== undefined && window.AllieCore) {
         var inc = settingsIn.allie;
@@ -1088,6 +1316,17 @@
       doubt.status = 'sent';
     });
   }
+  /** A photo is kept as a file, not inside the database row: Android cannot read rows that large,
+      and a file can be copied to the account's other devices. */
+  function keepPhoto(dataUrl) {
+    if (typeof bridge.writeUpload !== 'function') return dataUrl;
+    var cut = dataUrl.indexOf(','), type = /^data:image\/(png|jpeg|webp)/i.exec(dataUrl)[1].toLowerCase();
+    var name = 'doubt-' + Date.now().toString(36) + '-' + newId('p').slice(2, 10) + { png: '.png', jpeg: '.jpg', webp: '.webp' }[type];
+    var saved = parse(bridge.writeUpload(name, dataUrl.slice(cut + 1), true, true));
+    if (saved.error) return dataUrl;
+    noteFile('/uploads/' + name);
+    return '/uploads/' + name;
+  }
   function allieRoute(pathname, method, body) {
     var AC = window.AllieCore;
     return Promise.resolve().then(function () {
@@ -1117,12 +1356,12 @@
         if (pathname === '/api/admin/doubts' && method === 'GET') {
           var fb = [];
           try { fb = JSON.parse(set.feedback || '[]'); } catch (_) { fb = []; }
-          return { doubts: listDoubts('').map(function (d) { var v = AC.studentView(d); v.summary = AC.summary(d); return v; }), feedback: Array.isArray(fb) ? fb : [], requests: JSON.parse(set.requests || '[]') };
+          return { doubts: listDoubts(account() ? account().id : '').map(function (d) { var v = AC.studentView(d); v.summary = AC.summary(d); return v; }), feedback: Array.isArray(fb) ? fb : [], requests: JSON.parse(set.requests || '[]') };
         }
         var ad = /^\/api\/admin\/doubts\/([\w-]+)(?:\/(reply|close))?$/.exec(pathname);
         if (ad) {
           var item = getDoubt(ad[1]);
-          if (!item) throw fail(404, 'Doubt not found.');
+          if (!item || (account() && item.owner !== account().id)) throw fail(404, 'Doubt not found.');
           if (!ad[2] && method === 'DELETE') { DB.run('DELETE FROM doubts WHERE id = ?', [item.id]); return { ok: true }; }
           if (ad[2] === 'reply' && method === 'POST') {
             var reply = str(body.text, 3000);
@@ -1140,8 +1379,8 @@
         throw fail(404, 'Unknown API route.');
       }
       if (!isUnlocked(set)) throw fail(401, 'Please enter your access code.');
-      var student = readStudent();
-      var owner = 'device:' + ((student && student.name) || 'guest');
+      var student = person();
+      var owner = account() ? account().id : 'device:' + ((student && student.name) || 'guest');
       if (pathname === '/api/feedback' && method === 'POST') {
         var rating = int(body.rating, 0);
         if (rating < 1 || rating > 5) throw fail(400, 'Choose a rating from 1 to 5 stars.');
@@ -1156,7 +1395,7 @@
       if (pathname === '/api/doubts' && method === 'POST') {
         if (!cfg.enabled) throw fail(403, AC.COPY.disabled);
         var text = str(body.text, 1500);
-        var image = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? body.image : '';
+        var image = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? keepPhoto(body.image) : '';
         if (!text && !image) throw fail(400, 'Explain your question clearly so we can give a better answer');
         if (AC.profane(text)) throw fail(400, AC.COPY.profanity);
         var subject = subjectsQuery(false).filter(function (s) { return s.id === body.subjectId; })[0];
@@ -1178,7 +1417,7 @@
         if (d.status === 'resolved' || d.status === 'closed') throw fail(409, AC.COPY.replyNotAllowed);
         if ((d.followUps || 0) >= cfg.followUps) throw fail(429, AC.COPY.followUpLimit);
         if (AC.profane(msg)) throw fail(400, AC.COPY.profanity);
-        var fimg = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? body.image : '';
+        var fimg = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? keepPhoto(body.image) : '';
         d.messages.push(AC.message('student', msg, fimg ? { image: fimg } : null));
         d.followUps = (d.followUps || 0) + 1;
         var wait = d.status === 'sent' ? Promise.resolve() : nativeAnswer(set, d);
@@ -1234,6 +1473,8 @@
 
   try {
     seedIfEmpty();
+    // Accounts were switched off in the config: go back to this phone's own library.
+    if (CORE && !cloudOn && metaGet('cloud.scope')) enter(null);
   } catch (err) {
     window.__ALLEN_NATIVE_ERROR = err.message;
     if (window.console) console.error('Native database seed failed:', err);
@@ -1261,6 +1502,7 @@
     var pick = pendingPick;
     pendingPick = null;
     if (data && data.url) {
+      if (cloudOn) noteFile(data.url);
       var input = pick && pick.targetId ? document.getElementById(pick.targetId) : null;
       if (input) {
         input.value = data.url;

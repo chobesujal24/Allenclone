@@ -258,6 +258,9 @@ function writeState(db, state) {
   }
 }
 
+const metaGet = (db, key) => db.prepare('SELECT value FROM meta WHERE key = ?').get(key)?.value ?? '';
+const metaSet = (db, key, value) => db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, String(value));
+
 function stats(db) {
   const c = (t) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n);
   return {
@@ -275,6 +278,8 @@ module.exports = {
   readState,
   writeState,
   tableEmpty,
+  metaGet,
+  metaSet,
   stats,
   DATA_DIR,
   DB_FILE,

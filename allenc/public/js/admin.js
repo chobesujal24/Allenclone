@@ -67,10 +67,11 @@ function toast(message, kind = '') {
 }
 
 async function api(path, options = {}) {
-  if (typeof window.__nativeRequest === 'function') return window.__nativeRequest(path, options);
+  const cloud = window.AllenCloud;
+  if (typeof window.__nativeRequest === 'function') { const answer = await window.__nativeRequest(path, options); cloud?.wrote(path, options, answer); return answer; }
   const res = await fetch(path, {
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...cloud?.headers() },
     ...options,
   });
   let data = {};
@@ -84,6 +85,7 @@ async function api(path, options = {}) {
     err.status = res.status;
     throw err;
   }
+  cloud?.wrote(path, options, data);
   return data;
 }
 
@@ -116,9 +118,16 @@ function toLocalInput(iso) {
 /* ---------------------------------------------------------------- boot */
 
 async function boot() {
+  const cloud = window.AllenCloud;
   try {
+    // With accounts on, the signed-in user is the admin of their own library. No second password.
+    if (cloud?.enabled && !await cloud.start()) return renderAccountLogin('account');
     state.data = await api('/api/admin/data');
   } catch (err) {
+    if (cloud?.enabled && err.status === 401) {
+      const session = await api('/api/session').catch(() => ({}));
+      return renderAccountLogin(session.account ? 'pin' : 'account');
+    }
     if (err.status === 401) {
       renderLogin();
       return;
@@ -134,12 +143,59 @@ async function boot() {
   } catch {
     state.icons = ['physics', 'chemistry', 'maths', 'biology', 'general'];
   }
+  const query = new URLSearchParams(location.search);
+  if (query.has('setup')) { state.tab = 'setup'; window.AdminSetup.open(query.get('setup')); history.replaceState(null, '', location.pathname); }
   renderShell();
-  if (new URLSearchParams(location.search).has('backup')) {
+  if (query.has('backup')) {
     history.replaceState(null, '', location.pathname);
     viewBackup();
   }
+  cloud?.sync?.({ quiet: true });
 }
+
+/* The account sign-in, or the PIN its owner chose. */
+function renderAccountLogin(kind, message = '') {
+  const pin = kind === 'pin', cloud = window.AllenCloud;
+  root.innerHTML = `<div class="login-wrap"><div class="login-card login-single"><form class="login-form" id="login-form">
+      <img src="/assets/img/allen-round.png" alt="" width="52" height="52" />
+      <h1>${pin ? 'Enter your admin PIN' : 'Sign in to your account'}</h1>
+      <p class="sub">${pin ? 'You turned this on in Settings.' : 'Everyone manages their own library. Use the same sign-in as the app.'}</p>
+      ${pin ? '<div class="field"><label for="password">Admin PIN</label><input class="input" id="password" type="password" inputmode="numeric" autocomplete="off" maxlength="8" required autofocus /></div>'
+        : `<div class="field"><label for="login">Email or access code</label><input class="input" id="login" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="you@example.com" required autofocus /></div>
+           <div class="field" id="login-email" hidden><label for="email">Email of this account</label><input class="input" id="email" type="email" autocomplete="email" autocapitalize="none" maxlength="120" /></div>
+           <div class="field"><label for="password">Password</label><input class="input" id="password" type="password" autocomplete="current-password" required /></div>`}
+      <button class="btn btn-primary" type="submit">${svgIcon('lock', 'icon icon-sm')} ${pin ? 'Open admin' : 'Sign in'}</button>
+      <div class="error" id="login-error" role="alert">${esc(message)}</div>
+      ${pin ? '<button class="btn btn-ghost" type="button" data-act="logout">Sign out of this account</button>' : '<div class="login-hint">New here? <a href="/">Create an account in the app</a>.</div>'}
+    </form></div></div>`;
+  const form = document.getElementById('login-form'), error = document.getElementById('login-error'), value = (id) => document.getElementById(id)?.value || '';
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('[type=submit]');
+    button.disabled = true; error.textContent = '';
+    try {
+      if (pin) cloud.setPin((await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: value('password') }) })).pin);
+      else await cloud.signIn({ login: value('login'), email: value('email'), password: value('password') });
+      await boot();
+    } catch (err) {
+      if (err.code === 'needs_email') document.getElementById('login-email').hidden = false;
+      error.textContent = err.message; button.disabled = false;
+    }
+  });
+}
+
+/** Everything another device changed appears here too, unless that would wipe unsaved work. */
+window.AllenCloud?.on?.((type, detail) => {
+  if (type === 'status') document.querySelectorAll('[data-sync]').forEach((el) => { el.dataset.state = detail.state; el.querySelector('span').textContent = detail.text; });
+  if (type === 'notice') toast(detail.message, 'error');
+  if (type === 'signedout') renderAccountLogin('account', detail.message);
+  if (type === 'change' && state.data) {
+    const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (state.unsaved.size || typing || modalHost.firstElementChild) toast('Updated on another device. Save or close this first to see it.');
+    else reload().catch(() => {});
+  }
+});
+const syncChip = () => { if (!window.AllenCloud?.enabled) return ''; const s = window.AllenCloud.status(); return `<button class="sync-chip" type="button" data-act="sync-now" data-sync data-state="${s.state}" title="Sync now"><i></i><span>${esc(s.text)}</span></button>`; };
 
 /* ---------------------------------------------------------------- login */
 
@@ -203,6 +259,7 @@ function renderLogin(message = '') {
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'dashboard' },
+  { id: 'setup', label: 'Setup / Import', icon: 'upload' },
   { id: 'tests', label: 'Tests', icon: 'clipboard' },
   { id: 'schedule', label: 'Schedule', icon: 'calendar' },
   { id: 'lectures', label: 'Lectures', icon: 'video' },
@@ -261,7 +318,7 @@ function renderShell() {
             <p id="page-sub">Manage everything students see.</p>
           </div>
           <div class="spacer"></div>
-
+          ${syncChip()}
           ${state.tab==='lectures' ? `<button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} New lecture</button>` : ''}
         </header>
         <div class="content" id="content"></div>
@@ -285,7 +342,7 @@ function kitFor(tab) {
     document.querySelector(`.side-btn[data-tab="${tab}"]`)?.classList.toggle('unsaved', on);
   };
   return {
-    api, toast, esc, svgIcon, reload, openSheet, openLectureForm, openLectureImage, unsaved, data: state.data,
+    api, toast, esc, svgIcon, reload, openSheet, openLectureForm, openLectureImage, imageTools, unsaved, data: state.data,
     uploads: (scope) => { wireSheetUploads(scope); wireNativePicker(scope); },
     async saveWorkspace(patch, message) {
       await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: patch }) });
@@ -298,6 +355,7 @@ function kitFor(tab) {
 window.addEventListener('beforeunload', (event) => { if (state.unsaved.size) event.preventDefault(); });
 
 const PANELS = {
+  setup: ['Setup / Import', 'Fill your whole library from one form or one file.', () => window.AdminSetup],
   tests: ['Tests', 'Dates, marks, ranks and reports for every test.', () => window.AdminTests],
   schedule: ['Schedule', 'Plan classes by day, exactly as the Study Planner shows them.', () => window.AdminSchedule],
   practice: ['Practice', 'Custom Practice progress, leaderboard and the How to use stories.', () => window.AdminPractice],
@@ -342,7 +400,7 @@ function renderContent() {
     setHeader('Allie AI', 'AI provider, teacher doubt inbox and student ratings.');
     window.AdminAllie(content, kitFor('allie'));
   } else if (state.tab === 'settings') {
-    setHeader('Settings', 'App identity, access code and admin password.');
+    setHeader('Settings', state.data.account ? 'Your account, app name, PIN and data.' : 'App identity, access code and admin password.');
     content.innerHTML = viewSettings();
   }
 
@@ -427,6 +485,7 @@ function viewOverview() {
     <div class="card">
       <div class="card-body" style="display:flex;flex-wrap:wrap;gap:10px">
         <button class="btn btn-primary" data-act="add" data-kind="lecture">${svgIcon('plus', 'icon icon-sm')} Add lecture</button>
+        <button class="btn btn-ghost" data-act="tab" data-tab="setup">${svgIcon('upload', 'icon icon-sm')} Setup / Import</button>
         <button class="btn btn-ghost" data-act="tab" data-tab="tests">${svgIcon('clipboard', 'icon icon-sm')} Edit tests and ranks</button>
         <button class="btn btn-ghost" data-act="tab" data-tab="schedule">${svgIcon('calendar', 'icon icon-sm')} Set classes by day</button>
         <button class="btn btn-ghost" data-act="add" data-kind="subject">${svgIcon('plus', 'icon icon-sm')} Add subject</button>
@@ -482,15 +541,15 @@ function viewOverview() {
     </div>
 
     <div class="card" style="margin-top:20px">
-      <div class="card-head"><h2>Access</h2><div class="spacer"></div><span class="chip ${d.settings.requireCode ? 'ok' : 'warn'}">${d.settings.requireCode ? 'Code protected' : 'Open access'}</span></div>
+      <div class="card-head"><h2>${d.account ? 'Your account' : 'Access'}</h2><div class="spacer"></div>${d.account ? '<span class="chip ok">Private</span>' : `<span class="chip ${d.settings.requireCode ? 'ok' : 'warn'}">${d.settings.requireCode ? 'Code protected' : 'Open access'}</span>`}</div>
       <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
         <div>
-          <div class="small muted" style="margin-bottom:5px">Student access code</div>
+          <div class="small muted" style="margin-bottom:5px">${d.account ? `${esc(d.account.email)} · account code` : 'Student access code'}</div>
           <div class="mono" style="font-size:17px;font-weight:600;letter-spacing:.06em">${esc(d.settings.accessCode)}</div>
         </div>
         <div class="spacer" style="flex:1"></div>
         <button class="btn btn-ghost btn-sm" data-act="copy-code">${svgIcon('copy', 'icon icon-sm')} Copy code</button>
-        <button class="btn btn-ghost btn-sm" data-act="tab" data-tab="settings">${svgIcon('settings', 'icon icon-sm')} Access settings</button>
+        <button class="btn btn-ghost btn-sm" data-act="tab" data-tab="settings">${svgIcon('settings', 'icon icon-sm')} ${d.account ? 'Account settings' : 'Access settings'}</button>
       </div>
     </div>`;
 }
@@ -663,6 +722,7 @@ function viewLectures() {
                         <td>
                           <div class="cell-title">${esc(l.title)}</div>
                           <div class="cell-sub">${esc(l.faculty || 'No faculty')}${l.durationMin ? ` · ${l.durationMin} min` : ''}${l.free ? ' · Free' : ''}</div>
+                          ${imageTools(l)}
                         </td>
                         <td>
                           <div class="cell-title" style="font-weight:500">${esc(s.name || '—')}</div>
@@ -692,6 +752,19 @@ function viewLectures() {
         }
       </div>
     </div>`;
+}
+
+/** Picture controls on a lecture card. The picture is saved as soon as it is chosen. */
+function imageTools(l) {
+  const label = l.thumbnail ? 'Change image' : 'Upload image', glyph = svgIcon('image', 'icon icon-sm');
+  return `<div class="image-tools">${window.ALLEN_NATIVE
+    ? `<button type="button" class="btn btn-ghost btn-sm" data-act="pick-image" data-id="${esc(l.id)}">${glyph} ${label}</button>`
+    : `<label class="btn btn-ghost btn-sm file-btn">${glyph} ${label}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-lecture-image="${esc(l.id)}" aria-label="${label}: ${esc(l.title)}" /></label>`}${l.thumbnail ? `<button type="button" class="btn btn-ghost btn-sm" data-act="clear-image" data-id="${esc(l.id)}">Remove</button>` : ''}</div>`;
+}
+async function setLectureImage(id, thumbnail, message) {
+  await api(`/api/admin/lectures/${id}`, { method: 'PUT', body: JSON.stringify({ thumbnail }) });
+  await reload();
+  toast(message);
 }
 
 /* ---------------------------------------------------------------- announcements */
@@ -731,9 +804,25 @@ function viewAnnouncements() {
 
 /* ---------------------------------------------------------------- settings */
 
+/** Settings of a signed-in account: who it is, the optional PIN and the password. */
+function accountCards() {
+  const { account, admin, settings } = state.data;
+  return `<div class="card" style="margin-bottom:18px"><div class="card-head"><h2>Your account</h2><div class="spacer"></div>${account.isDefault ? '<span class="chip brand">Default account</span>' : ''}</div>
+      <form class="card-body form-stack" id="account-form"><div class="field"><label for="acc-email">Email</label><input class="input" id="acc-email" value="${esc(account.email)}" readonly /></div>
+        <div class="field"><label for="acc-code">Account code</label><input class="input mono" id="acc-code" value="${esc(settings.accessCode)}" maxlength="40" required /><div class="hint">You can type this instead of your email on devices where you have signed in before. Your password is still needed.</div></div>
+        <div class="toolbar flush"><button class="btn btn-primary" type="submit">Save code</button><span class="spacer"></span>${syncChip()}</div></form></div>
+    <div class="card" style="margin-bottom:18px"><div class="card-head"><h2>Admin PIN</h2><div class="spacer"></div><span class="chip ${admin.hasPin ? 'ok' : ''}">${admin.hasPin ? 'On' : 'Off'}</span></div>
+      <form class="card-body form-stack" id="pin-form"><p class="page-note">Optional. Asks for a PIN before Admin opens on this device, for example when you share your phone. It does not replace your password.</p>
+        <div class="field"><label for="pin-new">${admin.hasPin ? 'New PIN' : 'PIN'}</label><input class="input" id="pin-new" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="off" placeholder="4 to 8 digits" required /></div>
+        <div class="toolbar flush"><button class="btn btn-primary" type="submit">${admin.hasPin ? 'Change PIN' : 'Turn on PIN'}</button>${admin.hasPin ? '<button class="btn btn-ghost" type="button" data-act="pin-off">Turn off</button>' : ''}</div></form></div>
+    <div class="card" style="margin-bottom:18px"><div class="card-head"><h2>Account password</h2></div>
+      <form class="card-body form-stack" id="account-password-form"><div class="field"><label for="acc-pass">New password</label><input class="input" id="acc-pass" type="password" autocomplete="new-password" minlength="8" required /><div class="hint">At least 8 characters. Your other devices stay signed in.</div></div>
+        <div><button class="btn btn-primary" type="submit">Update password</button></div></form></div>`;
+}
+
 function viewSettings() {
-  const s = state.data.settings;
-  return `
+  const s = state.data.settings, own = Boolean(state.data.account);
+  return `${own ? accountCards() : ''}
     <div class="card" style="margin-bottom:18px">
       <div class="card-head"><h2>App identity</h2></div>
       <form class="card-body" id="settings-form" style="display:grid;gap:16px">
@@ -751,7 +840,7 @@ function viewSettings() {
           <label for="set-tagline">Tagline</label>
           <input class="input" id="set-tagline" value="${esc(s.tagline)}" maxlength="160" />
         </div>
-        <div class="field">
+        ${own ? '' : `<div class="field">
           <label for="set-code">Student access code</label>
           <input class="input mono" id="set-code" value="${esc(s.accessCode)}" maxlength="40" style="letter-spacing:.08em" />
           <div class="hint">Share this with your students. Changing it signs everyone out of the current code.</div>
@@ -762,12 +851,12 @@ function viewSettings() {
             <small>When off, anyone with the link can open the app.</small>
           </div>
           <label class="switch"><input type="checkbox" id="set-require" ${s.requireCode ? 'checked' : ''} /><span></span></label>
-        </div>
+        </div>`}
         <div><button class="btn btn-primary" type="submit">Save settings</button></div>
       </form>
     </div>
 
-    <div class="card" style="margin-bottom:18px">
+    ${own ? '' : `<div class="card" style="margin-bottom:18px">
       <div class="card-head"><h2>Admin password</h2><div class="spacer"></div>${state.data.admin.mustChange ? '<span class="chip warn">Starter password in use</span>' : '<span class="chip ok">Custom password</span>'}</div>
       <form class="card-body" id="password-form" style="display:grid;gap:16px">
         <div class="field-row">
@@ -783,7 +872,7 @@ function viewSettings() {
         </div>
         <div><button class="btn btn-primary" type="submit">Update password</button></div>
       </form>
-    </div>
+    </div>`}
 
     <div class="card">
       <div class="card-head"><h2>Your data</h2></div>
@@ -805,12 +894,12 @@ function viewSettings() {
     <div class="card" style="margin-top:18px">
       <div class="card-head"><h2>Maintenance &amp; reset</h2></div>
       <div class="card-body">
-        <p class="small muted" style="margin:0 0 12px;line-height:1.6">Clear student activity records or restore the starter demo library without changing your admin password or saved Allie API key.</p>
+        <p class="small muted" style="margin:0 0 12px;line-height:1.6">${own ? 'Clear your activity, or start the library again. Your account, code and saved Allie API key are kept.' : 'Clear student activity records or restore the starter demo library without changing your admin password or saved Allie API key.'}</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button class="btn btn-ghost btn-sm" data-act="reset-data" data-target="progress">Clear student watch progress</button>
           <button class="btn btn-ghost btn-sm" data-act="reset-data" data-target="doubts">Clear all doubts</button>
           <button class="btn btn-ghost btn-sm" data-act="reset-data" data-target="feedback">Clear ratings</button>
-          <button class="btn btn-danger btn-sm" data-act="reset-data" data-target="demo">Restore starter demo catalog</button>
+          <button class="btn btn-danger btn-sm" data-act="reset-data" data-target="demo">${window.AllenCatalog.isBlank(s.workspace) ? 'Start again with an empty library' : 'Restore starter demo catalog'}</button>
         </div>
       </div>
     </div>`;
@@ -974,6 +1063,18 @@ function escClose(event) {
   }
 }
 
+/** Sends a file to this library and returns its /uploads/ address. */
+async function uploadFile(file) {
+  if (file.size > 14 * 1024 * 1024) throw new Error('Keep files under 14 MB');
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.readAsDataURL(file);
+  });
+  return (await api('/api/admin/upload', { method: 'POST', body: JSON.stringify({ filename: file.name, dataUrl }) })).url;
+}
+
 /** File inputs inside a sheet upload to /api/admin/upload and fill a text input. */
 function wireSheetUploads(scope) {
   scope.addEventListener('change', async (event) => {
@@ -989,15 +1090,9 @@ function wireSheetUploads(scope) {
     const submit=document.getElementById('sheet-submit');
     if(submit)submit.disabled=true;
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      const result = await api('/api/admin/upload', { method: 'POST', body: JSON.stringify({ filename: file.name, dataUrl }) });
+      const url = await uploadFile(file);
       if (target) {
-        target.value = result.url;
+        target.value = url;
         target.dispatchEvent(new Event('input', { bubbles: true }));
         if (input.dataset.target === 'f-source-url') {
           const st = scope.querySelector('#f-source-type');
@@ -1553,6 +1648,34 @@ document.addEventListener('click', async (event) => {
     return;
   }
 
+  if (act === 'logout' && window.AllenCloud?.enabled) {
+    if (state.unsaved.size && !confirm('Sign out without saving your changes?')) return;
+    target.disabled = true;
+    state.unsaved.clear();
+    await window.AllenCloud.signOut();
+    location.replace('/'); // a fresh page, so nothing of this account stays in memory
+    return;
+  }
+  if (act === 'sync-now') {
+    await window.AllenCloud.sync();
+    if (!state.unsaved.size && !modalHost.firstElementChild) await reload();
+    toast(window.AllenCloud.status().text);
+    return;
+  }
+  if (act === 'pick-image') {
+    target.disabled = true;
+    const picked = await window.__pickNativeFile('image', '');
+    target.disabled = false;
+    if (picked?.url) await setLectureImage(id, picked.url, 'Lecture image updated').catch((err) => toast(err.message, 'error'));
+    else if (picked?.error) toast(picked.error, 'error');
+    return;
+  }
+  if (act === 'clear-image') { await setLectureImage(id, '', 'Lecture image removed').catch((err) => toast(err.message, 'error')); return; }
+  if (act === 'pin-off') {
+    try { await api('/api/admin/pin', { method: 'POST', body: JSON.stringify({ pin: '' }) }); window.AllenCloud.setPin(''); await reload(); toast('PIN turned off'); } catch (err) { toast(err.message, 'error'); }
+    return;
+  }
+
   if (act === 'logout') {
     await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
     renderLogin('Signed out.');
@@ -1569,6 +1692,7 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (act === 'import-json') {
+    if (state.data.account) { state.tab = 'setup'; window.AdminSetup.open('import'); renderShell(); window.scrollTo(0, 0); return; }
     openImportBackup();
     return;
   }
@@ -1578,13 +1702,13 @@ document.addEventListener('click', async (event) => {
       progress: 'Clear watch progress for all students?',
       doubts: 'Delete all student doubts permanently?',
       feedback: 'Clear all student ratings?',
-      demo: 'Replace subjects, chapters, lectures, announcements and Student App layout with the starter demo? Your admin password, access code and Allie API key will be kept.',
+      demo: window.AllenCatalog.isBlank(state.data.settings.workspace) ? 'Empty this library? Subjects, chapters, lectures, tests, timetable and notices are removed on all your devices. Your name, email and class are kept.' : 'Replace subjects, chapters, lectures, announcements and Student App layout with the starter demo? Your admin password, access code and Allie API key will be kept.',
     }[tgt];
     if (!msg || !confirm(msg)) return;
     try {
       await api('/api/admin/reset', { method: 'POST', body: JSON.stringify({ target: tgt }) });
       await reload();
-      toast(tgt === 'demo' ? 'Starter demo catalog restored' : 'Cleared');
+      toast(tgt === 'demo' ? (window.AllenCatalog.isBlank(state.data.settings.workspace) ? 'Library emptied' : 'Starter demo catalog restored') : 'Cleared');
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -1744,6 +1868,16 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('change', async (event) => {
+  const card = event.target.closest?.('input[data-lecture-image]'), picture = card?.files?.[0];
+  if (picture) {
+    const label = card.closest('.file-btn');
+    label.classList.add('busy');
+    try {
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(picture.type)) throw new Error('Choose a PNG, JPG, WebP or GIF picture.');
+      await setLectureImage(card.dataset.lectureImage, await uploadFile(picture), 'Lecture image updated');
+    } catch (err) { toast(err.message, 'error'); label.classList.remove('busy'); card.value = ''; }
+    return;
+  }
   if (event.target.id === 'filter-subject') {
     state.lectureFilter.subject = event.target.value;
     document.getElementById('content').innerHTML = viewLectures();
@@ -1764,8 +1898,7 @@ document.addEventListener('submit', async (event) => {
           appName: document.getElementById('set-name').value,
           tagline: document.getElementById('set-tagline').value,
           support: document.getElementById('set-support').value,
-          accessCode: document.getElementById('set-code').value,
-          requireCode: document.getElementById('set-require').checked,
+          ...(state.data.account ? {} : { accessCode: document.getElementById('set-code').value, requireCode: document.getElementById('set-require').checked }),
         }),
       });
       await reload();
@@ -1773,6 +1906,25 @@ document.addEventListener('submit', async (event) => {
     } catch (err) {
       toast(err.message, 'error');
     }
+  }
+
+  if (['account-form', 'pin-form', 'account-password-form'].includes(event.target.id) && state.data?.account) {
+    event.preventDefault();
+    const value = (id) => document.getElementById(id).value.trim();
+    try {
+      if (event.target.id === 'account-form') {
+        if (window.AllenAccount.isDefaultCode(value('acc-code')) && !state.data.account.isDefault) throw new Error('ALNC-2026 is reserved for the default account.');
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ accessCode: value('acc-code') }) });
+        await reload(); toast('Account code saved');
+      } else if (event.target.id === 'pin-form') {
+        const saved = await api('/api/admin/pin', { method: 'POST', body: JSON.stringify({ pin: value('pin-new') }) });
+        window.AllenCloud.setPin(saved.pin); await reload(); toast('PIN saved');
+      } else {
+        if (value('acc-pass').length < 8) throw new Error('Use at least 8 characters.');
+        await window.AllenCloud.changePassword(value('acc-pass')); event.target.reset(); toast('Password updated');
+      }
+    } catch (err) { toast(err.message, 'error'); }
+    return;
   }
 
   if (event.target.id === 'password-form') {

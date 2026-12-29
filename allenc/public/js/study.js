@@ -153,7 +153,7 @@
     const wrong=new Set(mistakes());
     if (!index) {round.score++;wrong.delete(q.id);} else wrong.add(q.id);
     store('mistakes',Array.from(wrong));
-    store('attempts',[...stats(),{id:q.id,ok:!index,day:dayKey(new Date())}].slice(-2500));
+    store('attempts',[...stats(),{id:q.id,ok:!index,day:dayKey(new Date()),at:Date.now()}].slice(-2500));
     if (round.kind==='flashcards') nextQuestion();
     else {
       app.render();
@@ -297,7 +297,7 @@
       case 'focus':if (state.ui.focusUrl) {if(!app.external(state.ui.focusUrl)) window.open(state.ui.focusUrl,'_blank','noopener');} else app.go('#/focus');break;
       case 'delete-leave':store('leaves',load('leaves',[]).filter((_,i)=>i!==Number(btn.dataset.index)));app.render();break;
       case 'share-report':return share('Report an issue',load('reports',[])[Number(btn.dataset.index)].body);
-      case 'refer':return share('Refer a Friend',state.ui.referMessage || `Join my ${course().exam} course on ${state.content.settings.appName}. ${app.native?'Ask your mentor for the app and access code.':location.origin+'/'}`);
+      case 'refer':return share('Refer a Friend',state.ui.referMessage || `Join my ${course().exam} course on ${state.content.settings.appName}. ${!app.native?location.origin+'/':state.session?.account?'Ask me for the app, then create your own account.':'Ask your mentor for the app and access code.'}`);
     }
   }
   app.tools={screen,homeLibrary,handle,bind,dispose(){clearInterval(interval);},reset(){round=null;clearInterval(interval);}};

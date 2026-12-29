@@ -1,4 +1,4 @@
-# Allenclone (`ALLEN` 1.5 · Private Study App & Standalone Android APK)
+# Allenclone (`ALLEN` 1.6 · Private Study App & Android APK with Supabase accounts)
 
 > **For AI coding agents:** Read this file completely before editing any code. Do **not** assume earlier blueprint prompts or refactors are unfinished—everything listed under **Completed Work** is already implemented and working in `allenc/`. Only modify what the current user prompt specifically asks for.
 
@@ -8,13 +8,13 @@
 
 This repository uses a **single-codebase Web/PWA + zero-dependency Android WebView shell** architecture:
 
-* **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the owner Admin Panel (`/admin` and `/admin.html`).
+* **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the Admin Panel (`/admin` and `/admin.html`).
 * **Android APK (`allenc/android/`):** Pure Java Android `WebView` + local loopback server (`LocalServer.java`) + on-device SQLite (`Db.java`) + native file/permission bridge (`Bridge.java`, `MainActivity.java`).
   * `allenc/android/app/build.gradle` automatically copies `allenc/public/` → `assets/www` and `allenc/lib/schema.sql` → `assets/schema.sql` via the `syncWebApp` task.
-  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.5.1"`, `versionCode 7`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
-  * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.5-debug.apk` and `ALLEN-1.5-preview.apk`.
-* **No cloud sync:** The Node server and Android APK run completely independently with their own local SQLite databases.
-* **Sandbox preview (never committed):** the hosted sandbox previews through Next.js. `src/lib/allenc.ts` starts `allenc/server.js` as a child process on a private port, and `src/app/[[...path]]/route.ts` forwards every request to it unchanged. There is no second UI, API or database: the preview keeps its data in `allenc/data/` (SQLite) like any other installation. As before, a brand-new preview library starts with the student access code switched off so it opens on Home (the host does this once through the owner API); owner routes still require login.
+  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.6.0"`, `versionCode 8`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
+  * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.6-debug.apk` and `ALLEN-1.6-preview.apk`.
+* **Accounts and cloud sync (Supabase):** everyone signs in and owns one private library. SQLite stays the instant, offline copy on each device; `public/js/cloud.js` syncs it with Supabase using plain `fetch` (Auth, PostgREST, Storage) and the publishable key only. `supabase/schema.sql` holds the tables, Row Level Security and the private bucket. With an empty `public/js/supabase-config.js` (or `SUPABASE_URL=`) the app runs on its local library, exactly as in 1.5. Setup steps: `allenc/README.md` → *Supabase Setup Guide*.
+* **Sandbox preview (never committed):** the hosted sandbox previews through Next.js. `src/lib/allenc.ts` starts `allenc/server.js` as a child process on a private port, and `src/app/[[...path]]/route.ts` forwards every request to it unchanged. There is no second UI, API or database: the preview keeps its data in `allenc/data/` (SQLite) like any other installation, and opens on the sign-in screen.
 
 ---
 
@@ -23,23 +23,25 @@ This repository uses a **single-codebase Web/PWA + zero-dependency Android WebVi
 ```text
 Allenclone/
 ├── README.md                          # This file (AI & developer ground truth)
-├── .github/workflows/build-apk.yml    # Builds ALLEN-1.5-debug.apk & ALLEN-1.5-preview.apk
+├── .github/workflows/build-apk.yml    # Builds ALLEN-1.6-debug.apk & ALLEN-1.6-preview.apk
 └── allenc/
     ├── server.js                      # Node 22 HTTP + API server
     ├── package.json                   # npm start / npm test
     ├── Dockerfile                     # Creates data/ and uploads/ at runtime
-    ├── README.md                      # Detailed v1.2–v1.5 technical & admin docs
+    ├── README.md                      # Setup guide + detailed v1.2–v1.6 technical & admin docs
+    ├── supabase/schema.sql            # Tables, RLS, storage bucket, claim_default_account()
     ├── UI-PARITY.md                   # Headless browser measurements & visual checks
     ├── REFERENCE-CHECK.md             # Reference APK inspection notes
-    ├── lib/                           # schema.sql, db.js, store.js, auth.js, seed.js
+    ├── lib/                           # schema.sql, db.js, store.js, accounts.js (one store per account), auth.js, seed.js
     ├── android/                       # Gradle project (MainActivity, Bridge, Db, LocalServer + mipmap icons)
     ├── public/
     │   ├── index.html                 # Student app shell
     │   ├── admin.html                 # Owner admin panel
     │   ├── manifest.webmanifest / sw.js
-    │   ├── css/                       # shell.css, app.css, allie.css, screens.css, practice.css, motion.css, admin.css
-    │   ├── js/                        # Student: catalog, seed-data, allie-core, native, app, motion, study, allie, screens, practice, stories, shell, hls, vendor/lottie.min.js
-    │   │                              # Admin: workspace, admin-kit, admin-tests, admin-schedule, admin-screens, admin, admin-allie
+    │   ├── css/                       # shell.css, app.css, allie.css, screens.css, practice.css, motion.css, account.css, admin.css
+    │   ├── js/                        # Both: catalog, seed-data, allie-core, account-core (rules), supabase-config, native, cloud (sync)
+    │   │                              # Student: app, motion, study, allie, screens, practice, stories, account (sign in), shell, hls, vendor/lottie.min.js
+    │   │                              # Admin: workspace, admin-kit, admin-tests, admin-schedule, admin-screens, admin-setup, admin, admin-allie
     │   └── assets/
     │       ├── art/                   # 34 real 3×-upscaled ALLEN crops + APK Allie PNGs (DO NOT REPLACE)
     │       ├── fonts/                 # 4 Plus Jakarta Sans TTF weights (regular, medium, semibold, bold)
@@ -49,8 +51,8 @@ Allenclone/
     │       ├── subjects/              # 33 filled + outline subject SVGs
     │       ├── ui/                    # 23 core nav/UI SVGs
     │       └── lessons/               # 5 sample lesson files (units.mp4/pdf/png, functions.mp4, backbonding.mp4)
-    ├── tests/                         # native-backend.js, native-ui.js, native-admin.js, partial-put.js, owner-tools.js
-    └── tools/                         # verify-flows.js, verify-apk.js, verify-admin.js, verify-blueprint.js, verify-keyboard-pyq.js, capture-screens.js
+    ├── tests/                         # native-backend.js, native-ui.js, native-admin.js, partial-put.js, owner-tools.js, cloud-sync.js (with phone.js, mock-supabase.js)
+    └── tools/                         # verify-cloud.js, verify-flows.js, verify-apk.js, verify-admin.js, verify-blueprint.js, verify-keyboard-pyq.js, capture-screens.js
 ```
 
 ---
@@ -105,6 +107,13 @@ Allenclone/
 * **Sample recordings are H.264 again:** `assets/lessons/units.mp4`, `functions.mp4` and `backbonding.mp4` had been stored as MPEG-4 Part 2, which Chrome and Chromium cannot decode. They were rebuilt with `tools/build-lesson.js` and `tools/build-recaps.js` (H.264, 12 fps). Do not replace them with another codec; `npm test` checks this.
 * **Checks:** `tests/native-ui.js` and `tests/native-admin.js` cover all of the above. `tools/verify-keyboard-pyq.js` repeats it in a real browser at 390×844 in both themes.
 
+### v1.6.0 — Accounts, Supabase sync, fast setup (DONE)
+* **Accounts:** Sign In / Create Account (`account.js`). `ALNC-2026` plus its password opens the full Sujal Chobe library; a new account starts empty. Everyone is the admin of their own library; the shared owner password is unused while accounts are on. Optional per-device admin PIN.
+* **Sync:** `cloud.js` + `/api/cloud/*` in both `server.js` and `native.js`. Revision-checked saves, three-way merge, tombstones, private files, offline status. Details in `allenc/README.md` → *1.6*.
+* **Setup / Import:** `admin-setup.js` (Quick fill, Import JSON, sample template).
+* **Lecture cards:** Upload image / Change image / Remove on every card in Admin → Lectures and Schedule.
+* **Known, not from this version:** `assets/lessons/*.mp4` in this repository are not H.264, although the 1.5.1 notes above say so. Three checks in `tests/native-ui.js` fail because of it, and `npm test` stops there; run `node tests/native-admin.js` for the last suite. `tools/build-lesson.js` and `tools/build-recaps.js` rebuild them.
+
 ---
 
 ## 4. Strict Guardrails for AI Agents (Do Not Break)
@@ -117,6 +126,8 @@ Allenclone/
 6. **Keep the repo clean of sandbox/runtime files:** Never commit `allenc/data/`, `allenc/uploads/`, `.session-secret`, duplicate root `public/`, or Next.js wrapper files (`src/`, `next.config.ts`, `drizzle.config.json`, root `package.json`). Note also that `test-editor.js` was retired and replaced by `admin-tests.js`.
 7. **Do NOT rewrite the app in Kotlin/Jetpack Compose** unless explicitly requested—keep the shared HTML/CSS/JS + Java WebView shell intact.
 8. **PYQ zone shows papers, not a quiz.** Never seed or label a question with an exam and year unless it is from that paper. Only add default `pyqFiles` addresses from official sources, and only after fetching each one and confirming it is the PDF or page it claims to be.
+9. **Keep accounts apart.** Never let a clean account fall back to `catalog.defaults`: use `catalog.adopt()` / `merge()` and the `blank` mark. Never add a policy with `USING (true)`, and never put an `sb_secret_…` or `service_role` key in any file. A new `/api/cloud/*` route must be added to both `server.js` and `native.js`.
+10. **Local first.** Every write goes to SQLite first and must work without a network. Never let a screen wait for Supabase.
 
 ---
 
@@ -126,10 +137,13 @@ Allenclone/
 # Run standalone PWA server (Node 22.13+)
 cd allenc
 npm start                    # App: http://localhost:3000/ | Admin: http://localhost:3000/admin
+SUPABASE_URL= npm start      # The same without accounts: local library, code ALNC-2026
 
 # Run automated test suite
 cd allenc
 npm test
+node tests/cloud-sync.js     # accounts and sync only
+node tools/verify-cloud.js   # the same in Chromium at 390×844 (needs playwright)
 
 # Build Android APKs (JDK 17 + Gradle 8.7 + Android SDK 34)
 gradle -p allenc/android assembleDebug                    # com.allenc.study

@@ -70,7 +70,10 @@ window.AdminForm = (function () {
   /** Hands a JSON file to the browser, or to the clipboard inside the Android app. */
   async function download(name, value) {
     const body = JSON.stringify(value, null, 2);
-    if (window.ALLEN_NATIVE) { await navigator.clipboard.writeText(body); return 'Copied to the clipboard'; }
+    if (window.ALLEN_NATIVE) {
+      if (typeof window.AllenNative.saveDocument === 'function') { const kept = JSON.parse(window.AllenNative.saveDocument(name, body) || '{}'); if (!kept.error) return 'Choose where to save the file'; }
+      await navigator.clipboard.writeText(body); return 'Copied to the clipboard';
+    }
     const url = URL.createObjectURL(new Blob([body], { type: 'application/json' })), a = document.createElement('a');
     a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);

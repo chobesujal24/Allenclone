@@ -96,6 +96,7 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   bridge.onCancel = () => window.__onNativeFile(JSON.stringify({ error: 'No file selected.' }));
   window.AllenNative = bridge;
   window.addEventListener('error', (e) => errors.push('window error: ' + (e.error && e.error.stack ? e.error.stack : e.message)));
+  window.ALLEN_SUPABASE = { url: '', publishableKey: '' }; // this suite is about the phone's own library, without accounts
   for (const source of sources) window.eval(source);
   await sleep(500);
 

@@ -54,7 +54,7 @@ module.exports = async function runOwnerTools(check) {
   /* ---- real server */
   const port = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allen-owner-'));
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: APP, stdio: 'ignore', env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ALLENC_DB: path.join(dir, 'a.db'), SESSION_SECRET: 'owner-tools' } });
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: APP, stdio: 'ignore', env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ALLENC_DB: path.join(dir, 'a.db'), SESSION_SECRET: 'owner-tools', SUPABASE_URL: '' } });
   const base = `http://127.0.0.1:${port}`;
   let cookie = '';
   const call = async (method, url, body) => {

@@ -175,7 +175,7 @@ main.has-nav {padding-bottom:calc(10rem + var(--safe))}
 .theme-knob {border-radius:50%;height:2.4rem;width:2.4rem;background:var(--blue);color:#fff;position:absolute;right:.47rem;top:.4rem;display:grid;place-items:center;transition:transform .18s ease}
 .theme-knob .ico {width:1.6rem;height:1.6rem}
 .theme-knob .sun,[data-theme=light] .theme-knob .moon {display:none}
-[data-theme=light] .theme-knob .sun {display:block}
+[data-theme=light] .theme-knob .sun {display:block;position:static;opacity:1;animation:none;background:currentColor;border-radius:0}
 [data-theme=light] .theme-knob {transform:translateX(-1.86rem)}
 .rows {margin-top:2.2rem}
 .row {width:100%;display:flex;gap:2rem;align-items:center;min-height:5.875rem;border-bottom:.1rem solid var(--edge);text-align:left;padding:.9rem 0;font-size:1.4rem;font-weight:600}
