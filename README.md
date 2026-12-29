@@ -85,6 +85,19 @@ Allenclone/
 
 ---
 
+### Blueprint Prompt Pack 3 — `allie_animations_1to1_blueprint` (DONE)
+> **The frames win over the text.** Some of that pack's descriptions are wrong: phase 4 is **Allie skipping rope**, not a "winged halo" (the "wings" are her arms and the "halo ring" is the rope), and the banner resets with a plain fade, not "loading dots". Do not "correct" these back to the text.
+
+* **`WHAT'S NEW` drawer** (`screens.js`, `screens.css`): 17 s three-scene loop, positioned and timed from the frames (1rem = 16 px of the 720 px capture). Opens from a thin blue line using transforms (`slideDrawer()`); the scenes join the clock once the slide is over, and nothing animates while it is closed. ⚡ pill with moving speed lines.
+* **Allie mascot** (`motion.js`, `motion.css`): 23.5 s loop: vortex and sleepy bloom → diamond → headphones → voice ribbons → skipping rope → vortex. CSS runs the timeline; `app.playMascot()` draws the ribbons and the rope on the same clock. It resumes via `--at` after a re-render; reduced motion holds the smiling diamond.
+* **Skipping rope:** one jump per 0.9 s turn, landing as the rope passes overhead. It drops in front of her and comes up behind (`.al-rope.front` / `.al-rope.back`).
+* **Entry choreography:** `Detailed` at 0.4 s, navbar glow at 0.5 s, `My Doubts` pill open 1.8–4.8 s, reopening on input focus.
+* **Navbar:** extracted APK Lotties in `assets/lottie/` (the stray badge layer was removed from `study_selected_dark.json`).
+* **Flow:** forward navigation plays push, Detailed/Guided/Short answer styles (stored as `doubt.mode`), animated thinking state with a dimmed input, new messages stay visible above the input, a failed send gives the text back, ⋮ popover, My Doubts refreshes on each visit.
+* **Android:** `Bridge.setTopColor()` tints the strip behind the status bar on the Allie tab.
+
+---
+
 ## 4. Strict Guardrails for AI Agents (Do Not Break)
 
 1. **Do NOT treat archived blueprint prompts as open TODOs:** Both `allenclone_1to1_blueprint` (v1.4) and `allenclone_v15_animations_and_missed_screens` (v1.5) are complete.

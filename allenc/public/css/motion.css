@@ -3,46 +3,63 @@
 
 /* ------------------------------------------------------------- Allie */
 .allie-face {display:block;overflow:visible}
+.allie-face .al-shut {opacity:0}
 .allie-live {width:16.800rem;height:10.980rem;overflow:visible;flex:none;margin-bottom:-1rem}
-.allie-live g,.allie-live path {transform-box:fill-box;transform-origin:center}
-.allie-live .al-stage,.allie-live .al-float,.allie-live .al-diamond,.allie-live .al-phones,.allie-live .al-halo,.allie-live .al-wave,.allie-live .al-entry,.allie-live .al-aura {transform-box:view-box;transform-origin:130px 86px}
 .al-ink {fill:none;stroke:#1d3a94;stroke-linecap:round}
-.al-spark {fill:#5ff0e4;animation:alTwinkle 2.6s ease-in-out infinite}
-.al-spark:nth-of-type(2n) {animation-delay:-1.1s}.al-spark:nth-of-type(3n) {animation-delay:-1.9s}
-.al-aura path {fill:none;stroke-width:13;stroke-linecap:round;opacity:.34;filter:blur(6px)}
-.al-aura {animation:alTurn 9s linear infinite}
-.al-orbit path {fill:none;stroke:#7f77c9;stroke-width:1;opacity:.75}
-.al-entry {animation:alEntry 1.15s cubic-bezier(.3,.1,.3,1) both}
-.al-stage {animation:alArrive .5s .86s cubic-bezier(.22,1.3,.36,1) both}
-.al-float {animation:alFloat 2.800s ease-in-out infinite}
-.al-diamond {animation:alDiamond 18s 1s ease-in-out infinite both}
-.al-phones {opacity:0;animation:alPhones 18s 1s ease-in-out infinite both}
-.al-wave {opacity:0;animation:alWave 18s 1s ease-in-out infinite both}
-.al-halo {opacity:0;animation:alHalo 18s 1s ease-in-out infinite both}
-.al-open {animation:alOpen 3.8s 1s linear infinite both}
-.al-shut {opacity:0;animation:alShut 3.8s 1s linear infinite both}
-.allie-live .al-bob {transform-box:view-box;transform-origin:131px 96px;animation:alBob 1.15s ease-in-out infinite alternate}
-.al-wave .w1 {animation:alRipple .9s ease-in-out infinite alternate}
-.al-wave .w2 {animation:alRipple 1.25s -.4s ease-in-out infinite alternate-reverse}
-.al-wave .w3 {animation:alRipple 1.05s -.7s ease-in-out infinite alternate}
-.al-dust circle {animation:alTwinkle 1.4s ease-in-out infinite}.al-dust circle:nth-child(2n) {animation-delay:-.5s}.al-dust circle:nth-child(3n) {animation-delay:-.9s}
-.calm-allie :is(.al-phones,.al-wave,.al-halo) {animation:none;opacity:0}.calm-allie .al-diamond {animation:none}
-@keyframes alFloat {0%,100% {transform:translateY(-3px)} 50% {transform:translateY(3px)}}
+.al-spark {fill:#5ff0e4;animation:alTwinkle 1.9s ease-in-out infinite}
+.al-spark:nth-of-type(2n) {animation-delay:-.7s}.al-spark:nth-of-type(3n) {animation-delay:-1.3s}
+.al-rope {fill:none;stroke:url(#al-rope);stroke-width:2.1;stroke-linecap:round}
+.al-arms {stroke:#c8fbf6;stroke-opacity:.3;stroke-width:.8}
+[data-theme=light] .al-rope {stroke:url(#al-rope-day)}
+[data-theme=light] .al-discs circle {fill:#a3aef5}[data-theme=light] .al-discs circle:last-child {fill:#8388ec}
+/* Every layer shares one 23.5 s clock; --at (negative) resumes it after a re-render.
+   0-1.5 vortex and sleepy bloom, 1.5-6.5 diamond, 6.6-12.6 headphones, 12.6-17.5 voice,
+   17.5-22.3 skipping rope, 22.3-23.5 back into the vortex. */
+.allie-live :is(.al-vortex,.al-thin,.al-blob,.al-flare,.al-orb,.al-sleepy,.al-diamond,.al-solid,.al-face,.al-ooh,.al-open,.al-shut,.al-aura,.al-discs,.al-bob,.al-nod,.al-band,.al-cup,.al-slab,.al-head,.al-leaf,.al-skip,.al-wave,.al-dust,.al-float,.al-spin) {animation:23.5s var(--at,0s) ease-in-out infinite both;transform-box:view-box;transform-origin:130px 83px}
+.allie-live .al-band {transform-box:fill-box;transform-origin:center}.allie-live .al-cup {transform-origin:69.4px 75.4px}
+/* Resting values are the smiling diamond, which is what reduced motion shows. */
+.allie-live :is(.al-vortex,.al-flare,.al-orb,.al-solid,.al-ooh,.al-shut,.al-discs,.al-band,.al-cup,.al-slab,.al-head,.al-leaf,.al-skip,.al-wave) {opacity:0}
+.allie-live .al-vortex {animation-name:alVortex}.allie-live .al-thin {animation-name:alThin}.allie-live .al-blob {animation-name:alBlob}.allie-live .al-flare {animation-name:alFlare}.allie-live .al-orb {animation-name:alOrb}.allie-live .al-sleepy {animation-name:alSleepy}
+.allie-live .al-diamond {animation-name:alDiamond}.allie-live .al-solid {animation-name:alSolid}.allie-live .al-face {animation-name:alFace}.allie-live .al-ooh {animation-name:alOoh}.allie-live .al-open {animation-name:alOpen}
+.allie-live .al-shut {animation-name:alShut}.allie-live .al-aura {animation-name:alAura}.allie-live .al-discs {animation-name:alDiscs}.allie-live .al-nod {animation-name:alNod}
+.allie-live .al-band {animation-name:alBand}.allie-live .al-cup {animation-name:alCup}.allie-live .al-slab {animation-name:alSlab}.allie-live .al-head {animation-name:alHead}.allie-live .al-leaf {animation-name:alLeaf}
+.allie-live .al-skip {animation-name:alSkip}.allie-live .al-wave {animation-name:alWave}.allie-live .al-dust {animation-name:alDust}.allie-live .al-float {animation-name:alFloat}
+.allie-live .al-bob {animation-name:alBob;transform-origin:130px 96px}
+.allie-live .al-spin {animation-name:alSpin;animation-timing-function:linear}
+.allie-live .al-swirling {animation:alTurn 5.6s linear infinite;transform-box:view-box;transform-origin:130px 83px}
+.allie-live .al-pulse {animation:alPulse 1.2s ease-out infinite;transform-box:fill-box;transform-origin:center}
+.calm-allie .allie-live * {animation:none!important}
 @keyframes alTurn {to {transform:rotate(360deg)}}
-@keyframes alTwinkle {0%,100% {opacity:.25} 50% {opacity:1}}
-@keyframes alEntry {0% {opacity:0;transform:scale(.2) rotate(-120deg)} 35% {opacity:1;transform:scale(.8) rotate(0)} 72% {opacity:1;transform:scale(1.05) rotate(150deg)} 100% {opacity:0;transform:scale(1.5) rotate(220deg)}}
-@keyframes alArrive {from {opacity:0;transform:scale(.45)} to {opacity:1;transform:none}}
-/* 0-6 s diamond, 6-11 s headphones, 11-15 s waveform, 15-18 s halo and back */
-@keyframes alDiamond {0%,32% {opacity:1;transform:none} 34.500% {opacity:0;transform:scale(.85)} 95% {opacity:0;transform:scale(.94)} 97.500%,100% {opacity:1;transform:none}}
-@keyframes alPhones {0%,32% {opacity:0;transform:scale(.85)} 35%,59.500% {opacity:1;transform:none} 62% {opacity:0;transform:scale(1.02,.15)} 100% {opacity:0;transform:scale(1.02,.15)}}
-@keyframes alWave {0%,60.500% {opacity:0;transform:scale(.55,1)} 63%,80.500% {opacity:1;transform:none} 83.500%,100% {opacity:0;transform:scale(.45,1)}}
-@keyframes alHalo {0%,82% {opacity:0;transform:scale(1,.15)} 85.500%,94.500% {opacity:1;transform:none} 97%,100% {opacity:0;transform:scale(1.03)}}
-@keyframes alOpen {0%,44%,60%,100% {opacity:1} 47%,57% {opacity:0}}
-@keyframes alShut {0%,44%,60%,100% {opacity:0} 47%,57% {opacity:1}}
-@keyframes alBob {from {transform:rotate(4deg) translateY(1px)} to {transform:rotate(-6deg) translateY(-2px)}}
-@keyframes alRipple {from {transform:scaleY(.12)} to {transform:scaleY(1.15)}}
+@keyframes alTwinkle {0%,100% {opacity:.2} 50% {opacity:1}}
+@keyframes alPulse {from {opacity:.55;transform:none} to {opacity:0;transform:scale(1.2)}}
+@keyframes alVortex {0% {opacity:1;transform:scale(.7)} 0.723% {opacity:1;transform:scale(.74)} 2.128% {opacity:1;transform:scale(.5)} 4.255% {opacity:1;transform:scale(1)} 5.617% {opacity:0;transform:scale(1.3)} 5.787%,95.957% {opacity:0;transform:scale(.2)} 97.872% {opacity:1;transform:scale(.5)} 100% {opacity:1;transform:scale(.7)}}
+@keyframes alThin {0%,0.851% {opacity:1} 1.787%,2.553% {opacity:0} 3.83%,5.532% {opacity:1} 5.957%,98.298% {opacity:0} 100% {opacity:1}}
+@keyframes alBlob {0%,2.638% {opacity:0} 4.043%,5.745% {opacity:.85} 5.957%,100% {opacity:0}}
+@keyframes alFlare {0% {opacity:1;transform:scale(.92) rotate(-12deg)} 0.723% {opacity:1;transform:scale(1)} 1.787% {opacity:0;transform:scale(.3) rotate(24deg)} 1.957%,98.383% {opacity:0;transform:scale(.2) rotate(-60deg)} 100% {opacity:1;transform:scale(.92) rotate(-12deg)}}
+@keyframes alOrb {0%,4.17% {opacity:0;transform:scale(.25)} 5.106% {opacity:1;transform:scale(.66)} 6.383%,6.723% {opacity:1;transform:none} 7.489% {opacity:0;transform:scale(1.06)} 7.66%,100% {opacity:0;transform:scale(.25)}}
+@keyframes alSleepy {0%,5.191% {opacity:0;transform:translateY(3px)} 5.787%,6.596% {opacity:1;transform:none} 6.851%,100% {opacity:0;transform:none}}
+@keyframes alDiamond {0%,5.957% {opacity:0;transform:scale(.86)} 6.383% {opacity:0.5;transform:scale(.886)} 6.809% {opacity:1;transform:scale(.95)} 7.489% {opacity:1;transform:scale(1.05)} 8.34%,27.872% {opacity:1;transform:none} 28.936% {opacity:1;transform:scale(.6,.8)} 29.021%,52.213% {opacity:0;transform:scale(.6,.8)} 52.298% {opacity:1;transform:scale(.6,.8)} 53.447%,54.043% {opacity:1;transform:scale(.89)} 55.319%,55.745% {opacity:1;transform:none} 56.723% {opacity:1;transform:scale(1.04,.77)} 58.043% {opacity:1;transform:scale(1.3,.045)} 58.298%,58.723% {opacity:0;transform:scale(1.3,.045)} 59.149%,100% {opacity:0;transform:scale(.86)}}
+@keyframes alSolid {0%,55.745% {opacity:0} 56.511%,58.511% {opacity:1} 58.936%,100% {opacity:0}}
+@keyframes alFace {0%,6.766% {opacity:0} 7.064%,55.745% {opacity:1} 56.17%,100% {opacity:0}}
+@keyframes alOoh {0%,55.83% {opacity:0} 56.34%,57.106% {opacity:.45} 57.532%,100% {opacity:0}}
+@keyframes alOpen {0%,12.681%,13.787%,21.277%,22.553%,27.745%,53.362%,100% {opacity:1} 12.894%,13.574%,21.489%,22.34%,27.957%,53.106% {opacity:0}}
+@keyframes alShut {0%,12.681%,13.787%,21.277%,22.553%,27.745%,53.362%,100% {opacity:0} 12.894%,13.574%,21.489%,22.34%,27.957%,53.106% {opacity:1}}
+@keyframes alAura {0%,6.383% {opacity:0;transform:scale(.8)} 8.298%,27.66% {opacity:1;transform:none} 29.362% {opacity:0;transform:scale(1.1)} 29.787%,53.617% {opacity:0;transform:scale(.85)} 54.979%,55.745% {opacity:1;transform:none} 56.723% {opacity:0.2;transform:scale(1.02,.8)} 57.66%,100% {opacity:0;transform:scale(.8)}}
+@keyframes alDiscs {0%,27.872% {opacity:0;transform:scale(.7)} 29.787% {opacity:1;transform:scale(1.03)} 30.638%,52.17% {opacity:1;transform:none} 53.191%,100% {opacity:0;transform:scale(1.1)}}
+@keyframes alBob {0%,29.787% {transform:none} 31.915% {transform:rotate(12deg)} 34.043% {transform:rotate(-8deg)} 36.17% {transform:rotate(10deg)} 38.298% {transform:rotate(-8deg)} 40.426% {transform:rotate(10deg)} 42.553% {transform:rotate(-7deg)} 44.681% {transform:rotate(6deg)} 46.809% {transform:rotate(-8deg)} 48.936% {transform:rotate(9deg)} 51.064% {transform:rotate(-5deg)} 52.34%,100% {transform:none}}
+@keyframes alNod {0%,30% {transform:none} 31.915% {transform:translateY(5px)} 34.468% {transform:translateY(-4px)} 37.021% {transform:translateY(5px)} 39.574% {transform:translateY(-4px)} 42.128% {transform:translateY(5px)} 44.681% {transform:translateY(-4px)} 47.234% {transform:translateY(5px)} 49.787% {transform:translateY(-4px)} 51.915%,100% {transform:none}}
+@keyframes alBand {0%,27.872% {opacity:0;transform:translateY(-14px) scaleX(1.5)} 28.681% {opacity:1;transform:translateY(-12px) scaleX(1.35)} 30% {opacity:1;transform:translateY(1px) scaleX(.98)} 30.638%,52.255% {opacity:1;transform:none} 53.915% {opacity:1;transform:translateY(-12px) scaleX(1.35)} 55.106%,100% {opacity:0;transform:translateY(-14px) scaleX(1.5)}}
+@keyframes alCup {0%,27.872% {opacity:0;transform:translate(-7px,0)} 28.681% {opacity:1;transform:none} 30% {opacity:1;transform:translate(25.5px,6.5px) scale(.79)} 30.638%,52.255% {opacity:1;transform:translate(23.2px,6.5px) scale(.79)} 53.915% {opacity:1;transform:none} 55.106%,100% {opacity:0;transform:translate(-9px,0)}}
+@keyframes alSlab {0%,28.936% {opacity:0} 29.574%,52.511% {opacity:1} 53.021%,100% {opacity:0}}
+@keyframes alSpin {0% {transform:rotate(-20deg)} 0.723% {transform:rotate(33deg)} 2.128% {transform:rotate(180deg)} 4.255% {transform:rotate(360deg)} 5.957% {transform:rotate(510deg)} 6% {transform:rotate(-360deg)} 96.17% {transform:rotate(-360deg)} 97.872% {transform:rotate(-180deg)} 100% {transform:rotate(-20deg)}}
+@keyframes alHead {0%,27.957% {opacity:0;transform:scale(1.02,.94)} 28.766% {opacity:1;transform:scale(1.02,.97)} 29.574%,52.34% {opacity:1;transform:none} 53.191%,100% {opacity:0;transform:scale(1.04,.98)}}
+@keyframes alLeaf {0%,74.043% {opacity:0;transform:scale(1.1,.07)} 74.213% {opacity:1;transform:scale(1.1,.1)} 75.234% {opacity:1;transform:none} 75.915% {opacity:1;transform:scale(.93,1.5)} 76.17%,100% {opacity:0;transform:scale(.92,1.7)}}
+@keyframes alSkip {0%,75.149% {opacity:0;transform:scale(1.02,.42)} 75.83% {opacity:1;transform:scale(1,.8)} 76.426% {opacity:1;transform:scale(.97,1.05)} 76.936%,95.149% {opacity:1;transform:none} 96.255% {opacity:0.8;transform:scale(.55)} 97.277%,100% {opacity:0;transform:scale(.2)}}
+@keyframes alWave {0%,57.872% {opacity:0} 58.17%,74.128% {opacity:1} 74.468%,100% {opacity:0}}
+@keyframes alDust {0%,58.936% {opacity:0} 59.574%,72.766% {opacity:1} 73.83%,100% {opacity:0}}
+@keyframes alFloat {0%,7.66% {transform:none} 11.915% {transform:translateY(-3px)} 17.021% {transform:translateY(3px)} 22.128% {transform:translateY(-3px)} 27.234%,29.787% {transform:none} 34.894% {transform:translateY(-2px)} 40% {transform:translateY(2px)} 45.106% {transform:translateY(-2px)} 49.362% {transform:translateY(1.5px)} 53.191%,100% {transform:none}}
 
-/* My Doubts opens as a pill, then folds into its clock. */
+/* My Doubts: hidden until 1.8 s, opens in 280 ms, holds 2.5 s, folds into its clock at 4.8 s. */
 .allie-hist {position:relative;isolation:isolate;overflow:visible;background:none;animation:none;clip-path:inset(0 0 0 calc(100% - 3.3rem) round 99rem);transition:clip-path .28s cubic-bezier(.22,1,.36,1)}
 .allie-hist:before {content:'';position:absolute;inset:0;z-index:-1;border-radius:99rem;background:#fff}
 .allie-hist .ico {transform:translateX(var(--fold,8.200rem));transition:transform .28s cubic-bezier(.22,1,.36,1)}
@@ -50,6 +67,92 @@
 .allie-hist.open {clip-path:inset(0 0 0 0 round 99rem)}
 .allie-hist.open .ico {transform:none}
 .allie-hist.open span {opacity:1}
+.allie-hist.intro {animation:histIntro 5.08s calc(var(--t,0s) * -1) linear both}
+.allie-hist.intro .ico {animation:histClock 5.08s calc(var(--t,0s) * -1) linear both}
+.allie-hist.intro span {animation:histLabel 5.08s calc(var(--t,0s) * -1) linear both}
+@keyframes histIntro {0%,35.4% {opacity:0;clip-path:inset(0 0 0 100% round 99rem);animation-timing-function:cubic-bezier(.22,1,.36,1)} 35.5% {opacity:1} 41%,94.4% {opacity:1;clip-path:inset(0 0 0 0 round 99rem);animation-timing-function:cubic-bezier(.22,1,.36,1)} 100% {opacity:1;clip-path:inset(0 0 0 calc(100% - 3.3rem) round 99rem)}}
+@keyframes histClock {0%,94.4% {transform:none;animation-timing-function:cubic-bezier(.22,1,.36,1)} 100% {transform:translateX(var(--fold,8.2rem))}}
+@keyframes histLabel {0%,94.4% {opacity:1} 98%,100% {opacity:0}}
+.allie-home .ask-card .mode {animation:modePop .24s calc(.4s - var(--t,0s)) cubic-bezier(.22,1.3,.36,1) both}
+.ask-card .mode.swapped,.allie-home .ask-card .mode.swapped {animation:modeSwap .26s cubic-bezier(.22,1.3,.36,1)}
+.mode .guided-ico {width:1.7rem;height:1.7rem}
+.guided-ico {fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+@keyframes modePop {from {opacity:0;transform:scale(.88)}}
+@keyframes modeSwap {from {transform:scale(.9)}}
+.mic.listening {color:var(--blue);animation:micPulse .9s ease-in-out infinite}
+@keyframes micPulse {50% {transform:scale(1.18);opacity:.6}}
+
+/* ------------------------------------------------------ answer style sheet */
+#sheet.mode-sheet header {position:relative;height:2rem;margin:0;padding:0;justify-content:center}
+#sheet.mode-sheet header :is(h2,button) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#sheet.mode-sheet header:before {content:'';width:4.4rem;height:.45rem;border-radius:9rem;background:#77808a80;align-self:center}
+#sheet.mode-sheet[open] {animation:sheetUp .3s cubic-bezier(.22,1,.36,1)}
+.mode-list {display:grid;gap:.4rem;padding:.6rem 0 .4rem}
+.mode-row {display:flex;align-items:center;gap:1.6rem;width:100%;padding:1.4rem 1.6rem;border-radius:1.4rem;text-align:left;transition:background .18s ease;animation:rise .3s calc(.05s + var(--i) * .045s) both cubic-bezier(.22,1,.36,1)}
+.mode-row > .ico,.mode-row > .guided-ico {width:2.4rem;height:2.4rem;flex:none}
+.mode-row span {flex:1;display:grid}.mode-row b {font-size:1.5rem;font-weight:600;line-height:2.1rem}.mode-row small {font-size:1.25rem;color:var(--muted)}
+.mode-row em {width:2.6rem;height:2.6rem;border-radius:50%;display:grid;place-items:center;background:#2f8fff;color:#fff;opacity:0;transform:scale(.4);transition:opacity .16s ease,transform .22s cubic-bezier(.22,1.4,.36,1)}
+.mode-row em .ico {width:1.4rem;height:1.4rem}
+.mode-row.on {background:#8884}.mode-row.on em {opacity:1;transform:none}
+@keyframes sheetUp {from {transform:translateY(100%)}}
+
+/* ------------------------------------------------------------- Allie chat */
+.think {min-height:4rem}
+.think .thinking-anim {display:none}
+.think .thinking-anim:not(:empty) {display:block;margin-left:-.4rem;height:0;overflow:hidden}
+.think .thinking-anim.playing {height:4.4rem;width:24.2rem}
+.think .thinking-anim.playing + .think-still {display:none}
+.think-still {display:flex;align-items:center;gap:.9rem}
+.msg.fresh,#convo-pending .msg {animation:rise .32s cubic-bezier(.22,1,.36,1) both}
+.msg.fresh {scroll-margin-top:8.6rem}
+.msg.fresh .msg-text > * {animation:rise .36s cubic-bezier(.22,1,.36,1) both}
+.msg.fresh .msg-text > :nth-child(2) {animation-delay:.12s}.msg.fresh .msg-text > :nth-child(3) {animation-delay:.24s}.msg.fresh .msg-text > :nth-child(4) {animation-delay:.36s}.msg.fresh .msg-text > :nth-child(n+5) {animation-delay:.46s}
+.msg footer button:active {transform:scale(.82)}.msg footer button.on .ico {animation:pop .3s cubic-bezier(.22,.61,.36,1)}
+.msg footer button {transition:transform .14s ease,opacity .2s ease}
+/* While she works the input is dimmed and sits lower; it lifts as the answer lands. */
+.ask-card {transition:opacity .22s ease}.wait-foot .ask-card,.ask-card.busy {opacity:.42}
+/* Keep a new message clear of the input that floats over the end of the chat. */
+#convo-pending {scroll-margin-bottom:calc(16.500rem + var(--safe))}
+.chat.busy .chat-chips,.ask-card.busy figure {display:none}
+.chat-foot:has(.wait-foot) {padding-bottom:calc(.2rem + var(--safe))}
+.fresh-foot {animation:footLift .32s cubic-bezier(.22,1,.36,1)}
+@keyframes footLift {from {transform:translateY(2.500rem)}}
+.chat-veil {position:fixed;inset:0;z-index:1}
+.chat-menu {position:absolute;z-index:2;right:1.4rem;top:5.6rem;min-width:19rem;padding:.6rem 0;border-radius:1.6rem;background:var(--card);box-shadow:inset 0 0 0 .1rem var(--edge),0 1.2rem 3rem #0007;transform-origin:top right;animation:menuIn .2s cubic-bezier(.22,1.2,.36,1)}
+.chat-menu button {display:flex;align-items:center;gap:1.2rem;width:100%;padding:1.3rem 1.6rem;font-size:1.42rem;text-align:left;white-space:nowrap}
+.chat-menu .ico {width:1.9rem;height:1.9rem}
+@keyframes menuIn {from {opacity:0;transform:scale(.82)}}
+
+.msg-text hr {border:0;height:.1rem;background:var(--edge)}
+
+/* ---------------------------------------------------------------- My doubts */
+.md-filters {display:flex;gap:1rem;padding-bottom:.6rem}
+.md-chip {display:flex;align-items:center;gap:.7rem;height:3.8rem;padding:0 1.4rem;border-radius:1rem;box-shadow:inset 0 0 0 .1rem var(--edge);font-size:1.32rem;font-weight:500;color:var(--muted);transition:background .18s ease,color .18s ease,box-shadow .18s ease}
+.md-chip:first-child {color:var(--ink)}
+.md-chip b {display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--blue);color:#fff;font-size:1.1rem}
+.md-chip .ico {width:1.6rem;height:1.6rem}
+.md-sliders {width:1.7rem;height:1.7rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.allie-empty .secondary .ico {width:1.8rem;height:1.8rem}
+.md-chip.on {background:#2f8fff2e;color:var(--ink);box-shadow:inset 0 0 0 .13rem var(--blue)}
+.allie-page .doubt-card {--tone:#8a8f98;gap:1rem;padding:1.6rem;box-shadow:none;animation:rise .34s calc(var(--i,0) * .045s) both cubic-bezier(.22,1,.36,1);transition:transform .14s ease}
+.allie-page .doubt-card:active {transform:scale(.98)}
+.doubt-card.maths {--tone:#2a84a3}.doubt-card.physics {--tone:#8b6cf0}.doubt-card.chemistry {--tone:#1fa58f}.doubt-card.biology {--tone:#4aa85c}
+.doubt-card .doubt-card-top small {display:flex;align-items:center;gap:1rem;color:var(--tone);font-weight:700;text-transform:uppercase}
+.doubt-card .doubt-card-top i {width:2.1rem;height:1.3rem;border-radius:.2rem;background:var(--tone)}
+.doubt-card time {font-size:1.15rem;color:var(--muted)}
+.doubt-card > b {-webkit-line-clamp:14;white-space:pre-line;font-weight:500;font-size:1.42rem;line-height:2.2rem}
+.doubt-card .doubt-status {align-self:flex-start}
+.md-new {align-self:center;display:flex;align-items:center;gap:.8rem;margin-top:1rem;height:4rem;padding:0 2rem;border-radius:9rem;background:var(--blue);color:#fff;font-size:1.32rem;font-weight:600}
+.md-new .ico {width:1.6rem;height:1.6rem}
+
+/* ------------------------------------------------- WHAT'S NEW pill: speed lines */
+.wn-bolt {width:1.7rem;height:1.7rem;flex:none;overflow:visible;fill:none;stroke:var(--blue);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.wn-bolt path {animation:boltDash 1.5s cubic-bezier(.3,.6,.3,1) infinite}
+.wn-bolt path:nth-child(2) {animation-delay:.14s}.wn-bolt path:nth-child(3) {animation-delay:.28s}
+.wn-bolt g {transform-box:fill-box;transform-origin:center;animation:boltKick 1.5s cubic-bezier(.3,.6,.3,1) infinite}
+.wn-bolt g path {animation:none}
+@keyframes boltDash {0% {opacity:0;transform:translateX(7px)} 30% {opacity:1} 65% {opacity:1;transform:translateX(-2px)} 100% {opacity:0;transform:translateX(-7px)}}
+@keyframes boltKick {0%,100% {transform:none} 18% {transform:translateX(1.6px) scale(1.12) rotate(-5deg)} 34% {transform:translateX(-.6px) scale(.97)} 50% {transform:none}}
 
 /* --------------------------------------------------------- navigation */
 .nav-center {perspective:40rem}
@@ -59,14 +162,26 @@
 .nav-center.active .nav-new {font-size:1.22rem;line-height:1.75rem;padding:0 .45rem;bottom:.85rem}
 .nav.still .nav-btn.active .ico,.nav.still .nav-allie,.nav.still .nav-btn.active[data-go='#/home'] .ico {animation:none}
 .nav.moved .nav-btn.active .ico,.nav.moved .nav-btn.active[data-go='#/home'] .ico {animation:navSpring .24s cubic-bezier(.22,.8,.36,1)}
-.nav.moved .nav-allie {animation:navLift .28s cubic-bezier(.22,1.2,.36,1)}
+.nav.moved .nav-allie {animation:navLift .28s .5s cubic-bezier(.22,1.2,.36,1) both}
 .nav.moved .nav-btn.active[data-go='#/break'] .ico {animation:navFlip .36s cubic-bezier(.45,.05,.4,1)}
+.nav-btn,.nav-center {position:relative}
+.nav-lottie {position:absolute;left:50%;pointer-events:none;line-height:0}
+.nav-btn .nav-lottie {width:2.9rem;height:3.39rem;top:calc(50% - 3.05rem);margin-left:-1.45rem}
+.nav-btn.has-lottie .ico {opacity:0}
+.nav-center .nav-lottie {width:4.8rem;height:4.8rem;top:50%;margin:-2.95rem 0 0 -2.4rem;z-index:1}
+.nav-center .nav-new {z-index:2}
+.nav-center.has-lottie .nav-allie {opacity:0}
+.nav.moved .nav-btn.active .nav-lottie {animation:navSpring .24s cubic-bezier(.22,.8,.36,1)}
+.nav.moved .nav-btn.active[data-go='#/break'] .nav-lottie {animation:navFlip .36s cubic-bezier(.45,.05,.4,1)}
+.nav.moved .nav-center.active .nav-aura {animation:auraIn .42s .5s cubic-bezier(.22,1,.36,1) both}
+@keyframes auraIn {from {opacity:0;transform:scale(.7)}}
 @keyframes navSpring {0% {transform:scale(.84)} 55% {transform:scale(1.12)} 100% {transform:scale(1)}}
 @keyframes navLift {from {opacity:.4;transform:translateY(.4rem) scale(.8)} to {opacity:1;transform:translateY(-.55rem) scale(1.06)}}
 @keyframes navFlip {0% {transform:perspective(12rem) rotateY(0)} 50% {transform:perspective(12rem) rotateY(180deg) scale(1.1)} 100% {transform:perspective(12rem) rotateY(360deg)}}
-.wn-orb .allie-face {position:relative;width:9.4rem;animation:bob 2.8s ease-in-out infinite}
 
 /* ------------------------------------------------------------- slides */
+/* Re-drawing the current screen must not fade it in again. */
+main > .page.same {animation:none}
 .leaving {position:fixed;inset:0;overflow:hidden;pointer-events:none;background:var(--canvas)}
 .leaving .page,.leaving .page *,.leaving .nav,.leaving .nav * {animation:none!important;transition:none!important}
 .leaving.anim-push {z-index:1;animation:leaveLeft .26s cubic-bezier(.22,1,.36,1) both}
@@ -94,3 +209,7 @@
 @keyframes boneSweep {from {transform:translateX(-60%)} to {transform:translateX(60%)}}
 #splash {animation:none}
 [data-theme=light] .allie-home h1 {color:#0c2f52}
+
+@media (prefers-reduced-motion:reduce) {
+  .allie-hist.intro,.allie-hist.intro *,.wn-bolt *,.allie-live * {animation:none!important}
+}

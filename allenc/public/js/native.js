@@ -1074,7 +1074,7 @@
       return Promise.resolve();
     }
     var hits = AC.libraryMatches(question, content, 3, doubt.subjectId);
-    var system = AC.systemPrompt(cfg, { appName: set.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise,
+    var system = AC.systemPrompt(cfg, { appName: set.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise, guided: doubt.mode === 'guided',
       library: hits.map(function (h) { return '- ' + h.title + ' (' + [h.subject, h.chapter].filter(Boolean).join(', ') + ')'; }).join('\n') });
     return AC.ask(cfg, [{ role: 'system', content: system }].concat(AC.history(doubt))).then(function (result) {
       doubt.messages.push(AC.message('allie', result.text, { model: result.model }));
@@ -1162,7 +1162,7 @@
         var subject = subjectsQuery(false).filter(function (s) { return s.id === body.subjectId; })[0];
         var doubt = { id: newId('dbt'), owner: owner, name: bool(body.anonymous) ? 'Anonymous' : ((student && student.name) || 'Student'), anonymous: bool(body.anonymous),
           subjectId: subject ? subject.id : '', subject: subject ? subject.name : '', language: AC.LANGUAGES.indexOf(body.language) !== -1 ? body.language : 'English',
-          course: str(body.course, 120), concise: body.mode === 'concise', status: 'thinking', followUps: 0, createdAt: stamp, updatedAt: stamp,
+          course: str(body.course, 120), concise: body.mode === 'short' || body.mode === 'concise', mode: body.mode === 'guided' ? 'guided' : body.mode === 'short' || body.mode === 'concise' ? 'short' : 'detailed', status: 'thinking', followUps: 0, createdAt: stamp, updatedAt: stamp,
           messages: [AC.message('student', text, image ? { image: image } : null)] };
         return nativeAnswer(set, doubt).then(function () { doubt.updatedAt = nowIso(); saveDoubt(doubt); return { doubt: AC.studentView(doubt) }; });
       }

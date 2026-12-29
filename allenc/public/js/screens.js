@@ -21,11 +21,77 @@
   const spriteArt = id => `<span class="qa-art" style="--art:${window.AllenCatalog.toolArt[id]}"></span>`;
 
   /* ------------------------------------------------------------- Home */
-  const whatsNewDrawer = () => `<div class="wn ${ui.wn ? 'open' : ''}" id="wn-drawer"><div class="wn-clip"><div class="wn-body">
+  // WHAT'S NEW: a 17 s, three-scene showcase, placed and timed from the reference frames
+  // (1rem = 16 px of the 720 px capture; keyframes in screens.css). The clock survives
+  // re-renders, so the loop never jumps back mid-scene.
+  let wnStart = 0;
+  const wnClock = () => wnStart ? ((performance.now() - wnStart) / 1000) % 17 : 0;
+  const HAND = '<svg class="wn-hand" viewBox="0 0 188 212"><path d="M25 26C22 13 29 3 41 3C52 3 58 9 61 19L71 58C75 51 95 49 103 64C108 55 130 54 136 68C141 61 160 60 167 76C172 95 184 125 184 148C184 185 158 208 124 208C104 208 86 200 70 186L12 138C2 130 1 118 8 110C14 103 24 103 32 108L51 121Z"/></svg>';
+  const ROUTE = '<svg class="guided-ico" viewBox="0 0 24 24"><path d="M17 5H9a3.5 3.5 0 0 0 0 7h6a3.5 3.5 0 0 1 0 7H7"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/></svg>';
+  const ARCS = '<svg class="wn-arcs" viewBox="-118.5 -118.5 237 237"><path class="comet" d="M-121-45Q-117.6-69.900-97.500-81.600M121 45Q117.600 69.900 97.500 81.600"/><path class="thin" d="M-25-91Q32-96 68-63M25 91Q-32 96-68 63"/><path class="thin p" d="M110 12Q113 58 80 89"/><circle cx="-120" cy="-73" r="2.800"/><circle cx="68" cy="-63" r="2.800"/><circle cx="134" cy="46" r="2.200"/></svg>';
+  const wnRow = (n, ico, label) => `<span class="wn-row r${n}">${ico ? icon(ico) : ROUTE}<b>${label}</b>${n === 1 ? `<em>${icon('ic_check')}</em>` : ''}</span>`;
+  const cross = '<em class="no"><svg viewBox="0 0 10 10"><path d="m3 3 4 4m0-4-4 4"/></svg></em>';
+  const tick = '<em class="yes"><svg viewBox="0 0 10 10"><path d="m2.700 5.200 1.600 1.600 3-3.400"/></svg></em>';
+  const whatsNewDrawer = () => {
+    if (ui.wn && !wnStart) wnStart = performance.now();
+    const kicker = L('home.newKicker');
+    return `<div class="wn ${ui.wn ? 'open live' : ''}" id="wn-drawer" style="--w:${wnClock().toFixed(2)}s"><div class="wn-clip"><div class="wn-body">
       <button class="wn-close" data-action="wn-close" aria-label="Close">${icon('ui-close')}</button>
-      <small>${esc(L('home.newKicker'))}</small><h2>${esc(L('home.newTitle'))}</h2>
-      <span class="wn-orb"><i></i><i></i>${app.mascot('still')}</span>
+      <div class="wn-stage">
+        <div class="wn-window" aria-hidden="true">
+          <span class="wn-orb">${ARCS}</span>
+          <span class="wn-diamond">${app.mascot('still')}<i></i><i></i><i></i><i></i></span>
+          <p class="wn-head hb">Choose how Allie explains</p>
+          <div class="wn-composer"><span>Type, scan or speak your doubt</span><i class="cam2">${icon('ic_camera_filled')}</i><i class="mode2">${icon('ic_detailed_mode')}Detailed</i>${icon('ic_mic', 'mic2')}<i class="send2">${icon('ic_send_filled')}</i></div>
+          <div class="wn-sheet"><i class="grab"></i>${wnRow(1, 'ic_detailed_mode', 'Detailed')}${wnRow(2, 'ic_short_mode', 'Short')}<i class="rule"></i>${wnRow(3, '', 'Guided')}</div>
+          ${HAND}
+          <p class="wn-head hc">Review tests smarter with Allie</p>
+          <div class="wn-ques"><p>Ques 1 ${cross}</p><i class="l1"></i><i class="l2"></i><span class="a">A${cross}</span><span class="b">B</span><span class="c">C</span><span class="d">D${tick}</span></div>
+          <div class="wn-explain"><i></i><i></i><i></i><i></i><i></i></div>
+          <p class="wn-bubble">See where you went wrong</p>
+          <span class="wn-buddy">${app.mascot('still')}<i></i><i></i><i></i></span>
+        </div>
+        <p class="wn-intro" style="--n:${Math.max(8, kicker.length)}">${esc(kicker)}</p>
+        <h2 class="wn-title">${esc(L('home.newTitle'))}</h2>
+      </div>
       <button class="wn-cta" data-action="wn-try">${esc(L('home.newButton'))} ${icon('ic_arrow_right')}</button></div></div></div>`;
+  };
+  /** Opens and closes the drawer with transforms only: the page takes its final layout
+      once, then slides as a single layer from where it was. */
+  let wnMoves = [];
+  function slideDrawer(open) {
+    const drawer = view.querySelector('#wn-drawer'), body = drawer.querySelector('.wn-body'), stage = drawer.querySelector('.wn-window'), page = drawer.parentElement;
+    wnMoves.forEach(move => move.cancel()); wnMoves = [];
+    drawer.querySelector('.wn-ghost')?.remove();
+    // The pill's row comes and goes with the drawer, so follow the course row below it.
+    const course = page.querySelector('.home-head .course') || page.querySelector('.home-head'), pill = page.querySelector('.home-head .news-row');
+    const from = course.getBoundingClientRect().top, pillBox = pill?.getBoundingClientRect();
+    const moving = Boolean(body.animate) && !app.calm();
+    drawer.classList.remove('closing', 'opening');
+    drawer.classList.toggle('open', open);
+    if (!moving) return Promise.resolve();
+    // Scenes start at 1.1 s: leave them out until the slide is over, then join the clock.
+    drawer.classList.add(open ? 'opening' : 'closing');
+    const gap = from - course.getBoundingClientRect().top;
+    if (open && pillBox?.bottom > 0) {
+      // The pill stays until the blue panel has slid over it.
+      const ghost = pill.cloneNode(true);
+      ghost.classList.add('wn-ghost'); ghost.inert = true; ghost.setAttribute('aria-hidden', 'true');
+      ghost.style.top = `${pillBox.top - from + course.offsetTop - page.offsetTop}px`;
+      page.querySelector('.home-head').appendChild(ghost);
+    }
+    const timing = { duration: open ? 380 : 300, easing: 'cubic-bezier(.22,1,.36,1)' };
+    // The panel starts as the thin blue line across the pill, its content anchored to the
+    // bottom. It sits inside the moving page, hence the "- gap".
+    const line = { transform: `translateY(calc(-100% + 3rem - ${gap * (open ? 1 : 0)}px))`, clipPath: 'inset(calc(100% - .15rem) 2rem 0 2rem round .2rem)' };
+    const full = { transform: open ? 'none' : `translateY(${-gap}px)`, clipPath: 'inset(0 0 0 0 round 0 0 2.4rem 2.4rem)' };
+    wnMoves = [page.animate([{ transform: `translateY(${gap}px)` }, { transform: 'none' }], timing), body.animate(open ? [line, full] : [full, line], timing)];
+    return Promise.all(wnMoves.map(move => move.finished)).then(() => {
+      if (open) stage.style.setProperty('--w', `${wnClock().toFixed(3)}s`);
+      drawer.classList.remove('closing', 'opening');
+      view.querySelector('.wn-ghost')?.remove();
+    }, () => {});
+  }
   const meta = t => `<div class="test-meta"><span>${icon('ic_calendar_stroked')}${esc(t.dateLabel)}</span><i></i><span>${icon('ic_clock')}${esc(t.durationMin)} Min</span><i></i><span>${icon('ic_test_mode')}${esc(t.mode)}</span></div>`;
   const syllabus = t => `<button class="syllabus" data-action="test-syllabus" data-id="${esc(t.id)}">${icon('ic_view_syllabus')}${esc(L('tests.syllabus'))}</button>`;
   const buttons = t => t.status === 'upcoming' ? '' : `<div class="test-btns"><button data-action="test-again" data-id="${esc(t.id)}">${esc(L('tests.again'))}</button><button class="fill" data-go="#/${t.status === 'missed' ? 'test-missed' : 'test-result'}/${esc(t.id)}">${esc(L('tests.result'))}</button></div>`;
@@ -287,8 +353,20 @@
     async handle(action, btn) {
       const d = btn.dataset, t = find(d.id);
       switch (action) {
-        case 'wn-toggle': case 'wn-close': ui.wn = action === 'wn-toggle' && !ui.wn; view.querySelector('#wn-drawer').classList.toggle('open', ui.wn); if (ui.wn) window.scrollTo({ top: 0, behavior: 'smooth' }); return;
-        case 'wn-try': ui.wn = false; return app.go('#/doubts');
+        case 'wn-toggle': case 'wn-close': {
+          ui.wn = action === 'wn-toggle' && !ui.wn;
+          const drawer = view.querySelector('#wn-drawer');
+          if (ui.wn) {
+            // Always start from scene 1.
+            drawer.classList.remove('live'); void drawer.offsetWidth;
+            wnStart = performance.now(); drawer.style.setProperty('--w', '0s'); drawer.querySelector('.wn-window').style.removeProperty('--w'); drawer.classList.add('live');
+            if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+          // Keep the artwork while the drawer slides shut, then stop the loop.
+          slideDrawer(ui.wn).then(() => { if (!ui.wn) { drawer.classList.remove('live'); wnStart = 0; } });
+          return;
+        }
+        case 'wn-try': ui.wn = false; wnStart = 0; return app.go('#/doubts');
         case 'home-test-tab': if (state.page === 'tests') ui.testTab = d.tab; else ui.homeTab = d.tab; view.querySelector('.your-tests').outerHTML = yourTestsWidget(state.page === 'tests'); return;
         case 'htu-open': return app.openStory(d.id);
         case 'tablet-info': { const p = state.ui.tabletPromo; if (p.url) { if (!app.external(p.url)) window.open(p.url, '_blank', 'noopener'); return; } return sheetText('ALLEN Learning Tablet', 'Ask your mentor about availability for your batch.'); }
