@@ -473,3 +473,23 @@ h2.t span {position:relative;display:inline-block}
 .settings h2:nth-of-type(2)~.set-row {height:6.5rem}.settings h2:first-child {margin-top:1.3rem}
 .test-in h3,.res-bar h1,.topic b,.test-btns button,.sched-go {font-weight:600}
 .sched-title {font-weight:500;letter-spacing:-.02rem}
+
+/* PYQ zone: a paper is its file */
+.pyq-zone {display:flex;flex-direction:column;gap:1.4rem}
+.pyq-lead {font-size:1.3rem;line-height:1.9rem;color:var(--muted)}
+.pyq-list {display:grid;gap:1rem}
+.pyq-row {display:flex;align-items:center;gap:1.2rem;width:100%;min-height:6.4rem;padding:1.2rem 1.4rem;border-radius:1.4rem;background:var(--card);text-align:left;color:var(--ink);transition:transform .12s ease}
+.pyq-row:active {transform:scale(.985)}
+.pyq-row > img {width:2.8rem;flex:none}
+.pyq-row > .ico {flex:none;width:2.2rem;height:2.2rem;color:var(--blue)}
+.pyq-row > .ico.next {width:1.6rem;height:1.6rem;color:var(--quiet)}
+.pyq-row > span {flex:1;min-width:0}
+.pyq-row b {display:block;font-size:1.45rem;line-height:2rem;font-weight:600;overflow-wrap:anywhere}
+.pyq-row small {display:block;margin-top:.2rem;font-size:1.2rem;line-height:1.7rem;color:var(--muted);overflow-wrap:anywhere}
+.pyq-row.none > img {opacity:.45}
+.pyq-group {margin-top:.6rem;font-size:1.2rem;line-height:1.6rem;font-weight:700;letter-spacing:.08rem;text-transform:uppercase;color:var(--muted)}
+.pyq-practice,.pyq-none {display:flex;flex-direction:column;gap:1rem;padding:1.6rem;border-radius:1.4rem;background:var(--card)}
+.pyq-practice h2,.pyq-none h2 {font-size:1.6rem;line-height:2.2rem;font-weight:700;color:var(--ink)}
+.pyq-practice p,.pyq-none p {font-size:1.3rem;line-height:1.9rem;color:var(--muted)}
+.pyq-none {align-items:center;text-align:center}
+.pyq-none img {width:4.4rem;opacity:.7}

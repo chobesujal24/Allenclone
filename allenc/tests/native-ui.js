@@ -229,6 +229,55 @@ function scriptTags(html) {
   check('WHAT\'S NEW pill expands the New ALLIE drawer', doc.querySelector('#wn-drawer')?.classList.contains('open') === true);
   check('home renders Your tests, How to use and Referral/Tablet banners', doc.body.textContent.includes('How to use ALLEN app') && Boolean(doc.querySelector('.refer')) && Boolean(doc.querySelector('.tablet')));
 
+  /* ---- sample recordings must be H.264: Chrome and the Android WebView cannot decode MPEG-4 Part 2 ---- */
+  for (const name of ['units', 'functions', 'backbonding']) check(`${name}.mp4 is H.264`, fs.readFileSync(path.join(APP, 'assets', 'lessons', name + '.mp4')).includes('avc1'));
+
+  /* ---- PYQ zone opens papers as files, not a quiz of sample questions ---- */
+  const opened = [];
+  window.AllenNative.openExternal = (url) => opened.push(url);
+  const catalog = window.AllenCatalog;
+  check('sample questions carry no exam label', catalog.defaults.questions.every((q) => !q.exam));
+  const relabelled = catalog.read({ questions: [{ id: 'q1', subjectId: 'sub_physics', prompt: catalog.defaults.questions[0].prompt, options: ['Acceleration', 'Distance'], exam: 'JEE Mains 2025' }, { id: 'own', subjectId: 'sub_physics', prompt: 'Owner question', options: ['a', 'b'], exam: 'JEE Mains 2025' }] }).questions;
+  check('a saved copy of a sample question loses the old label, an owner question keeps its own', relabelled[0].exam === '' && relabelled[1].exam === 'JEE Mains 2025', relabelled);
+  window.location.hash = '#/pyq'; await sleep(200);
+  const pyqRows = [...doc.querySelectorAll('.pyq-zone .pyq-row')];
+  check('PYQ zone lists the seven papers', pyqRows.length === 7, pyqRows.length);
+  check('PYQ zone is not a quiz launcher', !doc.querySelector('[data-action="start-round"]') && !doc.querySelector('.pyq-practice'));
+  const adv26 = pyqRows.find((r) => r.textContent.includes('JEE Advance 2026'));
+  check('a paper with files says how many', Boolean(adv26) && adv26.textContent.includes('4 PDFs'), adv26 && adv26.textContent);
+  check('a paper without a file is marked', pyqRows.find((r) => r.textContent.includes('JEE Mains 2024'))?.textContent.includes('Not added yet') === true);
+  adv26.click(); await sleep(200);
+  const pyqLinks = [...doc.querySelectorAll('[data-action="pyq-open"]')];
+  check('the paper page lists its four PDFs', doc.querySelector('.page-head')?.textContent.includes('JEE Advance 2026') && pyqLinks.length === 4 && pyqLinks[0].textContent.includes('Paper 1 · English') && pyqLinks[0].textContent.includes('jeeadv.ac.in'), pyqLinks.map((f) => f.textContent));
+  pyqLinks[0].click(); await sleep(60);
+  check('tapping a paper opens the official PDF', opened.length === 1 && opened[0] === 'https://jeeadv.ac.in/past_qps/2026_1_English.pdf', opened);
+  check('no typed questions are passed off as the paper', doc.body.textContent.includes('No questions from this paper have been typed in for practice.'));
+  window.location.hash = '#/pyq-paper/1'; await sleep(200);
+  check('a paper with nothing attached says so', doc.querySelector('.pyq-none')?.textContent.includes('hasn’t been added yet') === true);
+  window.location.hash = '#/tests'; await sleep(200);
+  check('Tests tab tiles open the paper page', doc.querySelector('.pyqs button')?.dataset.go === '#/pyq-paper/0');
+
+  /* ---- the bottom bar hides while the soft keyboard is open ---- */
+  window.location.hash = '#/doubts'; await sleep(250);
+  const root = doc.documentElement, box = doc.querySelector('#allie-quick-text');
+  check('Allie landing has the bar and the doubt box', Boolean(doc.querySelector('.nav')) && Boolean(box));
+  const tall = window.innerHeight;
+  const viewport = (h) => { window.innerHeight = h; window.dispatchEvent(new window.Event('resize')); };
+  check('the bar shows before typing', !root.hasAttribute('data-keyboard'));
+  box.focus();
+  check('focusing the doubt box hides the bar at once', root.hasAttribute('data-keyboard'));
+  viewport(tall - 320); await sleep(1050);
+  check('the bar stays hidden while the keyboard covers the screen', root.hasAttribute('data-keyboard'));
+  viewport(tall);
+  check('closing the keyboard with Back shows the bar although the box keeps focus', !root.hasAttribute('data-keyboard') && doc.activeElement === box);
+  viewport(tall - 320);
+  check('tapping the focused box again hides the bar again', root.hasAttribute('data-keyboard'));
+  box.blur(); viewport(tall); await sleep(100);
+  check('leaving the box shows the bar', !root.hasAttribute('data-keyboard'));
+  box.focus(); await sleep(1050);
+  check('no soft keyboard appeared: the bar comes back by itself', !root.hasAttribute('data-keyboard'));
+  box.blur();
+
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);
   console.log('\n' + pass + ' passed, ' + fails.length + ' failed');

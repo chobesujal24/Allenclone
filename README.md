@@ -11,9 +11,10 @@ This repository uses a **single-codebase Web/PWA + zero-dependency Android WebVi
 * **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the owner Admin Panel (`/admin` and `/admin.html`).
 * **Android APK (`allenc/android/`):** Pure Java Android `WebView` + local loopback server (`LocalServer.java`) + on-device SQLite (`Db.java`) + native file/permission bridge (`Bridge.java`, `MainActivity.java`).
   * `allenc/android/app/build.gradle` automatically copies `allenc/public/` → `assets/www` and `allenc/lib/schema.sql` → `assets/schema.sql` via the `syncWebApp` task.
-  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.5.0"`, `versionCode 6`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
+  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.5.1"`, `versionCode 7`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
   * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.5-debug.apk` and `ALLEN-1.5-preview.apk`.
 * **No cloud sync:** The Node server and Android APK run completely independently with their own local SQLite databases.
+* **Sandbox preview (never committed):** the hosted sandbox previews through Next.js. `src/lib/allenc.ts` starts `allenc/server.js` as a child process on a private port, and `src/app/[[...path]]/route.ts` forwards every request to it unchanged. There is no second UI, API or database: the preview keeps its data in `allenc/data/` (SQLite) like any other installation. As before, a brand-new preview library starts with the student access code switched off so it opens on Home (the host does this once through the owner API); owner routes still require login.
 
 ---
 
@@ -49,7 +50,7 @@ Allenclone/
     │       ├── ui/                    # 23 core nav/UI SVGs
     │       └── lessons/               # 5 sample lesson files (units.mp4/pdf/png, functions.mp4, backbonding.mp4)
     ├── tests/                         # native-backend.js, native-ui.js, native-admin.js, partial-put.js, owner-tools.js
-    └── tools/                         # verify-flows.js, verify-apk.js, verify-admin.js, verify-blueprint.js, capture-screens.js
+    └── tools/                         # verify-flows.js, verify-apk.js, verify-admin.js, verify-blueprint.js, verify-keyboard-pyq.js, capture-screens.js
 ```
 
 ---
@@ -96,6 +97,14 @@ Allenclone/
 * **Flow:** forward navigation plays push, Detailed/Guided/Short answer styles (stored as `doubt.mode`), animated thinking state with a dimmed input, new messages stay visible above the input, a failed send gives the text back, ⋮ popover, My Doubts refreshes on each visit.
 * **Android:** `Bridge.setTopColor()` tints the strip behind the status bar on the Allie tab.
 
+### v1.5.1 — Keyboard, PYQ papers as files, lecture images (DONE)
+* **Keyboard:** the floating bottom bar hides while the soft keyboard is open (`watchKeyboard()` in `shell.js`, `html[data-keyboard]` in `shell.css`). Android resizes the WebView for the keyboard (`adjustResize`), which used to lift the bar over the Allie doubt box. It hides on focus, and after that the viewport height decides: closing the keyboard with Back shows the bar again while the field keeps focus. No Java change was needed.
+* **PYQ zone opens papers as files** (`pyqHome()` and `pyqPaper()` in `screens.js`, at `#/pyq` and `#/pyq-paper/<n>`): each paper has its own page with its PDFs, answer keys and official page. `pyqFiles` in the settings document (`catalog.js`) holds them, and Admin → Tests → **PYQ files** edits them (PDF upload, phone picker or web address). The defaults are the official JEE Advanced papers on `jeeadv.ac.in` (2022, 2023, 2025 and 2026; Paper 1 and 2; English and Hindi) and NTA's JEE Main 2025 question-paper page. Typed questions with the same exam and year are offered on the paper's page as a counted practice set.
+* **Sample questions carry no exam label.** The seven sample questions are not from any exam paper. Six used to be labelled `JEE Mains 2025` and so on, which showed them in PYQ zone as previous-year questions. The labels are gone, and `catalog.read()` drops them from saved copies of those samples.
+* **Lecture images:** the thumbnail in Admin → Lectures, and **Image** on each class in Admin → Schedule, opens a *Lecture image* sheet that saves only `{ thumbnail }`. Inside the Android app the lecture image and notes use the phone's own picker, like subject artwork. Timetable rows take an uploaded picture.
+* **Sample recordings are H.264 again:** `assets/lessons/units.mp4`, `functions.mp4` and `backbonding.mp4` had been stored as MPEG-4 Part 2, which Chrome and Chromium cannot decode. They were rebuilt with `tools/build-lesson.js` and `tools/build-recaps.js` (H.264, 12 fps). Do not replace them with another codec; `npm test` checks this.
+* **Checks:** `tests/native-ui.js` and `tests/native-admin.js` cover all of the above. `tools/verify-keyboard-pyq.js` repeats it in a real browser at 390×844 in both themes.
+
 ---
 
 ## 4. Strict Guardrails for AI Agents (Do Not Break)
@@ -107,6 +116,7 @@ Allenclone/
 5. **Preserve all binaries required for APK builds:** Never delete `allenc/android/app/src/main/res/mipmap-*/ic_launcher.png`, `allenc/public/assets/fonts/*.ttf`, or `allenc/public/assets/img/*.png`.
 6. **Keep the repo clean of sandbox/runtime files:** Never commit `allenc/data/`, `allenc/uploads/`, `.session-secret`, duplicate root `public/`, or Next.js wrapper files (`src/`, `next.config.ts`, `drizzle.config.json`, root `package.json`). Note also that `test-editor.js` was retired and replaced by `admin-tests.js`.
 7. **Do NOT rewrite the app in Kotlin/Jetpack Compose** unless explicitly requested—keep the shared HTML/CSS/JS + Java WebView shell intact.
+8. **PYQ zone shows papers, not a quiz.** Never seed or label a question with an exam and year unless it is from that paper. Only add default `pyqFiles` addresses from official sources, and only after fetching each one and confirming it is the PDF or page it claims to be.
 
 ---
 

@@ -136,6 +136,14 @@
     'JEE Mains 2025', 'JEE Mains 2024', 'JEE Mains 2023', 'JEE Advance 2023', 'JEE Advance 2022', 'JEE Advance 2025', 'JEE Advance 2026',
   ];
 
+  // PYQ zone opens a paper as its file. These are the official papers on the exam bodies' own sites,
+  // and each address was fetched and checked to be a PDF (or the page) when it was added. A paper
+  // with no file says so in the app; the owner adds more in Admin → Tests → PYQ files.
+  const defaultPyqFiles = [
+    ...[2026, 2025, 2023, 2022].flatMap(year => [1, 2].flatMap(n => ['English', 'Hindi'].map(lang => ({ paper: `JEE Advance ${year}`, title: `Paper ${n} · ${lang}`, kind: 'paper', url: `https://jeeadv.ac.in/past_qps/${year}_${n}_${lang}.pdf` })))),
+    { paper: 'JEE Mains 2025', title: 'NTA question papers, every shift', kind: 'link', url: 'https://jeemain.nta.nic.in/question-papers-2025/' },
+  ].map((f, i) => ({ id: `pyq_${i + 1}`, ...f }));
+
   const defaultNotices = [
     { id: 'nt_1', category: 'General', important: true, dateLabel: '28 Feb', title: 'Important Instruction to fill Online JEE(Main)-2027 Application', body: 'Important Instruction to fill Online JEE(Main)-2027 Application form and category certificate verification.', attachments: [{ name: 'JEE-Main-2027-Guide.pdf', url: '' }, { name: 'Document-Checklist.pdf', url: '' }] },
     { id: 'nt_2', category: 'Announcements', important: true, dateLabel: '8 Mar', title: 'MHT CET NURTURE TEST PLAN 2026–27', body: 'MHT CET NURTURE TEST PLAN 2026–27 full syllabus and minor/major test schedule.', attachments: [{ name: 'MHT-CET-NURTURE-2026.pdf', url: '' }] },
@@ -184,13 +192,17 @@
     url: '',
   };
 
+  // Sample questions for a new library. None is taken from an exam paper, so none carries an exam
+  // label. They used to, which put them in PYQ zone as if they were previous-year questions; copies
+  // saved with those labels lose them when the settings are read.
+  const retiredTags = { q1: 'JEE Mains 2025', q2: 'JEE Mains 2024', q3: 'JEE Mains 2025', q4: 'JEE Mains 2023', q5: 'JEE Advance 2025', q6: 'JEE Mains 2024' };
   const questions = [
-    ['sub_physics', 'The slope of a velocity–time graph gives which quantity?', 'Acceleration', 'Distance', 'Momentum', 'Speed', 'Acceleration is the change in velocity per unit time.', 'JEE Mains 2025'],
-    ['sub_physics', 'At which angle is the range of a projectile greatest on level ground?', '45°', '30°', '60°', '90°', 'Range is proportional to sin(2θ). Its maximum is reached at 2θ = 90°.', 'JEE Mains 2024'],
-    ['sub_chemistry', 'What is the maximum number of electrons in the n = 3 shell?', '18', '6', '8', '9', 'The maximum population of a shell is 2n².', 'JEE Mains 2025'],
-    ['sub_maths', 'Which expression equals sin² θ + cos² θ?', '1', '0', 'tan θ', '2', 'This is the Pythagorean identity on the unit circle.', 'JEE Mains 2023'],
-    ['sub_maths', 'What is the slope of y = x² at x = 3?', '6', '9', '2', '3', 'Differentiate y to get 2x, then substitute x = 3.', 'JEE Advance 2025'],
-    ['sub_chemistry', 'Which element has the greatest electronegativity?', 'Fluorine', 'Oxygen', 'Chlorine', 'Nitrogen', 'Fluorine has a Pauling electronegativity of 3.98.', 'JEE Mains 2024'],
+    ['sub_physics', 'The slope of a velocity–time graph gives which quantity?', 'Acceleration', 'Distance', 'Momentum', 'Speed', 'Acceleration is the change in velocity per unit time.', ''],
+    ['sub_physics', 'At which angle is the range of a projectile greatest on level ground?', '45°', '30°', '60°', '90°', 'Range is proportional to sin(2θ). Its maximum is reached at 2θ = 90°.', ''],
+    ['sub_chemistry', 'What is the maximum number of electrons in the n = 3 shell?', '18', '6', '8', '9', 'The maximum population of a shell is 2n².', ''],
+    ['sub_maths', 'Which expression equals sin² θ + cos² θ?', '1', '0', 'tan θ', '2', 'This is the Pythagorean identity on the unit circle.', ''],
+    ['sub_maths', 'What is the slope of y = x² at x = 3?', '6', '9', '2', '3', 'Differentiate y to get 2x, then substitute x = 3.', ''],
+    ['sub_chemistry', 'Which element has the greatest electronegativity?', 'Fluorine', 'Oxygen', 'Chlorine', 'Nitrogen', 'Fluorine has a Pauling electronegativity of 3.98.', ''],
     ['sub_biology', 'Which organelle is responsible for most cellular ATP production?', 'Mitochondrion', 'Nucleus', 'Lysosome', 'Golgi apparatus', 'The inner mitochondrial membrane hosts the electron transport chain.', ''],
   ].map(([subjectId, prompt, answer, b, c, d, reason, exam], i) => ({ id: `q${i + 1}`, subjectId, prompt, options: [answer, b, c, d], reason, exam }));
 
@@ -225,7 +237,7 @@
     testsCatalog: defaultTests,
     homeTestTab: 'upcoming', testSections: defaultSections, mockExams: defaultExams, improvementCard: defaultImprovement,
     practiceBoard: defaultPractice, timetable: defaultTimetable, modules: [], labels: {}, images: {},
-    pyqPapers: defaultPyqPapers,
+    pyqPapers: defaultPyqPapers, pyqFiles: defaultPyqFiles,
     notices: defaultNotices,
     personalDetails: defaultPersonal,
     wellbeing: defaultWellbeing,
@@ -432,6 +444,10 @@
     const pyqPapers = Array.isArray(input?.pyqPapers)
       ? input.pyqPapers.map(p => clean(p, 48)).filter(Boolean).slice(0, 20)
       : defaultPyqPapers.slice();
+    const pyqFiles = (Array.isArray(input?.pyqFiles) ? input.pyqFiles : defaultPyqFiles).slice(0, 120).map((f, i) => ({
+      id: clean(f?.id, 40) || `pyq_${i + 1}`, paper: clean(f?.paper, 48), title: clean(f?.title, 80),
+      kind: ['paper', 'key', 'link'].includes(f?.kind) ? f.kind : 'paper', url: link(f?.url),
+    })).filter(f => f.paper && (f.title || f.url));
     return {
       name: clean(x.name, 60), phone: clean(x.phone, 30), email: clean(x.email, 120),
       enrolledBadge: clean(x.enrolledBadge, 32) || defaults.enrolledBadge,
@@ -500,7 +516,7 @@
       modules: list(x.modules, 500).map(m => ({ code: clean(m?.code, 40), title: clean(m?.title, 120), answer: clean(m?.answer, 2000), url: link(m?.url) })).filter(m => m.code && (m.answer || m.url)),
       labels: cleanLabels(x.labels),
       images: cleanImages(x.images),
-      pyqPapers,
+      pyqPapers, pyqFiles,
       notices: cleanNotices(input?.notices),
       personalDetails: cleanPersonal(input?.personalDetails),
       wellbeing: cleanWellbeing(input?.wellbeing),
@@ -513,7 +529,7 @@
       })),
       questions: (Array.isArray(x.questions) ? x.questions : []).slice(0, 500).map(q => ({
         id: clean(q?.id, 64), subjectId: clean(q?.subjectId, 60), prompt: clean(q?.prompt, 600),
-        reason: clean(q?.reason, 600), exam: clean(q?.exam, 64),
+        reason: clean(q?.reason, 600), exam: retiredTags[q?.id] === q?.exam && questions.some(s => s.id === q.id && s.prompt === q.prompt) ? '' : clean(q?.exam, 64),
         options: Array.isArray(q?.options) ? q.options.slice(0, 4).map(v => clean(v, 240)).filter(Boolean) : [],
       })).filter(q => q.id && q.subjectId && q.prompt && q.options.length >= 2),
     };
