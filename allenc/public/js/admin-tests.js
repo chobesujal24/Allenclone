@@ -72,6 +72,13 @@
       ${done ? `${F.number('Marks', `${p}.score`, t.score)}${F.number('Out of', `${p}.maxScore`, t.maxScore, { min: 1 })}${F.number('Rank', `${p}.ranks.0.rank`, t.ranks[0]?.rank ?? 0, { min: 0 })}${F.number('Rank out of', `${p}.ranks.0.total`, t.ranks[0]?.total ?? 0, { min: 0 })}${F.select('Rank display', `${p}.rankStatus`, t.rankStatus, RANK)}` : F.toggle('Results are out', `${p}.resultsOut`, t.resultsOut)}</div>
       <footer><button type="button" class="btn btn-primary btn-sm" data-do="open">Edit all details</button><button type="button" class="btn btn-ghost btn-sm" data-do="see">View in app</button><span class="spacer"></span><button type="button" class="btn btn-ghost btn-sm" data-do="dup">Duplicate</button><button type="button" class="icon-only" data-do="up" aria-label="Move up">↑</button><button type="button" class="icon-only" data-do="down" aria-label="Move down">↓</button><button type="button" class="btn btn-danger btn-sm" data-do="del">Delete</button></footer></article>`;
   }
+  const PYQ_KINDS = [['paper', 'Question paper (PDF)'], ['key', 'Answer key or solutions (PDF)'], ['link', 'Official web page']];
+  function pyqFile(f, i) {
+    const names = local.page.pyqPapers, p = `page.pyqFiles.${i}`;
+    const papers = [...names.map(n => [n, n]), ...(names.includes(f.paper) ? [] : [[f.paper, f.paper ? `${f.paper} (not in the list above)` : 'Choose a paper']])];
+    return `<div class="line-card"><div class="field-row-3">${F.select('Paper', `${p}.paper`, f.paper, papers)}${F.text('Label', `${p}.title`, f.title, { max: 80, ph: 'Paper 1 · English' })}${F.select('Type', `${p}.kind`, f.kind, PYQ_KINDS)}</div>
+      ${F.file('PDF or web address', `${p}.url`, f.url, { accept: 'pdf' })}<div class="row-tools"><button type="button" class="btn btn-danger btn-sm" data-do="pyq-del" data-n="${i}">Remove</button></div></div>`;
+  }
   function list() {
     const n = status => local.tests.filter(t => t.status === status).length;
     const shown = local.tests.map((t, i) => [t, i]).filter(([t]) => local.filter === 'all' || t.status === local.filter);
@@ -84,7 +91,10 @@
         <div class="field-row">${F.toggle('Test Performance Report', 'page.testSections.report', local.page.testSections.report)}${F.toggle('Mock Test zone', 'page.testSections.mock', local.page.testSections.mock)}${F.toggle('Improvement Book', 'page.testSections.improvement', local.page.testSections.improvement)}${F.toggle('PYQ Solutions', 'page.testSections.pyq', local.page.testSections.pyq)}</div>
         <div class="field-row-3">${F.text('Improvement Book topic', 'page.improvementCard.title', local.page.improvementCard.title, { max: 60 })}${F.number('Mistakes resolved', 'page.improvementCard.resolved', local.page.improvementCard.resolved, { min: 0 })}${F.number('Total mistakes', 'page.improvementCard.total', local.page.improvementCard.total, { min: 0 })}</div><p class="page-note">These are starting numbers. Questions the student misses in practice are added to them.</p>
         ${F.text('Mock Test zone exams', 'page.mockExams', local.page.mockExams, { kind: 'list', hint: 'Separate names with commas.' })}
-        ${F.area('PYQ papers', 'page.pyqPapers', local.page.pyqPapers, { kind: 'lines', rows: 5, hint: 'One paper per line. A paper opens the questions whose Exam &amp; year matches it.' })}
+        ${F.area('PYQ papers', 'page.pyqPapers', local.page.pyqPapers, { kind: 'lines', rows: 5, hint: 'One paper per line. Each paper opens its own page with the files below, plus any questions whose Exam &amp; year is the same name.' })}
+        <h3 class="sub-title">PYQ files</h3><p class="page-note">Students open a previous-year paper as its PDF. Attach the question paper and, if you have it, the answer key: upload a PDF or paste its web address. A paper with no file is shown as “Not added yet”.</p>
+        ${local.page.pyqFiles.map(pyqFile).join('')}
+        <div class="toolbar flush"><button type="button" class="btn btn-ghost" data-do="pyq-add">Add PYQ file</button></div>
         <div class="toolbar flush"><button type="button" class="btn btn-ghost btn-sm" data-do="export">Export tests (JSON)</button><button type="button" class="btn btn-ghost btn-sm" data-do="import">Import tests (JSON)</button></div></div></section>`;
   }
 
@@ -149,7 +159,7 @@
     if (!local.dirty || !local.tests) {
       const ws = C.read(data.settings.workspace);
       local.tests = F.clone(ws.testsCatalog);
-      local.page = F.clone({ homeTestTab: ws.homeTestTab, testSections: ws.testSections, mockExams: ws.mockExams, pyqPapers: ws.pyqPapers, improvementCard: ws.improvementCard });
+      local.page = F.clone({ homeTestTab: ws.homeTestTab, testSections: ws.testSections, mockExams: ws.mockExams, pyqPapers: ws.pyqPapers, pyqFiles: ws.pyqFiles, improvementCard: ws.improvementCard });
     }
     let root;
     const at = () => local.tests.findIndex(t => t.id === local.open);
@@ -276,6 +286,8 @@
         case 'several': return severalForm();
         case 'import': return importForm();
         case 'export': return F.download('allen-tests.json', ready().testsCatalog).then(m => toast(m), e => toast(e.message, 'error'));
+        case 'pyq-add': return edit(() => local.page.pyqFiles.push({ id: F.uid('pyq'), paper: local.page.pyqPapers[0] || '', title: '', kind: 'paper', url: '' }));
+        case 'pyq-del': return edit(() => local.page.pyqFiles.splice(n, 1));
         case 'sort': return edit(byDate);
         case 'dup': return edit(() => local.tests.splice(i + 1, 0, { ...F.clone(t), id: F.uid('test') }));
         case 'del': if (!confirm(`Delete ${t.title}, ${t.dateLabel}?`)) return; return edit(() => local.tests.splice(i, 1));

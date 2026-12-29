@@ -194,7 +194,37 @@
       <div class="mock3">${state.ui.mockExams.map(e => `<button class="exam" data-action="mock" data-exam="${esc(e)}"><b>${esc(e)}</b><i>${chev()}</i></button>`).join('')}</div>
       <div class="mock3 low">${[['Full Tests', 'ic_view_syllabus', 'full'], ['Part Tests', 'ic_major_test_outlined', 'part'], ['Subject Tests', 'ic_subject_outlined', 'subject']].map(([l, g, k]) => `<button data-action="mock" data-kind="${k}">${icon(g)}<b>${l}</b></button>`).join('')}</div>` : ''}
       ${on.improvement ? `${heading(esc(L('tests.improvement')), link('View All', 'data-go="#/improvement"'))}${improvement()}` : ''}
-      ${on.pyq ? `${heading(esc(L('tests.pyq')), link('View All', 'data-go="#/pyq"'))}<div class="pyqs">${state.ui.pyqPapers.map(p => `<button data-action="pyq-paper" data-paper="${esc(p)}">${art('exam')}<b>${esc(p)}</b></button>`).join('')}</div>` : ''}</section>`;
+      ${on.pyq ? `${heading(esc(L('tests.pyq')), link('View All', 'data-go="#/pyq"'))}<div class="pyqs">${state.ui.pyqPapers.map((p, i) => `<button data-go="#/pyq-paper/${i}">${art('exam')}<b>${esc(p)}</b></button>`).join('')}</div>` : ''}</section>`;
+  }
+  /* PYQ zone. A previous-year paper is shown as the paper itself: its PDF, and the key when there
+     is one. Questions the owner typed in with the same exam and year are an extra, and are counted. */
+  const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  const pyqFiles = name => (state.ui.pyqFiles || []).filter(f => sameName(f.paper, name));
+  const pyqTyped = name => { const mine = new Set(subjects().map(s => s.id)); return state.ui.questions.filter(q => q.exam && mine.has(q.subjectId) && (!name || sameName(q.exam, name))); };
+  const pyqTitle = () => state.ui.tools.find(t => t.id === 'pyq')?.title || 'PYQ zone';
+  const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  const fileHome = url => { if (/^\/(uploads|assets)\//.test(url)) return 'Saved in this app'; try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  function pyqStatus(name) {
+    const files = pyqFiles(name), pdfs = files.filter(f => f.kind !== 'link' && f.url).length, pages = files.some(f => f.kind === 'link' && f.url), typed = pyqTyped(name).length;
+    return [pdfs && plural(pdfs, 'PDF'), pages && 'Official page', typed && plural(typed, 'practice question')].filter(Boolean).join(' · ');
+  }
+  function pyqHome() {
+    const papers = state.ui.pyqPapers, typed = pyqTyped('').length;
+    return `${app.header(esc(pyqTitle()), '#/tests')}<section class="body-block tool-page pyq-zone">
+      <p class="pyq-lead">Each paper opens as the original question paper. A paper your course owner hasn’t added yet is marked.</p>
+      ${papers.length ? `<div class="pyq-list">${papers.map((p, i) => { const s = pyqStatus(p); return `<button class="pyq-row ${s ? '' : 'none'}" data-go="#/pyq-paper/${i}">${art('exam')}<span><b>${esc(p)}</b><small>${s || 'Not added yet'}</small></span>${chev()}</button>`; }).join('')}</div>` : `<div class="empty-box">${app.empty('No previous-year papers have been added to this course.')}</div>`}
+      ${typed ? `<div class="pyq-practice"><h2>Quick practice</h2><p>${plural(typed, 'question')} in your question bank ${typed === 1 ? 'is' : 'are'} marked with an exam and year. This is a short practice set, not a full paper.</p><button class="secondary" data-action="pyq-practice" data-paper="">Practise ${plural(typed, 'question')}</button></div>` : ''}</section>`;
+  }
+  function pyqPaper(key) {
+    const name = /^\d+$/.test(key) ? state.ui.pyqPapers[Number(key)] : '';
+    if (!name) return `${app.header('PYQ paper', '#/pyq')}<section class="body-block tool-page"><div class="empty-box">${app.empty('This paper is no longer in the list.')}</div></section>`;
+    const files = pyqFiles(name), typed = pyqTyped(name).length;
+    const row = f => `<button class="pyq-row" data-action="pyq-open" data-id="${esc(f.id)}">${icon(f.kind === 'link' ? 'ic_arrow_diagonal_top_right' : 'ic_document')}<span><b>${esc(f.title || (f.kind === 'key' ? 'Answer key' : 'Question paper'))}</b><small>${[f.kind === 'link' ? 'Web page' : 'PDF', f.url ? fileHome(f.url) : 'File not added yet'].filter(Boolean).map(esc).join(' · ')}</small></span>${chev()}</button>`;
+    const group = (title, kind) => { const rows = files.filter(f => f.kind === kind); return rows.length ? `<h2 class="pyq-group">${title}</h2><div class="pyq-list">${rows.map(row).join('')}</div>` : ''; };
+    return `${app.header(esc(name), '#/pyq')}<section class="body-block tool-page pyq-zone">
+      ${files.length ? `${group('Question papers', 'paper')}${group('Answer keys and solutions', 'key')}${group('Official source', 'link')}<p class="pyq-lead">Files open in your browser or PDF viewer. Web addresses need an internet connection.</p>` : `<div class="pyq-none">${art('exam')}<h2>This paper hasn’t been added yet</h2><p>Your course owner can attach the question paper and its answer key as PDFs in Admin → Tests → PYQ files.</p></div>`}
+      <h2 class="pyq-group">Practice questions</h2>
+      ${typed ? `<div class="pyq-practice"><p>${plural(typed, 'question')} from this paper ${typed === 1 ? 'has' : 'have'} been typed in for practice.${files.length ? ' The PDF is the complete paper.' : ''}</p><button class="secondary" data-action="pyq-practice" data-paper="${esc(name)}">Practise ${plural(typed, 'question')}</button></div>` : '<p class="pyq-lead">No questions from this paper have been typed in for practice.</p>'}</section>`;
   }
   function testList() {
     const rows = catalog().filter(t => (ui.status === 'all' || t.status === ui.status) && (ui.mode === 'all' || t.mode.toLowerCase() === ui.mode)), mine = load('scores', []);
@@ -327,6 +357,8 @@
         case 'subject': return subjectPage(key);
         case 'chapter': return chapterPage(key);
         case 'tests': return testsHome();
+        case 'pyq': return pyqHome();
+        case 'pyq-paper': return pyqPaper(key);
         case 'your-tests': return testList();
         case 'test-missed': return missed(key);
         case 'test-result': return result(key);
@@ -383,7 +415,8 @@
           return sheetText(label, key ? `No ${label} questions have been added yet. The course owner can tag questions with this exam in the question bank.` : 'No questions have been added to your course yet.');
         }
         case 'mock-subject': closeSheet(); return void app.startRound({ kind: 'tests', subjectId: d.id, label: `${subjects().find(s => s.id === d.id)?.name} Test` });
-        case 'pyq-paper': if (!app.startRound({ kind: 'pyq', label: d.paper, exam: new RegExp('^' + d.paper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') })) sheetText(d.paper, 'Solutions for this paper haven’t been added yet.'); return;
+        case 'pyq-open': { const f = (state.ui.pyqFiles || []).find(x => x.id === d.id); return openFile({ name: f?.title || 'Question paper', url: f?.url }); }
+        case 'pyq-practice': if (!app.startRound({ kind: 'pyq', label: d.paper || pyqTitle(), exam: d.paper ? new RegExp('^\\s*' + d.paper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i') : undefined })) sheetText(d.paper || pyqTitle(), 'No practice questions have been typed in for this paper yet.'); return;
         case 'tests-help': return sheetText('Your tests', 'Use Status and Mode to filter. View Result opens marks, ranks and topic analysis for a test you took. Results are published by your course owner.');
         case 'solution': { const s = t?.subjects.find(x => x.id === d.subject), url = d.key ? t?.answerKeyUrl || t?.solutionUrl : s?.solutionUrl || t?.solutionUrl; if (url) return openFile({ name: 'Solution', url }); } return sheetText('Not uploaded yet', 'The course owner hasn’t uploaded the answer key and solutions for this test.');
         case 'test-more': return openSheet(t.title, `<div class="option-list"><button class="option" data-action="test-syllabus" data-id="${esc(t.id)}"><span>View syllabus</span>${chev()}</button><button class="option" data-action="test-again" data-id="${esc(t.id)}"><span>Re-attempt</span>${chev()}</button><button class="option" data-go="#/doubts"><span>Ask Allie a doubt</span>${chev()}</button></div>`);

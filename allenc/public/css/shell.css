@@ -287,3 +287,7 @@ main > *:nth-child(4) {animation-delay:.09s}
 .page-head .back-btn:active,.icon-button:active {transform:scale(.88)}
 #splash {transition:opacity .3s ease}
 #splash.hide {opacity:0;pointer-events:none}
+
+/* Soft keyboard open (watchKeyboard in shell.js): the bar must not ride up over the page. */
+html[data-keyboard] .nav {display:none}
+html[data-keyboard] main.has-nav {padding-bottom:calc(2rem + var(--safe))}

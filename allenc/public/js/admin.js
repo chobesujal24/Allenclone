@@ -285,7 +285,7 @@ function kitFor(tab) {
     document.querySelector(`.side-btn[data-tab="${tab}"]`)?.classList.toggle('unsaved', on);
   };
   return {
-    api, toast, esc, svgIcon, reload, openSheet, openLectureForm, unsaved, data: state.data,
+    api, toast, esc, svgIcon, reload, openSheet, openLectureForm, openLectureImage, unsaved, data: state.data,
     uploads: (scope) => { wireSheetUploads(scope); wireNativePicker(scope); },
     async saveWorkspace(patch, message) {
       await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: patch }) });
@@ -657,9 +657,9 @@ function viewLectures() {
                       const c = chapterById(l.chapterId);
                       const stat = state.data.activity && state.data.activity.byLecture ? state.data.activity.byLecture[l.id] : null;
                       return `<tr data-lecture-row="${esc(l.id)}">
-                        <td><div class="thumb-mini" style="--c:${esc(s.color || '#5b45f5')}">${
+                        <td><button type="button" class="thumb-mini thumb-btn" data-act="image" data-kind="lecture" data-id="${esc(l.id)}" title="Change image" aria-label="Change image: ${esc(l.title)}" style="--c:${esc(s.color || '#5b45f5')}">${
                           l.thumbnail ? `<img src="${esc(l.thumbnail)}" alt="" />` : maskIcon(s.icon)
-                        }</div></td>
+                        }<span class="thumb-edit" aria-hidden="true">${svgIcon('edit', 'icon icon-sm')}</span></button></td>
                         <td>
                           <div class="cell-title">${esc(l.title)}</div>
                           <div class="cell-sub">${esc(l.faculty || 'No faculty')}${l.durationMin ? ` · ${l.durationMin} min` : ''}${l.free ? ' · Free' : ''}</div>
@@ -678,6 +678,7 @@ function viewLectures() {
                           <div class="row-actions">
                             <button class="icon-only" data-act="dup" data-kind="lecture" data-id="${esc(l.id)}" title="Duplicate">${svgIcon('copy', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="toggle" data-kind="lecture" data-field="published" data-id="${esc(l.id)}" title="${l.published ? 'Unpublish' : 'Publish'}">${svgIcon('eye', 'icon icon-sm')}</button>
+                            <button class="icon-only" data-act="image" data-kind="lecture" data-id="${esc(l.id)}" title="Change image">${svgIcon('upload', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="edit" data-kind="lecture" data-id="${esc(l.id)}" title="Edit">${svgIcon('edit', 'icon icon-sm')}</button>
                             <button class="icon-only" data-act="del" data-kind="lecture" data-id="${esc(l.id)}" title="Delete">${svgIcon('trash', 'icon icon-sm')}</button>
                           </div>
@@ -1208,6 +1209,47 @@ function openChapterForm(chapter, presetSubject) {
   });
 }
 
+/* ---------------------------------------------------------------- lecture image */
+
+/** Upload on the web; inside the Android app, the phone's own picker (copied on a worker). */
+function pickerButton(targetId, kind = 'image') {
+  if (window.ALLEN_NATIVE) return `<button class="btn btn-ghost" type="button" data-native-pick="${kind}" data-target="${targetId}">${svgIcon('upload', 'icon icon-sm')} ${kind === 'image' ? 'Pick image' : 'Pick PDF'}</button>`;
+  return `<label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload<input type="file" accept="${kind === 'image' ? 'image/png,image/jpeg,image/webp,image/gif' : 'application/pdf'}" data-target="${targetId}" /></label>`;
+}
+
+/** Changes only the picture of a lecture. Everything else about the lecture stays as it is. */
+function openLectureImage(lecture) {
+  const form = openSheet({
+    title: 'Lecture image',
+    subtitle: lecture.title,
+    submitLabel: 'Save image',
+    body: `
+      <div class="preview-box preview-large" id="thumb-preview">${
+        lecture.thumbnail ? `<img src="${esc(lecture.thumbnail)}" alt="" /> Image attached` : 'No thumbnail — the app shows the subject icon instead.'
+      }</div>
+      <div class="field">
+        <label for="f-thumb-url">Picture</label>
+        <div class="upload-row">
+          <input class="input" id="f-thumb-url" name="thumbnail" value="${esc(lecture.thumbnail || '')}" placeholder="/uploads/… or https://…" maxlength="500" />
+          ${pickerButton('f-thumb-url')}
+          <button class="btn btn-ghost" type="button" data-clear="f-thumb-url">Clear</button>
+        </div>
+        <div class="hint">${window.ALLEN_NATIVE ? 'Pick a picture from this phone' : 'Upload a PNG, JPG, WebP or GIF up to 14 MB'}, paste a web address, or choose one of the app’s pictures below. Clear it to show the subject icon.</div>
+      </div>
+      <div class="cover-row" role="group" aria-label="Pictures from the app">${window.AllenCatalog.coverArt.map(([url, name]) => `<button type="button" data-cover="${esc(url)}" title="${esc(name)}"><img src="${esc(url)}" alt="${esc(name)}" /></button>`).join('')}</div>`,
+    onSubmit: async (data) => {
+      await api(`/api/admin/lectures/${lecture.id}`, { method: 'PUT', body: JSON.stringify({ thumbnail: String(data.get('thumbnail') || '').trim() }) });
+      await reload();
+      toast('Lecture image updated');
+    },
+  });
+  form.querySelectorAll('[data-cover]').forEach((btn) => btn.addEventListener('click', () => {
+    const input = form.querySelector('#f-thumb-url');
+    input.value = btn.dataset.cover;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }));
+}
+
 /* ---------------------------------------------------------------- lecture form */
 
 function openLectureForm(lecture, preset = {}) {
@@ -1299,12 +1341,10 @@ function openLectureForm(lecture, preset = {}) {
     </div>
 
     <div class="field">
-      <label for="f-thumb-url">Thumbnail (optional)</label>
+      <label for="f-thumb-url">Lecture image (optional)</label>
       <div class="upload-row">
         <input class="input" id="f-thumb-url" name="thumbnail" value="${esc(model.thumbnail)}" placeholder="/uploads/… or https://…" />
-        <label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload
-          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-target="f-thumb-url" />
-        </label>
+        ${pickerButton('f-thumb-url')}
         <button class="btn btn-ghost" type="button" data-clear="f-thumb-url">Clear</button>
       </div>
       <div class="cover-row" role="group" aria-label="Pictures from the app">${window.AllenCatalog.coverArt.map(([url, name]) => `<button type="button" data-cover="${esc(url)}" title="${esc(name)}"><img src="${esc(url)}" alt="${esc(name)}" /></button>`).join('')}</div>
@@ -1317,9 +1357,7 @@ function openLectureForm(lecture, preset = {}) {
       <label for="f-notes-url">Notes / PDF (optional)</label>
       <div class="upload-row">
         <input class="input" id="f-notes-url" name="notesUrl" value="${esc(model.notesUrl)}" placeholder="/uploads/… or https://…" />
-        <label class="btn btn-ghost file-btn">${svgIcon('upload', 'icon icon-sm')} Upload
-          <input type="file" accept="application/pdf" data-target="f-notes-url" />
-        </label>
+        ${pickerButton('f-notes-url', 'pdf')}
         <button class="btn btn-ghost" type="button" data-clear="f-notes-url">Clear</button>
       </div>
     </div>
@@ -1632,6 +1670,12 @@ document.addEventListener('click', async (event) => {
     if (kind === 'lecture') openLectureForm(null);
     if (kind === 'announcement') openAnnouncementForm(null);
     return;
+  }
+
+  if (act === 'image') {
+    const item = state.data.lectures.find((l) => l.id === id);
+    if (!item) return toast('Item not found', 'error');
+    return openLectureImage(item);
   }
 
   if (act === 'edit') {

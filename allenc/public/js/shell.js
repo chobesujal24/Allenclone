@@ -252,6 +252,29 @@
     window.scrollTo(0,same && page!=='round' ? y : restore ? history.state?.scroll || 0 : 0);
     last=location.hash;
   }
+  // The bar is fixed to the bottom of the viewport. A soft keyboard shrinks that viewport
+  // (Android adjustResize), which lifted the bar over the page. It now hides while typing: at once
+  // on focus where a soft keyboard is expected, and after that the viewport has the last word, so
+  // closing the keyboard with Back brings the bar back even though the field keeps focus.
+  (function watchKeyboard() {
+    const root=document.documentElement, vv=window.visualViewport;
+    const typing=el=>!!el && (el.tagName==='TEXTAREA' || el.isContentEditable===true || (el.tagName==='INPUT' && !/^(button|checkbox|radio|range|file|submit|reset|color|image|hidden)$/i.test(el.type)));
+    const soft=()=>native || !!window.matchMedia?.('(pointer: coarse)')?.matches;
+    const height=()=>Math.round(vv ? vv.height*vv.scale : window.innerHeight);
+    let full=height(), width=window.innerWidth, expect=0, release=0;
+    function update() {
+      const h=height(), now=Date.now();
+      if (window.innerWidth!==width) { width=window.innerWidth; full=h; }
+      if (h>full) full=h;
+      const shrunk=full-h>120, focused=typing(document.activeElement);
+      root.toggleAttribute('data-keyboard', soft() && (shrunk ? focused || now<release : focused && now<expect));
+    }
+    const soon=(...waits)=>waits.forEach(ms=>setTimeout(update,ms));
+    document.addEventListener('focusin',e=>{ if (typing(e.target)) { expect=Date.now()+900; update(); soon(950); } });
+    document.addEventListener('focusout',e=>{ if (typing(e.target)) { expect=0; release=Date.now()+450; soon(60,500); } });
+    window.addEventListener('resize',update);
+    vv?.addEventListener('resize',update);
+  })();
   function selectDay(date) {
     state.day=date;
     history.replaceState(history.state,'',`#/planner?date=${dayKey(date)}`);

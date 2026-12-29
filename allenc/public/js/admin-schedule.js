@@ -17,7 +17,7 @@
   const at = (day, time) => new Date(`${day}T${time}:00`).toISOString();
 
   window.AdminSchedule = function (content, kit) {
-    const { api, toast, svgIcon, data, reload, openSheet, openLectureForm, saveWorkspace, unsaved } = kit;
+    const { api, toast, svgIcon, data, reload, openSheet, openLectureForm, saveWorkspace, unsaved, uploads } = kit;
     if (!local.dirty || !local.table) local.table = F.clone(C.read(data.settings.workspace).timetable);
     const subject = id => data.subjects.find(s => s.id === id);
     const on = day => data.lectures.filter(l => l.scheduledAt && key(new Date(l.scheduledAt)) === day).sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
@@ -26,9 +26,9 @@
     const slot = l => {
       const from = new Date(l.scheduledAt), to = new Date(from.getTime() + (l.durationMin || 0) * 60000);
       return `<div class="slot-item ${l.published ? '' : 'off'}"><time>${clock(from)}${l.durationMin ? ` – ${clock(to)}` : ''}</time><div class="slot-box"><i style="--g:url('/assets/extra/${GLYPH[l.classType] || 'ic_play'}.svg')"></i><div><small>${esc(subject(l.subjectId)?.name || 'Subject')} Lecture${l.faculty ? ` · ${esc(l.faculty)}` : ''}${l.published ? '' : ' · Draft'}</small><b>${esc(l.title)}</b></div>
-        <div class="row-tools"><button type="button" class="btn btn-ghost btn-sm" data-act="edit" data-kind="lecture" data-id="${esc(l.id)}">Edit</button><button type="button" class="icon-only" data-act="toggle" data-kind="lecture" data-id="${esc(l.id)}" aria-label="${l.published ? 'Unpublish' : 'Publish'} ${esc(l.title)}">${svgIcon('eye', 'icon icon-sm')}</button><button type="button" class="icon-only" data-act="del" data-kind="lecture" data-id="${esc(l.id)}" aria-label="Delete ${esc(l.title)}">${svgIcon('trash', 'icon icon-sm')}</button></div></div></div>`;
+        <div class="row-tools"><button type="button" class="btn btn-ghost btn-sm" data-act="image" data-kind="lecture" data-id="${esc(l.id)}">Image</button><button type="button" class="btn btn-ghost btn-sm" data-act="edit" data-kind="lecture" data-id="${esc(l.id)}">Edit</button><button type="button" class="icon-only" data-act="toggle" data-kind="lecture" data-id="${esc(l.id)}" aria-label="${l.published ? 'Unpublish' : 'Publish'} ${esc(l.title)}">${svgIcon('eye', 'icon icon-sm')}</button><button type="button" class="icon-only" data-act="del" data-kind="lecture" data-id="${esc(l.id)}" aria-label="Delete ${esc(l.title)}">${svgIcon('trash', 'icon icon-sm')}</button></div></div></div>`;
     };
-    const line = (r, i) => `<div class="line-card"><div class="time-grid">${F.select('Subject', `table.${i}.subjectId`, r.subjectId, data.subjects.map(s => [s.id, s.name]))}${F.text('Class name', `table.${i}.title`, r.title, { max: 160 })}${F.text('Faculty', `table.${i}.faculty`, r.faculty, { max: 80 })}${F.text('Starts', `table.${i}.start`, r.start, { type: 'time' })}${F.text('Ends', `table.${i}.end`, r.end, { type: 'time' })}${F.select('Type', `table.${i}.classType`, r.classType, TYPES)}${F.select('Picture', `table.${i}.thumbnail`, r.thumbnail, [['', 'Subject icon'], ...C.coverArt, ...(r.thumbnail && !C.coverArt.some(c => c[0] === r.thumbnail) ? [[r.thumbnail, 'Your picture']] : [])])}</div>
+    const line = (r, i) => `<div class="line-card"><div class="time-grid">${F.select('Subject', `table.${i}.subjectId`, r.subjectId, data.subjects.map(s => [s.id, s.name]))}${F.text('Class name', `table.${i}.title`, r.title, { max: 160 })}${F.text('Faculty', `table.${i}.faculty`, r.faculty, { max: 80 })}${F.text('Starts', `table.${i}.start`, r.start, { type: 'time' })}${F.text('Ends', `table.${i}.end`, r.end, { type: 'time' })}${F.select('Type', `table.${i}.classType`, r.classType, TYPES)}</div>${F.file('Picture', `table.${i}.thumbnail`, r.thumbnail, { hint: 'Upload your own picture, paste an address or pick one below. Empty shows the subject icon.' })}<div class="cover-row" role="group" aria-label="Pictures from the app">${C.coverArt.map(([url, name]) => `<button type="button" data-do="cover" data-n="${i}" data-id="${esc(url)}" title="${esc(name)}"><img src="${esc(url)}" alt="${esc(name)}"/></button>`).join('')}</div>
       <div class="row-tools"><button type="button" class="icon-only" data-do="up" data-n="${i}" aria-label="Move up">↑</button><button type="button" class="icon-only" data-do="down" data-n="${i}" aria-label="Move down">↓</button><button type="button" class="btn btn-danger btn-sm" data-do="remove" data-n="${i}">Remove</button></div></div>`;
 
     function draw() {
@@ -41,6 +41,7 @@
         ${F.saveBar(local.dirty, 'Save timetable')}</div>`;
       root = content.firstElementChild;
       F.bind(root, () => local, () => dirty());
+      uploads(root);
     }
     const dirty = () => { local.dirty = true; unsaved(true); F.markDirty(root); };
     const edit = fn => { fn(); dirty(); draw(); };
@@ -101,6 +102,7 @@
         case 'clear': if (!confirm(`Delete ${rows.length} class${rows.length === 1 ? '' : 'es'} on ${long(local.day)}?`)) return; try { await remove(rows.map(l => l.id)); await reload(); toast('Day cleared'); } catch (e) { toast(e.message, 'error'); } return;
         case 'row': return edit(() => local.table.push({ subjectId: data.subjects[0]?.id || '', title: 'OFFLINE CLASS', faculty: '', start: '14:00', end: '15:30', classType: 'offline', thumbnail: '' }));
         case 'remove': return edit(() => local.table.splice(n, 1));
+        case 'cover': return edit(() => { local.table[n].thumbnail = d.id; });
         case 'up': return edit(() => F.move(local.table, n, -1));
         case 'down': return edit(() => F.move(local.table, n, 1));
         case 'reset': return edit(() => { local.table = F.clone(C.defaults.timetable); });

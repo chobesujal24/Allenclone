@@ -239,6 +239,41 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   await press('[data-do=clear-files]',160);
   check('unused files are deleted through Android',bridge.files.length===1&&bridge.files[0].name==='custom.png',bridge.files);
 
+  /* ---- lecture image: one tap from the list, the phone's own picker, nothing else changes ---- */
+  await go('lectures');
+  const before = db.prepare('SELECT * FROM lectures WHERE title = ?').get('Optics crash course');
+  const thumb = doc.querySelector(`[data-act="image"][data-id="${before.id}"]`);
+  check('each lecture row has a change-image button', Boolean(thumb));
+  thumb.click(); await sleep(150);
+  check('lecture image sheet offers the phone picker', doc.querySelector('.sheet h2')?.textContent === 'Lecture image' && Boolean(doc.querySelector('#sheet-form [data-native-pick="image"][data-target="f-thumb-url"]')));
+  check('no web file input inside the Android app', !doc.querySelector('#sheet-form input[type=file]'));
+  setValue('f-thumb-url', '/uploads/optics.png');
+  check('the preview follows the address', doc.querySelector('#thumb-preview img')?.getAttribute('src') === '/uploads/optics.png');
+  doc.getElementById('sheet-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); await sleep(400);
+  const after = db.prepare('SELECT * FROM lectures WHERE id = ?').get(before.id);
+  check('lecture image saved on the phone', after.thumbnail === '/uploads/optics.png', after.thumbnail);
+  check('changing the image leaves the rest of the lecture alone', ['title', 'subject_id', 'chapter_id', 'faculty', 'source_type', 'source_url', 'notes_url', 'class_type', 'scheduled_at', 'description'].every((k) => after[k] === before[k]) && Number(after.duration_min) === Number(before.duration_min) && Number(after.published) === Number(before.published), after);
+  check('the list shows the new picture', doc.querySelector(`[data-act="image"][data-id="${before.id}"] img`)?.getAttribute('src') === '/uploads/optics.png');
+  doc.querySelector(`[data-act="edit"][data-kind="lecture"][data-id="${before.id}"]`).click(); await sleep(150);
+  check('the full lecture form uses the phone picker for image and notes', Boolean(doc.querySelector('#sheet-form [data-native-pick="image"][data-target="f-thumb-url"]')) && Boolean(doc.querySelector('#sheet-form [data-native-pick="pdf"][data-target="f-notes-url"]')));
+  doc.querySelector('[data-close-sheet]').click(); await sleep(60);
+
+  /* ---- PYQ files: the owner attaches the PDF of a paper ---- */
+  await go('tests');
+  if (doc.querySelector('[data-do=back]')) await press('[data-do=back]', 120);
+  const fileRows = () => doc.querySelectorAll('[data-do="pyq-del"]').length;
+  check('Tests tab lists the PYQ files', fileRows() === 17, fileRows());
+  await press('[data-do="pyq-add"]', 120);
+  check('Add PYQ file adds a row with the phone picker for PDFs', fileRows() === 18 && Boolean(doc.querySelector('[data-native-pick="pdf"][data-target="p-page-pyqFiles-17-url"]')));
+  type('[data-p="page.pyqFiles.17.title"]', 'Shift 1 · 24 Jan');
+  type('[data-p="page.pyqFiles.17.url"]', '/uploads/jee-main.pdf');
+  await press('.save-bar [data-do=save]', 200);
+  const savedFile = workspace().pyqFiles.at(-1);
+  check('PYQ file saved on the phone', savedFile.paper === 'JEE Mains 2025' && savedFile.title === 'Shift 1 · 24 Jan' && savedFile.url === '/uploads/jee-main.pdf' && savedFile.kind === 'paper', savedFile);
+  check('saving PYQ files keeps the lecture image', db.prepare('SELECT thumbnail FROM lectures WHERE id = ?').get(before.id).thumbnail === '/uploads/optics.png');
+  await press('[data-do="pyq-del"][data-n="17"]', 120); await press('.save-bar [data-do=save]', 200);
+  check('a PYQ file can be removed', workspace().pyqFiles.length === 17, workspace().pyqFiles.length);
+
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);
   console.log('\n' + pass + ' passed, ' + fails.length + ' failed');

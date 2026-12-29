@@ -1173,3 +1173,11 @@ tbody tr:hover { background: #fbfaff; }
   .save-bar {bottom:calc(66px + env(safe-area-inset-bottom,0px));padding:10px 12px;border-radius:14px}
   .week-days button {padding-block:8px 10px}
 }
+
+/* Lecture picture: tap the thumbnail to change it */
+.thumb-btn { position: relative; border: 0; padding: 0; cursor: pointer; overflow: visible; }
+.thumb-btn img { border-radius: inherit; }
+.thumb-btn .thumb-edit { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; box-shadow: 0 0 0 2px var(--panel, #fff); }
+.thumb-btn .thumb-edit .icon { width: 10px; height: 10px; }
+.thumb-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.preview-large img { width: 148px; height: 92px; }
