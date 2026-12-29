@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {chromium} = require('playwright');
 const root = path.resolve(__dirname,'..');
-const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.5-debug.apk'));
+const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.6-debug.apk'));
 const out = process.env.SCREEN_DIR || path.join(root,'..','screenshots','apk');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'apk-ui-'));
 const db = new DatabaseSync(path.join(temp,'allenc.db'));
@@ -35,7 +35,7 @@ function transact(cmd, args) {
       case 'hasAdminPassword':return password?'1':'0';
       case 'setAdminPassword':password=sql;db.prepare("INSERT OR REPLACE INTO admin (id,salt,hash) VALUES (1,'test','test')").run();break;
       case 'checkAdminPassword':return password && password===sql?'1':'0';
-      case 'appInfo':return JSON.stringify({versionName:'1.5.1',versionCode:7});
+      case 'appInfo':return JSON.stringify({versionName:'1.6.0',versionCode:8});
       case 'dbInfo':return JSON.stringify({file:'allenc.db',sizeBytes:4096});
       case 'exportBackup':return JSON.stringify({ok:true,path:'/storage/emulated/0/Android/data/com.allenc.study/files/allen-backup.json'});
       case 'saveUpload':return JSON.stringify({ok:true,url:'/uploads/apk-test.mp3',size:16});
@@ -92,6 +92,20 @@ async function run() {
     window.AllenNative=bridge;
   });
   const start='http://127.0.0.1:47111/';
+  /* 1.6: the packaged app opens on the account screen, shows nothing of the default library and
+   * asks Supabase for nothing until someone signs in (a remote request would land in `errors`). */
+  const shipped=fs.readFileSync(path.join(www,'js/supabase-config.js'),'utf8');
+  assert.ok(!/sb_secret_[a-z0-9]{8}|service_role['"]/i.test(shipped),'a secret key must never be packaged');
+  if (/url:\s*'https:/.test(shipped)) {
+    await page.goto(start);await page.waitForSelector('#account-form');
+    assert.equal(await page.locator('.acct-tabs [role=tab]').count(),2);
+    assert.ok(!/Sujal|3224/.test(await page.locator('body').innerText()));
+    await page.goto(start+'admin');await page.waitForSelector('#login');
+    assert.equal(await page.locator('.sidebar').count(),0);
+    console.log('PASS: the packaged app asks for an account, in the app and in Admin, before showing anything');
+  }
+  // Everything below exercises the phone's own library, as with an empty supabase-config.js.
+  await page.addInitScript(()=>{window.ALLEN_SUPABASE={url:'',publishableKey:''};});
   async function shot(name,selector) {
     await page.waitForSelector(selector);await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(210);
     const check=await page.evaluate(()=>({

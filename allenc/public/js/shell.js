@@ -73,6 +73,7 @@
         <div class="actions"><button class="icon-button bell" data-go="#/notifications" aria-label="Notifications">${icon('ui-bell')}</button>
           <button class="icon-button" data-go="#/profile" aria-label="Profile">${icon('ic_profile')}</button></div></div>
     </header>
+    ${app.setupCard?.() || ''}
     ${ui.tools.some(t=>t.visible) ? `<section class="quick"><h2 class="home-title">${esc(ui.quickTitle || 'Quick Actions')}<svg viewBox="0 0 114 11" aria-hidden="true"><path d="M2 8C26 6 88-1 109 1Q122 2 109 9Q98 12 105 8L110 5C82 3 43 9 2 10Q-1 10 2 8Z"/></svg></h2>
       <div class="qa-grid">${ui.tools.map(quickTile).join('')}</div></section>` : ''}
     ${practiceTool?.visible && ui.showHero !== false ? `<button class="hero" data-go="#/practice">
@@ -160,6 +161,7 @@
         ${p.email ? `<p class="profile-line">${esc(p.email)}</p>` : ''}
         ${ui.images?.avatar ? `<img class="avatar" src="${esc(ui.images.avatar)}" alt="">` : icon('ic_profile_placeholder','avatar')}
         <p class="profile-batch">${esc(p.batch)}</p><span class="enrolled">${esc(ui.enrolledBadge || 'ENROLLED STUDENT')}</span></div>
+      ${app.syncRow?.() || ''}
       ${themeCard()}
       <div class="rows">
         ${items.map(item => { const m = meta[item.id]; return row(m.icon, esc(item.label), m.action, m.external); }).join('')}${row('ic_logout','Logout','logout')}
@@ -172,9 +174,10 @@
     const owner = settingsRows();
     return `${header('Settings','#/profile')}<div class="settings"><h2>App permissions</h2>
       ${perm('notification','Notification')}${perm('location','Location')}${perm('camera','Camera')}${perm('microphone','Microphone')}
+      ${app.accountRows?.() || ''}
       <h2>Account settings</h2><button class="set-row" data-action="logout-all"><span>Log out of all devices</span></button>
       ${state.ui?.showDeleteAccount !== false ? '<button class="set-row" data-action="delete-account"><span>Delete Account</span></button>' : ''}
-      ${owner ? `<h2>For the course owner</h2><div class="rows">${owner}</div>` : ''}</div>`;
+      ${owner ? `<h2>${state.session?.account ? 'Your library' : 'For the course owner'}</h2><div class="rows">${owner}</div>` : ''}</div>`;
   }
 
   // Keep history on the current origin. Explicit back buttons also work when
@@ -306,8 +309,9 @@
       case 'admin':location.assign(adminPath);break;
       case 'export':exportBackup();break;
       case 'install':if (state.install) { await state.install.prompt(); state.install=null; render(); } break;
-      case 'logout':openSheet('Log out?', '<p class="copy">Your saved progress will stay on this device.</p><button class="primary" data-action="confirm-logout">Log out</button>');break;
+      case 'logout':openSheet('Log out?', `<p class="copy">${state.session?.account ? 'Your library and progress stay in your account. Sign in on any device to continue.' : 'Your saved progress will stay on this device.'}</p><button class="primary" data-action="confirm-logout">Log out</button>`);break;
       case 'confirm-logout':
+        if (app.leaveAccount) { closeSheet(); await app.leaveAccount(); break; }
         await api('/api/session',{method:'DELETE'});
         put('allenc.signedOut','yes');put('allenc.lastProfile','');closeSheet();app.tools.reset();
         history.replaceState(null,'','#/home');state.content=null;await boot();break;
@@ -365,28 +369,45 @@
     splash.classList.add('hide');
     setTimeout(()=>splash.remove(),320);
   }
+  /** Another device changed this account. New data is taken in at once; the page itself is only
+      redrawn when that cannot interrupt someone who is typing, watching or answering. */
+  async function refresh({force=false,doubts=false}={}) {
+    if (!state.content) return;
+    const [session,content]=await Promise.all([api('/api/session'),api('/api/content')]);
+    if (!session.unlocked) return boot();
+    Object.assign(state,{session,content,ui:window.AllenCatalog.read(content.settings.workspace)});
+    if (!state.ui.courses[state.course]) state.course=0;
+    await app.hydrateProgress();
+    if (doubts) app.refreshDoubts?.();
+    const typing=[...view.querySelectorAll('textarea,input')].some(el=>el===document.activeElement || (el.tagName==='TEXTAREA' && el.value));
+    const busy=app.sheet.open || typing || ['class','round','ask','doubt'].includes(state.page) || document.querySelector('.story');
+    if (!busy || (force && !typing && !app.sheet.open)) render();
+  }
   async function boot(restore=false) {
     // The launch logo fades into the skeleton even when the library is still loading.
     if (!state.content && !view.firstElementChild) { view.innerHTML=app.skeleton('home'); setTimeout(hideSplash,360); }
     try {
       if (window.__ALLEN_NATIVE_ERROR) throw new Error(window.__ALLEN_NATIVE_ERROR);
+      const cloud=window.AllenCloud;
+      if (cloud?.enabled) await cloud.start();
       state.session=await api('/api/session');
       if (!state.session.unlocked || (!state.session.student && get('allenc.signedOut'))) {
         state.content=null;put('allenc.lastProfile','');app.gate();return;
       }
       state.content=await api('/api/content');
-      if (!native) put('allenc.lastProfile',state.session.student?.name || 'guest');
+      if (!native) put('allenc.lastProfile',state.session.account?.id || state.session.student?.name || 'guest');
       state.ui=window.AllenCatalog.read(state.content.settings.workspace);
       state.course=Number(load('course',0));
       if (!state.ui.courses[state.course]) state.course=0;
       await app.hydrateProgress();
       render(restore);
+      cloud?.sync?.({quiet:true}); // the screen is already up from the local copy
     } catch(e) {
       state.content=null;
       if (e.status===401) {put('allenc.lastProfile','');app.gate();}
       else disconnected(e);
     } finally {hideSplash();}
   }
-  Object.assign(app,{header,empty,go,back,render,boot});
+  Object.assign(app,{header,empty,go,back,render,boot,refresh});
   boot();
 })(window.StudyApp);

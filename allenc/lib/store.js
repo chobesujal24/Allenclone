@@ -7,6 +7,10 @@
  * single transaction.
  *
  * A legacy data/db.json is imported once, then renamed to db.json.migrated.
+ *
+ * `require('./store')` is this installation's own library. With Supabase set up,
+ * every account gets a store of its own from `createStore()` (see accounts.js):
+ * a separate database file and uploads folder, so nothing can mix.
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,10 +23,6 @@ const DATA_DIR = dbLayer.DATA_DIR;
 const DB_FILE = dbLayer.DB_FILE;
 const DB_PATH = DB_FILE; // backwards compatible name
 const LEGACY_JSON = path.join(DATA_DIR, 'db.json');
-
-let handle = null;
-let db = null;
-let saveTimer = null;
 
 const now = () => new Date().toISOString();
 const newId = (prefix) => `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
@@ -72,9 +72,22 @@ function importLegacyJson() {
   }
 }
 
+/** `starter` returns the first contents of an account's library. Without it, this is the
+    installation's own library: starter content, legacy import and an owner password. */
+function createStore({ file = DB_FILE, uploads: UPLOADS = path.join(__dirname, '..', 'uploads'), starter = null } = {}) {
+let handle = null;
+let db = null;
+let saveTimer = null;
+
 function load() {
   if (db) return db;
-  handle = dbLayer.openDb(DB_FILE);
+  handle = dbLayer.openDb(file);
+  if (starter) {
+    const fresh = dbLayer.tableEmpty(handle, 'settings');
+    db = defaults(fresh ? { ...starter(), admin: {} } : dbLayer.readState(handle));
+    if (fresh) dbLayer.writeState(handle, db);
+    return db;
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
 
   if (dbLayer.tableEmpty(handle, 'settings') && dbLayer.tableEmpty(handle, 'subjects')) {
@@ -141,8 +154,21 @@ function close() {
       /* already closed */
     }
     handle = null;
+    db = null;
   }
 }
+
+/** Swaps in a whole library, for example the newer copy from another device. */
+function replace(state) {
+  load();
+  db.settings = { ...db.settings, ...state.settings, updatedAt: now() };
+  for (const key of ['subjects', 'chapters', 'lectures', 'announcements']) db[key] = state[key] || [];
+  defaults(db);
+  saveNow();
+}
+
+const metaGet = (key) => { load(); return dbLayer.metaGet(handle, key); };
+const metaSet = (key, value) => { load(); dbLayer.metaSet(handle, key, value); };
 
 function stats() {
   return handle ? dbLayer.stats(handle) : null;
@@ -203,17 +229,14 @@ function clearDoubts() {
   handle.prepare('DELETE FROM doubts').run();
 }
 
-function writeUpload(file, mime, bytes) {
-  const dir = path.join(__dirname, '..', 'uploads');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, file), bytes);
+function writeUpload(name, mime, bytes) {
+  fs.mkdirSync(UPLOADS, { recursive: true });
+  fs.writeFileSync(path.join(UPLOADS, path.basename(name)), bytes);
 }
-
-const UPLOADS = path.join(__dirname, '..', 'uploads');
 
 function listUploads() {
   if (!fs.existsSync(UPLOADS)) return [];
-  return fs.readdirSync(UPLOADS).filter((name) => !name.startsWith('.')).map((name) => {
+  return fs.readdirSync(UPLOADS, { withFileTypes: true }).filter((item) => item.isFile() && !item.name.startsWith('.')).map(({ name }) => {
     const info = fs.statSync(path.join(UPLOADS, name));
     return { name, size: info.size, createdAt: info.mtime.toISOString() };
   }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -223,8 +246,12 @@ function deleteUploads(names) {
   for (const name of names) fs.rmSync(path.join(UPLOADS, path.basename(name)), { force: true });
 }
 
-module.exports = {
+return {
   load,
+  replace,
+  metaGet,
+  metaSet,
+  uploadsDir: UPLOADS,
   defaults,
   listDoubts,
   allDoubts,
@@ -250,3 +277,7 @@ module.exports = {
   DATA_DIR,
   LEGACY_JSON,
 };
+}
+
+module.exports = createStore();
+module.exports.createStore = createStore;

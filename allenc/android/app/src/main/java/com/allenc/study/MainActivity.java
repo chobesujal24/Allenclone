@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private String pendingPermKind = "";
     private String pickerKind = "any";
     private volatile boolean closing;
+    private java.io.File pendingDocument;
     private long lastBackPress = 0L;
 
     @Override
@@ -113,7 +114,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setGeolocationEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.4");
+        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.6");
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
@@ -343,31 +344,34 @@ public class MainActivity extends Activity {
 
     // Keep the private backup and let the owner also save a user-accessible
     // copy through Android's document provider, without storage permissions.
-    void offerBackupCopy() {
+    void offerBackupCopy() { offerDocument(db.backupFile()); }
+
+    void offerDocument(java.io.File file) {
         if (closing || isFinishing() || isDestroyed()) return;
+        pendingDocument = file;
         Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json")
-                .putExtra(Intent.EXTRA_TITLE, "allen-backup.json");
+                .putExtra(Intent.EXTRA_TITLE, file.getName());
         try {
             startActivityForResult(save, REQ_SAVE_BACKUP);
         } catch (android.content.ActivityNotFoundException noProvider) {
-            bridge.toast("Backup retained in the app files directory.");
+            bridge.toast("Saved in the app files directory.");
         }
     }
 
-    private void copyBackup(Uri location) {
-        try (java.io.InputStream in = new java.io.FileInputStream(db.backupFile());
+    private void copyDocument(java.io.File file, Uri location) {
+        try (java.io.InputStream in = new java.io.FileInputStream(file);
              java.io.OutputStream out = getContentResolver().openOutputStream(location, "w")) {
             if (out == null) throw new java.io.IOException("Cannot open destination");
             byte[] buffer = new byte[32768];
             int length;
             while ((length = in.read(buffer)) != -1) out.write(buffer, 0, length);
         } catch (Exception error) {
-            bridge.toast("Could not copy the backup. The private copy is still saved.");
+            bridge.toast("Could not save the file there. The private copy is still saved.");
             return;
         }
-        bridge.toast("Backup exported.");
+        bridge.toast("File saved.");
     }
 
     void launchFilePicker(String kind) {
@@ -393,7 +397,8 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_SAVE_BACKUP) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 final Uri destination = data.getData();
-                copies.execute(() -> copyBackup(destination));
+                final java.io.File file = pendingDocument != null ? pendingDocument : db.backupFile();
+                copies.execute(() -> copyDocument(file, destination));
             }
             return;
         }

@@ -14,6 +14,8 @@ const store = require('./lib/store');
 const catalog = require('./public/js/catalog');
 const auth = require('./lib/auth');
 const allie = require('./public/js/allie-core');
+const accounts = require('./lib/accounts');
+const core = require('./public/js/account-core');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -23,6 +25,8 @@ const UPLOAD_DIR = path.join(ROOT, 'uploads');
 
 const MAX_JSON_BODY = 1024 * 1024;
 const MAX_UPLOAD_BODY = 15 * 1024 * 1024;
+const MAX_LIBRARY_BODY = 24 * 1024 * 1024;
+const MAX_MEDIA_BODY = 52 * 1024 * 1024;
 
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
@@ -130,7 +134,14 @@ function sortByOrder(list) {
 /* auth                                                                */
 /* ------------------------------------------------------------------ */
 
+/* With accounts on, `req.account` is set and everyone is the admin of their own library.
+   A PIN, when they set one, is asked for on top. Without accounts, the owner password applies. */
 function adminFromReq(req, db) {
+  if (req.account) {
+    if (!db.admin.passwordHash) return { role: 'admin' };
+    const pin = auth.verifyToken(req.headers['x-allen-pin']);
+    return pin && pin.role === 'admin' && pin.uid === req.account.uid && pin.v === String(db.admin.passwordHash).slice(0, 12) ? pin : null;
+  }
   const token = auth.parseCookies(req.headers.cookie).adm;
   const payload = auth.verifyToken(token);
   if (!payload || payload.role !== 'admin') return null;
@@ -144,6 +155,7 @@ function revocations(db) {
 }
 
 function studentFromReq(req, db) {
+  if (req.account) return { role: 'student', name: str(core.parse(db.settings.workspace, {}).name, 60) || 'Student' };
   const token = auth.parseCookies(req.headers.cookie).stu;
   const payload = auth.verifyToken(token);
   if (!payload || payload.role !== 'student') return null;
@@ -158,6 +170,7 @@ function studentFromReq(req, db) {
 }
 
 function contentUnlocked(req, db) {
+  if (req.account) return true;
   if (!db.settings.requireCode) return true;
   if (adminFromReq(req, db)) return true;
   return Boolean(studentFromReq(req, db));
@@ -255,7 +268,7 @@ function adminPayload(db) {
     announcements: db.announcements
       .map((a) => ({ ...a }))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
-    admin: { mustChange: Boolean(db.admin.mustChange) },
+    admin: { mustChange: Boolean(db.admin.mustChange), hasPin: Boolean(db.admin.passwordHash) },
     meta: { updatedAt: db.updatedAt, version: db.version },
   };
 }
@@ -338,7 +351,7 @@ function lectureFields(body, db, existing = {}) {
 /* static files                                                        */
 /* ------------------------------------------------------------------ */
 
-function serveFile(req, res, filePath) {
+function serveFile(req, res, filePath, cacheControl) {
   let stat;
   try {
     stat = fs.statSync(filePath);
@@ -363,7 +376,9 @@ function serveFile(req, res, filePath) {
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
-    'Cache-Control': cache,
+    'Cache-Control': cacheControl || cache,
+    // A picture kept by a shared browser is only reused for the same signed-in account.
+    ...(cacheControl ? { Vary: 'Cookie' } : {}),
     ETag: etag,
     'Accept-Ranges': 'bytes',
   };
@@ -423,6 +438,8 @@ async function handle(req, res) {
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // A local Supabase (http://127.0.0.1:54321) is not covered by https:, so its origin is named.
+  const local = accounts.config().url.startsWith('http://') ? ` ${accounts.config().url}` : '';
   res.setHeader('Content-Security-Policy', [
     "default-src 'self'",
     "img-src 'self' data: blob: https:",
@@ -430,7 +447,7 @@ async function handle(req, res) {
     "style-src 'self' 'unsafe-inline'",
     "script-src 'self'",
     "font-src 'self' data:",
-    "connect-src 'self' https:",
+    `connect-src 'self' https:${local}`,
     "worker-src 'self' blob:",
     "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
     "object-src 'none'",
@@ -439,7 +456,7 @@ async function handle(req, res) {
   if (pathname.startsWith('/api/')) {
     const result = await dispatch({
       pathname, method: req.method, headers: req.headers,
-      ip: req.socket.remoteAddress || 'unknown', read: (limit) => readJson(req, limit),
+      ip: req.socket.remoteAddress || 'unknown', read: (limit) => readJson(req, limit), raw: (limit) => readBody(req, limit),
     }, store);
     res.writeHead(result.status, Object.fromEntries(result.headers));
     res.end(Buffer.from(await result.arrayBuffer()));
@@ -450,9 +467,16 @@ async function handle(req, res) {
 
 
   if (req.method === 'GET' || req.method === 'HEAD') {
+    if (pathname === '/js/supabase-config.js') {
+      res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
+      return res.end(req.method === 'HEAD' ? undefined : accounts.configScript());
+    }
     if (pathname.startsWith('/uploads/')) {
-      const file = safePath(UPLOAD_DIR, pathname.replace(/^\/uploads\//, ''));
-      if (file && serveFile(req, res, file)) return;
+      // With accounts on, a file is only served to the account it belongs to.
+      const account = accounts.config().enabled ? accounts.fromCookie(req) : null;
+      if (accounts.config().enabled && !account) return fail(res, 404, 'Not found.');
+      const file = safePath(account ? accounts.uploadsOf(account.uid) : UPLOAD_DIR, pathname.replace(/^\/uploads\//, ''));
+      if (file && !/[\\/]accounts[\\/]/.test(pathname) && serveFile(req, res, file, account ? 'private, max-age=604800' : undefined)) return;
       return fail(res, 404, 'Not found.');
     }
     const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
@@ -476,10 +500,16 @@ async function handle(req, res) {
  * the standalone Node/SQLite deployment and a managed Next.js preview. */
 async function dispatch(req, store) {
   const { pathname, ip } = req;
-  const db = store.load();
   const headers = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   const reply = (status, body) => Response.json(body, { status, headers });
   const reject = (status, error) => reply(status, { error });
+  if (accounts.config().enabled) {
+    req.account = accounts.fromHeader(req);
+    const answer = await cloudRoute(req, store, { headers, reply, reject });
+    if (answer) return answer;
+    store = accounts.storeFor(req.account.uid); // everything below works on this account only
+  }
+  const db = store.load();
   /* ---------------- student API ---------------- */
 
   if (pathname === '/api/health') return reply(200, { ok: true, uptime: process.uptime() });
@@ -493,6 +523,7 @@ async function dispatch(req, store) {
       requireCode: Boolean(db.settings.requireCode),
       appName: db.settings.appName,
       tagline: db.settings.tagline,
+      ...(req.account ? { cloud: true, account: accountView(req.account, db) } : {}),
     });
   }
 
@@ -548,10 +579,10 @@ async function dispatch(req, store) {
     const device = req.headers['x-study-device'] || '';
     const session = studentFromReq(req, db);
     // Anonymous devices must never share a single, public progress row.
-    if (!/^[a-f0-9-]{32,64}$/i.test(device)) {
+    if (!req.account && !/^[a-f0-9-]{32,64}$/i.test(device)) {
       return req.method === 'GET' ? reply(200, { progress: [] }) : reject(400, 'Missing device profile.');
     }
-    const owner = auth.sha256(`${device}:${session?.name || 'guest'}`);
+    const owner = req.account ? req.account.uid : auth.sha256(`${device}:${session?.name || 'guest'}`);
     const visible = new Set(publicContent(db).lectures.map(l => l.id));
     if (req.method === 'GET') {
       const progress = await store.readProgress(owner);
@@ -577,13 +608,15 @@ async function dispatch(req, store) {
       return reject(429, 'Too many attempts. Wait a few minutes and try again.');
     }
     const body = await req.read();
+    if (req.account && !db.admin.passwordHash) return reply(200, { ok: true, mustChange: false });
     const password = typeof body.password === 'string' ? body.password : '';
     if (!password || !auth.verifyPassword(password, db.admin.salt, db.admin.passwordHash)) {
       noteFailure(ip);
-      return reject(401, 'Incorrect password.');
+      return reject(401, req.account ? 'Incorrect PIN.' : 'Incorrect password.');
     }
     attempts.delete(ip);
     const stamp = String(db.admin.passwordHash).slice(0, 12);
+    if (req.account) return reply(200, { ok: true, mustChange: false, pin: auth.signToken({ role: 'admin', uid: req.account.uid, v: stamp }, 12 * 3600) });
     const token = auth.signToken({ role: 'admin', v: stamp }, 7 * 24 * 3600);
     headers.set('Set-Cookie', auth.serializeCookie('adm', token, { maxAge: 7 * 24 * 3600 }));
     return reply(200, { ok: true, mustChange: Boolean(db.admin.mustChange) });
@@ -597,7 +630,17 @@ async function dispatch(req, store) {
   if (pathname === '/api/admin/data' && req.method === 'GET') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
     const activity = await buildActivity(store, db);
-    return reply(200, { ...adminPayload(db), activity });
+    return reply(200, { ...adminPayload(db), activity, ...(req.account ? { account: accountView(req.account, db) } : {}) });
+  }
+
+  if (pathname === '/api/admin/pin' && req.method === 'POST' && req.account) {
+    if (!adminFromReq(req, db)) return reject(401, 'Enter your admin PIN.');
+    const pin = String((await req.read()).pin || '').trim();
+    if (pin && !/^\d{4,8}$/.test(pin)) return reject(400, 'Use 4 to 8 digits.');
+    const made = pin ? auth.hashPassword(pin) : {};
+    db.admin = pin ? { salt: made.salt, passwordHash: made.passwordHash, mustChange: false, updatedAt: store.now() } : {};
+    store.saveNow();
+    return reply(200, { ok: true, hasPin: Boolean(pin), ...(pin ? { pin: auth.signToken({ role: 'admin', uid: req.account.uid, v: made.passwordHash.slice(0, 12) }, 12 * 3600) } : {}) });
   }
 
   /* ---------------- admin uploads ---------------- */
@@ -1086,9 +1129,9 @@ async function dispatch(req, store) {
 
   if (pathname === '/api/admin/import' && req.method === 'POST') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
-    const body = await req.read(6 * 1024 * 1024);
+    const body = await req.read(MAX_LIBRARY_BODY);
     const mode = body.mode === 'merge' ? 'merge' : 'replace';
-    const counts = applyBackupImport(db, body.backup || body, mode, store);
+    const counts = applyBackupImport(db, body.backup || body, mode, store, Boolean(req.account));
     store.saveNow();
     return reply(200, { ok: true, mode, counts });
   }
@@ -1108,6 +1151,11 @@ async function dispatch(req, store) {
     if (target === 'feedback') {
       db.settings = { ...db.settings, feedback: '[]', updatedAt: store.now() };
       store.saveNow();
+      return reply(200, { ok: true });
+    }
+    if (target === 'demo' && catalog.isBlank(db.settings.workspace)) {
+      const ws = catalog.read(db.settings.workspace), clean = core.fromPayload(core.blankPayload({ ...ws, ...ws.courses[0], code: db.settings.accessCode }), false);
+      store.replace({ ...clean, settings: { workspace: clean.settings.workspace } });
       return reply(200, { ok: true });
     }
     if (target === 'demo') {
@@ -1150,6 +1198,117 @@ async function dispatch(req, store) {
 
   return reject(404, 'Unknown API route.');
 }
+
+/* ---------------- accounts (Supabase) ---------------- */
+
+const isDefaultLibrary = (db) => !catalog.isBlank(db.settings.workspace);
+const accountView = (account, db) => ({ id: account.uid, email: account.email, code: db.settings.accessCode, isDefault: isDefaultLibrary(db) });
+
+/** The local half of sync. public/js/cloud.js talks to Supabase with the user's own token and
+ *  uses these routes to read and write this server's copy. native.js answers the same routes from
+ *  the phone's database. Returns nothing when the request should carry on to the normal routes. */
+async function cloudRoute(req, guestStore, { headers, reply, reject }) {
+  const { pathname, method, account } = req;
+  const is = (path, verb) => pathname === path && method === verb;
+
+  if (is('/api/cloud/session', 'POST')) {
+    const user = await accounts.verify((await req.read()).access_token);
+    const db = accounts.storeFor(user.uid, user.who).load();
+    headers.append('Set-Cookie', accounts.cookie(accounts.token(user), req));
+    return reply(200, { ok: true, token: accounts.token(user), account: accountView(user, db) });
+  }
+  if (is('/api/session', 'DELETE') || is('/api/session/revoke', 'POST')) {
+    if (account && pathname.endsWith('revoke')) accounts.storeFor(account.uid).metaSet('signedOutBefore', Date.now());
+    headers.append('Set-Cookie', accounts.cookie('', req));
+    return reply(200, { ok: true });
+  }
+  if (!account) {
+    if (is('/api/health', 'GET')) return reply(200, { ok: true, uptime: process.uptime() });
+    if (is('/api/icons', 'GET')) return reply(200, { icons: require('./public/assets/subjects/index.json').icons });
+    if (is('/api/session', 'GET')) return reply(200, { admin: false, student: null, unlocked: false, requireCode: true, appName: 'ALLEN', tagline: 'Learn. Practice. Succeed.', cloud: true, account: null });
+    return reject(401, 'Sign in to your account.');
+  }
+  if (is('/api/session', 'POST')) return reject(400, 'Sign in with your email and password.');
+  if (!pathname.startsWith('/api/cloud/')) return null;
+
+  const store = accounts.storeFor(account.uid), db = store.load(), payload = () => core.toPayload(db);
+  const base = () => core.parse(store.metaGet('cloud.base'), null);
+
+  // `check` answers "is there anything to send?" in a few bytes; `state` also carries the library.
+  if (is('/api/cloud/check', 'GET') || is('/api/cloud/state', 'GET')) {
+    const now = payload(), saved = base(), dirty = saved ? !core.same(now, saved) : false;
+    if (!saved) store.metaSet('cloud.base', JSON.stringify(now)); // first look: this is where edits are counted from
+    const answer = { account: account.uid, revision: Number(store.metaGet('cloud.revision')) || 0, dirty, mark: core.mark(now), isDefault: isDefaultLibrary(db), code: db.settings.accessCode };
+    return reply(200, pathname.endsWith('check') ? answer : { ...answer, payload: now, base: saved || now });
+  }
+  // `payload` replaces the library; `base` alone records what the cloud now holds.
+  if (is('/api/cloud/state', 'POST')) {
+    const body = await req.read(MAX_LIBRARY_BODY);
+    if (body.payload) {
+      if (core.isEmptyPayload(body.payload)) return reject(400, 'That library is empty.');
+      // Someone saved here while the newer copy was on its way: keep that edit and combine again.
+      if (body.expect && body.expect !== core.mark(payload())) return reject(409, 'The library changed in the meantime.');
+      store.replace(core.fromPayload(body.payload, body.isDefault === true));
+    }
+    if (body.base) store.metaSet('cloud.base', JSON.stringify(body.base === true ? payload() : body.base));
+    if (body.revision !== undefined) store.metaSet('cloud.revision', int(body.revision, 0));
+    if (body.code) { db.settings.accessCode = str(body.code, 40); store.saveNow(); }
+    return reply(200, { ok: true, changed: Boolean(body.payload) });
+  }
+  if (is('/api/cloud/forget', 'POST')) {
+    accounts.forget(account.uid);
+    headers.append('Set-Cookie', accounts.cookie('', req));
+    return reply(200, { ok: true });
+  }
+  if (is('/api/cloud/seed', 'POST')) {
+    // The default library may hold the owner's own edits, so Supabase has to confirm the owner.
+    if (!(await accounts.ownsDefault((await req.read()).access_token, account.uid))) return reject(403, 'This account does not own the default library.');
+    const from = guestStore.load();
+    store.replace({ ...core.fromPayload(core.toPayload(from), true), settings: { ...core.fromPayload(core.toPayload(from), true).settings, accessCode: core.DEFAULT_CODE } });
+    for (const file of guestStore.listUploads()) {
+      const to = path.join(store.uploadsDir, file.name);
+      fs.mkdirSync(store.uploadsDir, { recursive: true });
+      if (!fs.existsSync(to)) fs.copyFileSync(path.join(guestStore.uploadsDir, file.name), to);
+    }
+    return reply(200, { ok: true });
+  }
+  if (pathname === '/api/cloud/progress') {
+    if (method === 'GET') return reply(200, { progress: store.readProgress(account.uid) });
+    if (method === 'POST') {
+      const { entries = [], removed = [] } = await req.read(4 * 1024 * 1024);
+      const mine = new Map(store.readProgress(account.uid).map((r) => [r.lectureId, r]));
+      const fresh = entries.filter((e) => e && str(e.lectureId, 80) && String(e.updatedAt) > String(mine.get(e.lectureId)?.updatedAt || ''))
+        .map((e) => ({ lectureId: str(e.lectureId, 80), percent: Math.max(0, Math.min(100, int(e.percent))), seconds: Math.max(0, Math.min(864000, int(e.seconds))), updatedAt: str(e.updatedAt, 40) }));
+      store.writeProgress(account.uid, fresh);
+      for (const id of removed.slice(0, 3000)) store.clearProgress(str(id, 80));
+      return reply(200, { ok: true, applied: fresh.length });
+    }
+  }
+  if (is('/api/cloud/doubts/index', 'GET')) return reply(200, { doubts: store.listDoubts(account.uid).map((d) => ({ id: d.id, updatedAt: d.updatedAt })) });
+  if (pathname === '/api/cloud/doubts') {
+    if (method === 'GET') return reply(200, { doubts: store.listDoubts(account.uid) });
+    if (method === 'POST') {
+      const { doubts = [], removed = [] } = await req.read(MAX_LIBRARY_BODY);
+      for (const d of doubts) {
+        if (!d || !/^[\w-]{1,120}$/.test(d.id || '') || !Array.isArray(d.messages)) continue;
+        const mine = store.getDoubt(d.id);
+        if (!mine || (mine.owner === account.uid && String(d.updatedAt) > String(mine.updatedAt))) store.saveDoubt({ ...d, owner: account.uid });
+      }
+      for (const id of removed.slice(0, 3000)) if (store.getDoubt(String(id))?.owner === account.uid) store.deleteDoubt(String(id));
+      return reply(200, { ok: true });
+    }
+  }
+  if (is('/api/cloud/media', 'GET')) return reply(200, { files: store.listUploads().map((f) => ({ name: f.name, size: f.size })) });
+  const media = /^\/api\/cloud\/media\/([\w-]+(?:\.[\w-]+)+)$/.exec(pathname);
+  if (media && method === 'PUT') {
+    const bytes = await req.raw(MAX_MEDIA_BODY);
+    if (!MEDIA_NAME.test(media[1]) || !bytes.length) return reject(415, 'That file type is not supported.');
+    store.writeUpload(media[1], '', bytes);
+    return reply(200, { ok: true });
+  }
+  return reject(404, 'Unknown API route.');
+}
+const MEDIA_NAME = /\.(png|jpe?g|webp|gif|pdf|mp4|m4v|mov|webm|mp3|m4a)$/i;
 
 /** Where an uploaded file is still shown, so the media list never hides a file in use. */
 function uploadUses(db, url) {
@@ -1203,7 +1362,7 @@ async function buildActivity(store, db) {
   };
 }
 
-function applyBackupImport(db, raw, mode, store) {
+function applyBackupImport(db, raw, mode, store, isAccount = false) {
   if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Choose a valid JSON backup file.'), { status: 400 });
   let settingsIn = raw.settings;
   // Android raw export stores settings as [{ key, value }, ...].
@@ -1315,12 +1474,12 @@ function applyBackupImport(db, raw, mode, store) {
     if (settingsIn.appName) nextSettings.appName = str(settingsIn.appName, 40) || nextSettings.appName;
     if (settingsIn.tagline !== undefined) nextSettings.tagline = str(settingsIn.tagline, 160);
     if (settingsIn.support !== undefined) nextSettings.support = str(settingsIn.support, 400);
-    if (settingsIn.requireCode !== undefined) nextSettings.requireCode = bool(settingsIn.requireCode);
-    if (settingsIn.accessCode) {
+    if (settingsIn.requireCode !== undefined && !isAccount) nextSettings.requireCode = bool(settingsIn.requireCode);
+    if (settingsIn.accessCode && !isAccount) {
       const code = str(settingsIn.accessCode, 40).replace(/[^A-Za-z0-9-_ ]/g, '');
       if (code) nextSettings.accessCode = code;
     }
-    if (settingsIn.workspace !== undefined) nextSettings.workspace = JSON.stringify(catalog.read(settingsIn.workspace));
+    if (settingsIn.workspace !== undefined) nextSettings.workspace = JSON.stringify(catalog.adopt(nextSettings.workspace, settingsIn.workspace));
     if (settingsIn.allie !== undefined) {
       let incoming = settingsIn.allie;
       if (typeof incoming === 'string') { try { incoming = JSON.parse(incoming); } catch { incoming = null; } }
@@ -1346,6 +1505,7 @@ function applyBackupImport(db, raw, mode, store) {
 /* ---------------- Allie helpers ---------------- */
 
 function doubtOwner(req, db) {
+  if (req.account) return req.account.uid;
   const device = req.headers['x-study-device'] || '';
   if (!/^[a-f0-9-]{32,64}$/i.test(device)) return null;
   const session = studentFromReq(req, db);
@@ -1433,12 +1593,13 @@ if (require.main === module) {
   store.load();
   server.listen(PORT, HOST, () => {
     const where = `http://localhost:${PORT}`;
-    console.log(`\n  AllenC is running\n  Student app : ${where}\n  Admin panel : ${where}/admin\n`);
+    console.log(`\n  AllenC is running\n  Student app : ${where}\n  Admin panel : ${where}/admin\n  Accounts    : ${accounts.config().enabled ? accounts.config().url : 'off (local library only)'}\n`);
   });
 
   process.on('SIGINT', () => {
     try {
       store.saveNow();
+      accounts.closeAll();
     } catch {
       /* ignore */
     }
@@ -1447,6 +1608,7 @@ if (require.main === module) {
   process.on('SIGTERM', () => {
     try {
       store.saveNow();
+      accounts.closeAll();
     } catch {
       /* ignore */
     }

@@ -1,0 +1,67 @@
+/* Sign in, first setup, sync status and pull to refresh. Colours come from shell.css. */
+.has-accounts,.has-accounts body {overscroll-behavior-y:contain} /* pulling down syncs instead of reloading the page */
+#sheet .support-line {margin-top:1.8rem}
+.acct {padding:3rem 2.6rem 4rem}
+.acct form {gap:1.5rem}
+.acct.still,.acct.still * {animation:none!important}
+.acct h1+p {margin-bottom:.4rem}
+.acct small {font-size:1.15rem;line-height:1.5;font-weight:400;color:var(--muted)}
+.acct .input {width:100%;min-width:0}
+.acct-tabs {position:relative;display:grid;grid-template-columns:1fr 1fr;padding:.4rem;border-radius:1.4rem;background:var(--card);box-shadow:inset 0 0 0 .1rem var(--edge)}
+.acct-tabs::before {content:"";position:absolute;inset:.4rem auto .4rem .4rem;width:calc(50% - .4rem);border-radius:1.1rem;background:var(--blue);transform:translateX(calc(var(--i)*100%));transition:transform .22s cubic-bezier(.22,.61,.36,1)}
+.acct-tabs button {position:relative;display:flex;align-items:center;justify-content:center;min-height:4.4rem;font-size:1.35rem;font-weight:600;color:var(--body);border-radius:1.1rem}
+.acct-tabs [aria-selected=true] {color:#fff}
+.acct-more {display:grid;gap:.6rem}
+.acct-more[hidden] {display:none}
+.acct-pass,.acct-select {position:relative;display:block}
+.acct-pass .input {padding-right:7rem}
+.acct-pass button {position:absolute;right:.4rem;top:50%;transform:translateY(-50%);min-width:5.6rem;min-height:4.4rem;font-size:1.2rem;font-weight:600;color:var(--action)}
+.acct-select select {appearance:none;-webkit-appearance:none;padding-right:4rem;color:var(--ink);font:inherit;font-weight:500}
+.acct-select select option {color:#131619;background:#fff}
+.acct-select .ico {position:absolute;right:1.4rem;top:50%;width:1.8rem;height:1.8rem;transform:translateY(-50%);pointer-events:none;color:var(--muted)}
+.acct-code {display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;min-height:4.4rem;font-size:1.25rem;font-weight:500;color:var(--body)}
+.acct-code b {color:var(--action);font-weight:700;letter-spacing:.02em}
+.gate .acct-note {font-size:1.2rem;margin:0;color:var(--muted)}
+.acct-sent {display:grid;justify-items:center;gap:1rem;padding:2rem 0;text-align:center}
+.acct-sent .ico {width:4rem;height:4rem;color:var(--action)}
+.acct-sent h2 {font-size:1.9rem}
+.gate .acct-sent p {margin:0;line-height:1.6;overflow-wrap:anywhere}
+.acct-sql {margin:1.4rem 0;padding:1.2rem;border-radius:1rem;background:var(--raised);color:var(--ink);font:500 1.15rem/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+
+.setup-card {margin:1.6rem var(--gutter) 0;padding:1.6rem;border-radius:1.8rem;background:var(--card);box-shadow:inset 0 0 0 .1rem var(--edge)}
+.setup-card header {display:flex;align-items:center;justify-content:space-between;margin:-.6rem -.8rem .4rem 0}
+.setup-card h2 {font-size:1.6rem;font-weight:700}
+.setup-card header .ico {width:1.8rem;height:1.8rem}
+.setup-choices {display:grid;gap:1rem;margin:.6rem 0 0}
+#sheet .setup-choices {margin:1.6rem 0}
+.setup-choice {display:flex;align-items:center;gap:1.3rem;width:100%;min-height:6.4rem;padding:1.1rem 1.3rem;border-radius:1.4rem;background:var(--raised);text-align:left;color:var(--ink)}
+.setup-choice>.ico {flex:none;width:2.4rem;height:2.4rem;color:var(--action)}
+.setup-choice>.next {width:1.6rem;height:1.6rem;color:var(--muted)}
+.setup-choice span {flex:1;min-width:0;display:grid;gap:.2rem}
+.setup-choice b {font-size:1.4rem}
+.setup-choice small {font-size:1.2rem;line-height:1.4;color:var(--body)}
+
+.sync-row {display:inline-flex;align-items:center;gap:.8rem;min-height:4.4rem;font-size:1.22rem;line-height:1.4;color:var(--body);text-align:left}
+.sync-row i {flex:none;width:.8rem;height:.8rem;border-radius:50%;background:var(--muted)}
+.sync-row[data-state=synced] i {background:var(--green)}
+.sync-row[data-state=syncing] i {background:var(--action);animation:syncPulse 1s ease-in-out infinite}
+.sync-row:is([data-state=offline],[data-state=setup],[data-state=error]) i {background:#e0a03a}
+.profile .sync-row {width:100%;justify-content:center;margin:.4rem 0 0}
+.profile .sync-row+.theme-card {margin-top:.8rem}
+.settings .sync-row {padding:0 .2rem}
+.set-row.plain {cursor:default}
+.set-row.plain span {display:grid;gap:.3rem}
+.set-row.plain small {font-size:1.22rem;color:var(--body);overflow-wrap:anywhere}
+@keyframes syncPulse {50% {opacity:.35}}
+
+.pull {position:fixed;z-index:30;top:0;left:50%;width:3.8rem;height:3.8rem;margin-left:-1.9rem;border-radius:50%;display:grid;place-items:center;background:var(--card);box-shadow:0 .4rem 1.8rem #0005,inset 0 0 0 .1rem var(--edge);transform:translateY(calc(var(--y,0px) - 5rem));opacity:0;pointer-events:none}
+.pull.on {opacity:1}
+.pull:not(.busy):not(.on) {transition:transform .2s ease,opacity .2s ease}
+.pull i {width:1.8rem;height:1.8rem;border-radius:50%;border:.25rem solid var(--action);border-right-color:transparent;transform:rotate(var(--turn,0deg))}
+.pull.busy i {animation:pullSpin .8s linear infinite}
+@keyframes pullSpin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.acct-tabs::before {transition:none}.sync-row i,.pull.busy i {animation:none}}
+#delete-form {display:grid;gap:1.5rem}
+#delete-form .danger {display:flex;align-items:center;justify-content:center;margin:0}
+#delete-form .error {margin:0;font-size:1.3rem;color:#e46952}
+#delete-form .error:empty {display:none}

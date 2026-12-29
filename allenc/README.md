@@ -1,12 +1,64 @@
-# ALLEN 1.5 · private study library
+# ALLEN 1.6 · private study library
 
-`public/` is the single student UI and owner panel. `server.js` serves it as a PWA with a Node 22 SQLite backend. The Android Gradle project packages those same files and `lib/schema.sql`, and runs completely independently using a private WebView, loopback server and on-device SQLite. These installations do **not** synchronize with one another. There are no external dependencies at runtime for the standalone Node server.
+`public/` is the single student UI and owner panel. `server.js` serves it as a PWA with a Node 22 SQLite backend. The Android Gradle project packages those same files and `lib/schema.sql`, and runs using a private WebView, loopback server and on-device SQLite. With Supabase set up, people sign in and their library follows them to every device; without it, each installation keeps to itself. There are no npm dependencies at runtime for the standalone Node server.
+
+## Accounts and sync: Supabase Setup Guide
+
+Since 1.6 everyone signs in to an account of their own. The web app and every APK keep a full copy in SQLite, so screens open instantly and work offline, and a small sync client (`public/js/cloud.js`) keeps those copies and Supabase the same. Do these steps once.
+
+**1. Create the tables.** Supabase → **SQL Editor** → New query → paste all of [`supabase/schema.sql`](supabase/schema.sql) → **Run**. If Supabase warns about “destructive operations”, that is the file replacing its own policies; choose Run. It ends with three rows that say `true`. The file is safe to run again and never deletes data.
+
+**2. Connect the app.** Put your two public values in `public/js/supabase-config.js`:
+
+| Value | Where to find it |
+| --- | --- |
+| `url` | Project Settings → Data API → Project URL |
+| `publishableKey` | Project Settings → API Keys → **Publishable key** (`sb_publishable_…`; the older `anon` key also works) |
+
+Rebuild the APK after changing this file. On the Node server, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `ALLENC_OWNER_EMAIL` override it. Never use an `sb_secret_…` or `service_role` key: the app refuses to start accounts with one.
+
+**3. Decide how new people confirm their email.** With **Confirm email** on (the default), nobody gets in before opening a link, and Supabase’s built-in sender only delivers to members of your own Supabase organisation, two emails an hour. So choose one:
+
+- Authentication → Sign In / Providers → Email → turn **Confirm email** off. Accounts open at once. Addresses are not checked.
+- Keep it on and add your own SMTP under Authentication → Emails → SMTP Settings. If you host the web app, also set Authentication → URL Configuration → Site URL to its address.
+
+**4. Create the `ALNC-2026` account.** Authentication → Users → **Add user** → Create new user: your email, a strong password, and **Auto Confirm User** ticked. Then run this in the SQL Editor with that email:
+
+```sql
+select public.claim_default_account('you@example.com');
+```
+
+Now sign in with that email, or with the code `ALNC-2026`, and the password. **Use the phone that has your latest edits first**: the first sign-in uploads the library that is on that device (or the original Sujal Chobe library on a new install), and every later device downloads it. Claiming replaces whatever that account held before. The code asks for the email once per device; put it in `defaultAccount.email` in the config to skip that.
+
+*Moving from an older APK:* Android only installs a new version over the old one when both were signed with the same key, and the APKs in `apk/` usually are not (see *Before upgrading*). In that case open the old app first, use Admin → Settings → **Export JSON**, install 1.6, sign in, and bring the file in with Admin → Setup / Import. Uploaded pictures and files are not part of the JSON.
+
+**5. Everyone else** taps **Create Account**. They get an empty library with their own name, email and class.
+
+To run without accounts, leave `url` and `publishableKey` empty (or start the server with `SUPABASE_URL=`). The app then works as it did in 1.5.
+
+### Good to know
+
+- **Who can see what.** Row Level Security limits every row and file to its owner, and signed-out visitors get nothing. It does not hide anything from you: whoever can open the Supabase dashboard can read every account, including saved Allie API keys, which sync so that Allie works on all of a person’s devices.
+- **Forgotten password.** There is no reset link in the app. Set a new one in the SQL Editor:
+  `update auth.users set encrypted_password = extensions.crypt('new-password', extensions.gen_salt('bf')) where email = 'person@example.com';`
+- **No shared teacher.** Everyone is the admin of their own library, so nobody receives anyone else’s requests. *Ask teacher* keeps the doubt in the person’s own Admin → Allie AI and says so. *Professional help* and *Help a friend* show who to call (the mentor’s number and Tele-MANAS 14416) instead of sending a request.
+- **Conflicts.** Edits made on two devices at once are combined, down to single fields. If both changed the very same field, the one saved last stays.
+- **How fast.** A save is sent within a second. Another open device shows it within 20 seconds, or at once when you pull down, reopen the app or tap the sync status.
+- **Files** are copied to a private bucket and to each device, up to 50 MB each. Larger ones stay on the device they were added on.
+- **Deleting an account** in Settings removes it from Supabase and from that device.
+
+## Set up a new library
+
+**Admin → Setup / Import** (also offered right after creating an account):
+
+- **Quick fill**: name, phone, class, batch, mentor, daily timetable and tests in one form. The timetable can be put on the calendar for the next 7 to 60 days.
+- **Import JSON**: **Download Sample JSON Template**, fill it in or give it to an AI with your details, and choose the file. It is checked first and shows what it found and what it skipped; nothing changes until **Import now**. Sections that are not in the file stay as they are. Subjects can be named instead of using their ids. Any Allenclone export also works.
 
 ## Before upgrading
 
 - **Do not uninstall your old app to get around an Android signing error.** Android clears its private database and files on uninstall. For an in-place update you must build with the original signing certificate and keep `com.allenc.study`. Back up first.
-- Every workspace signs with its own debug certificate. The 1.5.1 APKs in `apk/` were built with a new one, so Android will not install `apk/ALLEN-1.5-debug.apk` over any earlier copy. `apk/ALLEN-1.5-preview.apk` uses **`com.allenc.study.preview`** and installs separately for safe testing. It starts with its own fresh database; it cannot read your old app’s files.
-- `apk/ALLEN-1.5-debug.apk` uses the normal **`com.allenc.study`** package. Use it for a fresh installation or a matching signing identity only. Keep one signing key for future builds. Neither package includes private signing keys.
+- Every workspace signs with its own debug certificate. The 1.6 APKs in `apk/` were built with a new one, so Android will not install `apk/ALLEN-1.6-debug.apk` over any earlier copy. `apk/ALLEN-1.6-preview.apk` uses **`com.allenc.study.preview`** and installs separately for safe testing. It starts with its own fresh database; it cannot read your old app’s files.
+- `apk/ALLEN-1.6-debug.apk` uses the normal **`com.allenc.study`** package. Use it for a fresh installation or a matching signing identity only. Keep one signing key for future builds. Neither package includes private signing keys.
 - On the server, stop the old process, copy `data/` and `uploads/` to a safe place, and replace only the source files. The SQLite upgrade adds class types and per-student watch positions transactionally. It retains the existing library; it does not insert demo lessons into an existing database. Already-lost WebView data from an unreachable origin is not retrievable by a new install.
 
 ## Start the standalone web app
@@ -17,9 +69,9 @@ From `allenc/` with Node 22.13+:
 npm start
 ```
 
-Go to `http://localhost:3000/` for the app or `/admin` for owner sign-in. Both `/admin` and `/admin.html` use the same panel and Back to app control. The standalone starter code is `ALNC-2026` and the initial owner password is `allen2026`. **Change both** in Admin → Settings before sharing. You can set `ALLENC_ADMIN_PASSWORD` before first start and supply `SESSION_SECRET` via the environment. Otherwise a server session key is generated under `data/`. Never publish these files. The optional `ALLENC_DB` variable changes the database file location.
+Go to `http://localhost:3000/` for the app or `/admin` for the admin panel. Both `/admin` and `/admin.html` use the same panel and Back to app control. With accounts on, one sign-in opens both, and each account has its own database in `data/accounts/` and files in `uploads/accounts/`. The rest of this paragraph is about running without accounts. The standalone starter code is `ALNC-2026` and the initial owner password is `allen2026`. **Change both** in Admin → Settings before sharing. You can set `ALLENC_ADMIN_PASSWORD` before first start and supply `SESSION_SECRET` via the environment. Otherwise a server session key is generated under `data/`. Never publish these files. The optional `ALLENC_DB` variable changes the database file location.
 
-The hosted sandbox previews this same `server.js`: a small Next.js pass-through outside `allenc/` starts it and forwards every request. There is no second student UI, API or database. As before, the hosted demo initially has open student access so it opens on Home: the pass-through switches the access code off once, on a brand-new library. Owner routes still require login, and Admin → Settings turns the code back on. Neither Next.js nor a remote database is needed for the PWA in this folder or the APK.
+The hosted sandbox previews this same `server.js`: a small Next.js pass-through outside `allenc/` starts it and forwards every request. There is no second student UI, API or database. It opens on the sign-in screen, like any other installation with accounts on. Next.js is not needed for the PWA in this folder or the APK.
 
 ```sh
 docker build -t allen-study .
@@ -41,9 +93,10 @@ Open `/admin`. Every tab saves only what it shows, so one tab never resets anoth
 
 | Tab | What you can change |
 | --- | --- |
+| **Setup / Import** | The whole library from one form or one JSON file. See *Set up a new library*. |
 | **Tests** | Date, start time, duration, mode, status (Done, Missed, Upcoming), marks, class average, ranks, percentile, subject reports, topics and sub-topics, leaderboard, syllabus, solution and answer key. Quick edit in the list, or **Edit all details**. **Add several** takes one line per test: `27 Sep 2026, 45/300, 160/219`. **PYQ papers** names the previous-year papers and **PYQ files** attaches the question paper and answer key to each (PDF upload or web address). |
 | **Schedule** | Classes by day in the planner layout. **Fill from timetable** adds the blueprint day (Physics 8:00, Maths 9:45, Chemistry 11:30) to any date range. The timetable itself is editable. |
-| **Lectures, Subjects, Chapters** | Videos, PDFs, pictures, faculty, order, visibility and chapter status. The thumbnail of a lecture opens **Lecture image**, which changes only its picture. |
+| **Lectures, Subjects, Chapters** | Videos, PDFs, pictures, faculty, order, visibility and chapter status. **Upload image** on a lecture card (also in Schedule) saves a picture in one tap. The thumbnail opens **Lecture image** to paste an address or use one of the app’s pictures. |
 | **Practice** | Custom Practice starting numbers, weekly progress, leaderboard, student counter, and the How to use stories. |
 | **Text & images** | Every fixed sentence and picture in the student app, plus the list of uploaded files with a button to delete unused ones. |
 | **Student app** | Profile, batches, courses, Home sections, navigation, banners, FAQs, mentor, notices and the question bank. |
@@ -60,7 +113,7 @@ With **Work out marks, accuracy and percentile** on, the editor uses +4 / −1 (
 - **Student app** → Enrollment: default profile and class/course chips, subject membership, order information, optional support email and Focus URL. The signed-in name takes priority. The demonstration contact fields are not the personal contact details in the reference screenshots. Profile defaults are shared by everyone with access to this installation.
 - **Student app** → Home: rename and show/hide shortcuts and NEW ribbons, set the weekly target, headline and CTA. Questions: add, edit and remove subject questions with answer options and explanations. Save with **Save student app**.
 - **Subjects, Chapters, Lectures**: edit titles, artwork, display order, faculty, local schedule, duration, class type, notes and sources. Choose an extracted subject icon, upload or pick an image, or use an HTTPS image URL. The native picker copies large files on a worker. Hiding a subject also hides its chapters and sessions. Partial visibility and publication updates preserve the other fields.
-- **Announcements** feeds What’s New, Notifications and Noticeboard. **Settings** manages the app name, support note, access code, owner password and backups.
+- **Announcements** feeds What’s New, Notifications and Noticeboard. **Settings** manages the app name, support note and backups. With accounts on it also holds the account code, password and an optional admin PIN (off by default, kept on that device); without accounts, the access code and owner password.
 - **Backups**: authenticate in Admin. View JSON displays an in-app preview. The browser download contains the course catalog, access code and configuration, not admin credentials or video files. On Android, Export JSON writes `allen-backup.json` under app-specific storage and offers a second copy through the system document picker. Android’s private export includes all SQLite tables, **including sensitive session and owner records**. Keep it private. Uploaded media bytes are not embedded; copy `uploads/` separately. Do not treat a JSON download alone as a full installation backup.
 
 ## Build the APK
@@ -83,18 +136,19 @@ npm ci
 npm test
 ```
 
-The tests run the native JS against real SQLite databases, exercise a port change with blocked localStorage, and start a real isolated `server.js` for partial PUT/PATCH checks. They do not modify your library. For the additional headless checks install Playwright and its Chromium dependencies in a development environment:
+`npm test` includes accounts and sync (`tests/cloud-sync.js`): phones with their own SQLite files and the real `server.js`, all against an in-memory Supabase over HTTP (`tests/mock-supabase.js`). The older suites run with accounts off. The tests run the native JS against real SQLite databases, exercise a port change with blocked localStorage, and start a real isolated `server.js` for partial PUT/PATCH checks. They do not modify your library. For the additional headless checks install Playwright and its Chromium dependencies in a development environment:
 
 ```sh
 npm install --no-save playwright
 npx playwright install --with-deps chromium
 node tools/verify-flows.js
-node tools/verify-apk.js apk/ALLEN-1.5-debug.apk
+node tools/verify-apk.js apk/ALLEN-1.6-debug.apk
+node tools/verify-cloud.js        # accounts, setup, admin and sync at 390×844 in both themes; starts its own server
 PREVIEW_BASE=http://localhost:3000 node tools/verify-admin.js   # edits in Admin, checks the student app
 PREVIEW_BASE=http://localhost:3000 node tools/verify-keyboard-pyq.js   # keyboard and bottom bar, PYQ papers, lecture image
 ```
 
-With a **fresh** server running, run `node tools/capture-screens.js` or `REFERENCE_SCALE=1 SCREEN_DIR=../screenshots/scale node tools/capture-screens.js`. A fresh library seeds classes on the day of the first run. The tests expect those classes. Set `PREVIEW_BASE` and, if applicable, `STUDENT_CODE` to test a different server. See [UI-PARITY.md](UI-PARITY.md) for asset provenance, browser measurements and device-only checks. `tools/build-lesson.js` regenerates the sample recording and handout with Playwright and ffmpeg.
+The checks that take `PREVIEW_BASE` use the local library, so start that server without accounts: `SUPABASE_URL= npm start`. With a **fresh** server running, run `node tools/capture-screens.js` or `REFERENCE_SCALE=1 SCREEN_DIR=../screenshots/scale node tools/capture-screens.js`. A fresh library seeds classes on the day of the first run. The tests expect those classes. Set `PREVIEW_BASE` and, if applicable, `STUDENT_CODE` to test a different server. See [UI-PARITY.md](UI-PARITY.md) for asset provenance, browser measurements and device-only checks. `tools/build-lesson.js` regenerates the sample recording and handout with Playwright and ffmpeg.
 
 The ALLEN wordmark and original icon artwork belong to their respective owners. This project is for private testing with your own educational content, not an official service. It never contacts an ALLEN account backend.
 
@@ -131,3 +185,17 @@ The reference is `ALLEN.zip` from the `apk-here` release (SHA-256 `1248e4d0…c7
 - **Sample recordings are H.264 again.** The three bundled MP4s had been stored as MPEG-4 Part 2 at 2 fps. Desktop Chrome and Chromium refuse that format (`DEMUXER_ERROR_NO_SUPPORTED_STREAMS`), and the Android WebView is the same engine. They are rebuilt with `tools/build-lesson.js` and `tools/build-recaps.js` as H.264 at 12 fps (42 s, 60 s and 60 s, the lengths the lesson text and the flow checks expect). The slides are the same, and the PDF handout and poster were left as they were. `npm test` fails if a bundled recording is not H.264.
 - **APK.** `versionName` 1.5.1, `versionCode` 7.
 - **Checks.** `npm test` covers the three changes on the Android code path. `tools/verify-keyboard-pyq.js` repeats them in Chromium at 390×844 in both themes against a fresh server. It stands in for the keyboard by shortening the viewport, which is how Android’s `adjustResize` reaches the WebView; the keyboard of a real phone remains a device-only check.
+
+## 1.6 · Accounts, Supabase sync, setup and card pictures
+
+- **One rule module.** `public/js/account-core.js` holds everything both backends and the tests must agree on: what a clean account contains, how a library becomes one JSON document and back, how two devices’ edits are combined (`merge3`), and how an imported file is checked. It has no storage or network code.
+- **Clean accounts.** `catalog.read()` fills missing fields from the default library. That is right for `ALNC-2026` and would leak it into other accounts, so a clean library is marked `blank` and falls back to `blankDefaults`. The mark comes from the account, never from an imported file (`catalog.adopt()`). Cleared fields now stay empty in every library.
+- **Sync client.** `public/js/cloud.js` talks to Auth, PostgREST and Storage with `fetch`, always as the signed-in user, and reaches the local copy through `/api/cloud/*`, which `server.js` and `native.js` both answer.
+  - *Library:* one `workspaces` row with a `revision`. A save only succeeds on the revision it was based on; otherwise the newer copy is fetched and combined. A copy is only applied if nothing was saved locally in the meantime.
+  - *Progress and doubts:* one row each, newest wins, deletions are kept as tombstones. Practice answers from several devices are joined.
+  - *Files:* `/uploads/` files keep their address on every device and are stored privately under `<account id>/` in the `allenc-media` bucket.
+  - *Switching accounts* waits until every running sync has stopped, so one person’s data can never finish under another person’s name.
+- **Node server.** `lib/accounts.js` lets Supabase confirm the sign-in, then gives the browser a signed token for that account’s own store (`createStore()` in `lib/store.js`). The old shared owner password and access code do nothing while accounts are on. `/uploads/` only serves a file to its owner.
+- **Android.** The content tables hold the signed-in library. Signing in or out swaps libraries in one SQLite transaction; other copies wait in `meta`. The session is kept in SQLite, so a cold launch stays signed in. New bridge calls: `writeUpload`, `saveDocument`, `hashSecret`. JSON exports leave out sign-in tokens and other accounts.
+- **Lecture cards** in Admin → Lectures and Schedule have **Upload image**, **Change image** and **Remove**. In the APK the button opens the phone’s picker.
+- **APK.** `versionName` 1.6.0, `versionCode` 8.

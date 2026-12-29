@@ -96,6 +96,7 @@ function scriptTags(html) {
   window.AllenNative = makeBridge();
   window.addEventListener('error', (e) => errors.push('window error: ' + (e.error && e.error.stack ? e.error.stack : e.message)));
 
+  window.ALLEN_SUPABASE = { url: '', publishableKey: '' }; // this suite is about the phone's own library, without accounts
   for (const source of sources) window.eval(source);
   await sleep(700);
 

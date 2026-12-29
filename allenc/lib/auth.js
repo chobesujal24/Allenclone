@@ -97,6 +97,7 @@ function serializeCookie(name, value, opts = {}) {
   if (opts.httpOnly !== false) parts.push('HttpOnly');
   parts.push(`SameSite=${opts.sameSite || 'Lax'}`);
   if (opts.secure) parts.push('Secure');
+  if (opts.partitioned) parts.push('Partitioned');
   return parts.join('; ');
 }
 

@@ -3,6 +3,8 @@ uploads/*
 !uploads/.gitkeep
 data/.session-secret
 data/*.db
+# one database per signed-in account
+data/accounts/
 data/*.db-wal
 data/*.db-shm
 data/db.json.migrated

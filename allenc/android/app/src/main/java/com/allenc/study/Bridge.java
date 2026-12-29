@@ -160,6 +160,17 @@ final class Bridge {
         }
     }
 
+    /** Hash for the optional admin PIN. The caller keeps the salt next to the result. */
+    @JavascriptInterface
+    public String hashSecret(String secret, String saltHex) {
+        try {
+            if (secret == null || secret.isEmpty() || saltHex == null || saltHex.length() < 16) return "";
+            return pbkdf2(secret, hexToBytes(saltHex), PBKDF2_ITERATIONS);
+        } catch (Exception err) {
+            return "";
+        }
+    }
+
     private static String pbkdf2(String password, byte[] salt, int iterations) throws Exception {
         PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterations, 256);
         SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
@@ -215,6 +226,54 @@ final class Bridge {
             result.put("url", "/uploads/" + name);
             result.put("size", bytes.length);
             return result.toString();
+        } catch (Exception err) {
+            return error(err);
+        }
+    }
+
+    /**
+     * Stores a file under a name the account already uses, so a picture added on one phone keeps
+     * its /uploads/ address on the next. Large files arrive in several base64 pieces; the file only
+     * appears once the last piece is in.
+     */
+    @JavascriptInterface
+    public String writeUpload(String name, String base64, boolean first, boolean last) {
+        try {
+            if (name == null || !name.matches("[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)+") || extensionFromName(name) == null) {
+                return error("That file type is not supported.");
+            }
+            File dir = new File(activity.getFilesDir(), "uploads").getCanonicalFile();
+            if (!dir.exists()) dir.mkdirs();
+            File partial = new File(dir, name + ".part");
+            byte[] bytes = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+            if ((first ? 0 : partial.length()) + bytes.length > 64L * 1024 * 1024) {
+                partial.delete();
+                return error("That file is too large.");
+            }
+            try (FileOutputStream out = new FileOutputStream(partial, !first)) {
+                out.write(bytes);
+            }
+            if (last && !partial.renameTo(new File(dir, name))) return error("Could not save that file.");
+            return "{\"ok\":true}";
+        } catch (Exception err) {
+            return error(err);
+        }
+    }
+
+    /** Writes a text file and lets the user choose where to keep it. */
+    @JavascriptInterface
+    public String saveDocument(String filename, String text) {
+        try {
+            String name = filename == null ? "" : filename.replaceAll("[^A-Za-z0-9._-]", "-");
+            if (name.isEmpty()) name = "allenclone.json";
+            File dir = new File(activity.getFilesDir(), "exports");
+            if (!dir.exists()) dir.mkdirs();
+            final File target = new File(dir, name);
+            try (FileOutputStream out = new FileOutputStream(target)) {
+                out.write((text == null ? "" : text).getBytes("UTF-8"));
+            }
+            activity.runOnUiThread(() -> activity.offerDocument(target));
+            return new JSONObject().put("ok", true).put("path", target.getAbsolutePath()).toString();
         } catch (Exception err) {
             return error(err);
         }
