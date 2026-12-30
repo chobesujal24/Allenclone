@@ -230,7 +230,7 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   doc.getElementById('from').value='2027-01-04';doc.getElementById('to').value='2027-01-05';
   doc.getElementById('sheet-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(200);
   check('timetable fills two days in SQLite',db.prepare('SELECT COUNT(*) AS n FROM lectures').get().n===rowsBefore+6 && doc.querySelectorAll('.slot-item').length===3);
-  check('timetable uses the blueprint faculty',db.prepare("SELECT COUNT(*) AS n FROM lectures WHERE faculty='Shitesh Srivastava' AND duration_min=90 AND scheduled_at LIKE '2027-01%'").get().n===2);
+  check('timetable uses the blueprint faculty',db.prepare("SELECT COUNT(*) AS n FROM lectures WHERE faculty='Shitesh Srivastava' AND duration_min=90 AND substr(scheduled_at,1,10) IN ('2027-01-04','2027-01-05')").get().n===2);
   await go('practice');type('[data-p="practiceBoard.liveCount"]','999');await press('.save-bar [data-do=save]',160);
   check('practice counter saves',workspace().practiceBoard.liveCount===999);
   await go('design');type('[data-p="labels.missed__button"]','See answers');await press('.save-bar [data-do=save]',160);
