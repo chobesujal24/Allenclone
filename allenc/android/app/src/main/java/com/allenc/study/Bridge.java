@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Base64;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 
 import org.json.JSONArray;
@@ -436,6 +438,32 @@ final class Bridge {
     @JavascriptInterface
     public void setTopColor(String hex) {
         activity.applyTopColor(hex);
+    }
+
+    /**
+     * A short tick from the page: "threshold" when a pull to refresh passes its release
+     * point, "tick" for a tab, "confirm" when the refresh starts. The view's own haptic
+     * switch is ignored; the system-wide touch feedback setting still decides.
+     */
+    @JavascriptInterface
+    public void haptic(String kind) {
+        if (activity == null) return;
+        final int effect;
+        if ("confirm".equals(kind)) {
+            effect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? HapticFeedbackConstants.CONFIRM
+                    : HapticFeedbackConstants.VIRTUAL_KEY;
+        } else {
+            effect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                    ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                    : HapticFeedbackConstants.CLOCK_TICK;
+        }
+        activity.runOnUiThread(() -> {
+            View webView = activity.webView();
+            if (webView != null) {
+                webView.performHapticFeedback(effect, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+            }
+        });
     }
 
     @JavascriptInterface

@@ -162,7 +162,7 @@
 .nav-center.active .nav-new {font-size:1.22rem;line-height:1.75rem;padding:0 .45rem;bottom:.85rem}
 .nav.still .nav-btn.active .ico,.nav.still .nav-allie,.nav.still .nav-btn.active[data-go='#/home'] .ico {animation:none}
 .nav.moved .nav-btn.active .ico,.nav.moved .nav-btn.active[data-go='#/home'] .ico {animation:navSpring .24s cubic-bezier(.22,.8,.36,1)}
-.nav.moved .nav-allie {animation:navLift .28s .5s cubic-bezier(.22,1.2,.36,1) both}
+.nav.moved .nav-allie {animation:navLift .28s cubic-bezier(.22,1.2,.36,1) both}
 .nav.moved .nav-btn.active[data-go='#/break'] .ico {animation:navFlip .36s cubic-bezier(.45,.05,.4,1)}
 .nav-btn,.nav-center {position:relative}
 .nav-lottie {position:absolute;left:50%;pointer-events:none;line-height:0}
@@ -173,7 +173,7 @@
 .nav-center.has-lottie .nav-allie {opacity:0}
 .nav.moved .nav-btn.active .nav-lottie {animation:navSpring .24s cubic-bezier(.22,.8,.36,1)}
 .nav.moved .nav-btn.active[data-go='#/break'] .nav-lottie {animation:navFlip .36s cubic-bezier(.45,.05,.4,1)}
-.nav.moved .nav-center.active .nav-aura {animation:auraIn .42s .5s cubic-bezier(.22,1,.36,1) both}
+.nav.moved .nav-center.active .nav-aura {animation:auraIn .42s cubic-bezier(.22,1,.36,1) both}
 @keyframes auraIn {from {opacity:0;transform:scale(.7)}}
 @keyframes navSpring {0% {transform:scale(.84)} 55% {transform:scale(1.12)} 100% {transform:scale(1)}}
 @keyframes navLift {from {opacity:.4;transform:translateY(.4rem) scale(.8)} to {opacity:1;transform:translateY(-.55rem) scale(1.06)}}

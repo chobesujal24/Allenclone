@@ -100,6 +100,11 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView.setSaveEnabled(false);
         webView.setBackgroundColor(Color.parseColor("#0F0F0F"));
+        // The page looks after its own edges: no rubber-band stretch when it is pulled past
+        // the top (Android 12+), and no native scrollbar drawn over its right edge.
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -511,6 +516,11 @@ public class MainActivity extends Activity {
     }
 
     boolean importCancelled() { return closing; }
+
+    /** The page's view, for haptic feedback. Null until the page has been created. */
+    WebView webView() {
+        return webView;
+    }
 
     int serverPort() {
         return server != null ? server.port() : 0;

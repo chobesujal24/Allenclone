@@ -24,7 +24,7 @@
 }
 :root[data-page=class] {--chrome:var(--card)}
 * {box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html, body {margin:0;min-height:100%;scrollbar-width:none}
+html, body {margin:0;min-height:100%;scrollbar-width:none;overscroll-behavior:none;overscroll-behavior-y:none}
 body {font:400 1.4rem/1.45 Jakarta,system-ui,sans-serif;color:var(--ink);background:var(--outside);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 img,svg {display:block;max-width:100%}
 h1,h2,h3,p,ol,ul,figure {margin:0}
@@ -48,8 +48,10 @@ main.has-nav {padding-bottom:calc(10rem + var(--safe))}
   .app {box-shadow:0 0 6rem rgba(0,0,0,.16)}
 }
 /* Home */
-.news-row {display:flex;justify-content:center;padding:1.5rem 0 2rem}
-.whatsnew {display:flex;justify-content:center;align-items:center;gap:.5rem;min-width:10.85rem;height:4rem;border-radius:10rem;color:var(--action);background:var(--card);box-shadow:inset 0 0 0 .13rem var(--edge);font-size:1rem;line-height:1;font-weight:700}
+/* WHAT'S NEW folds into nothing (screens.css), so its row has no padding of its own: the
+   space around the pill is the pill's margin, and the row can close completely. */
+.news-row {display:flex;justify-content:center;overflow:hidden;min-height:0}
+.whatsnew {display:flex;justify-content:center;align-items:center;gap:.5rem;min-width:10.85rem;height:4rem;margin:1.5rem 0 2rem;border-radius:10rem;transform-origin:center top;transform:translateY(0) scale(1);opacity:1;transition:transform 340ms cubic-bezier(.22,1,.36,1),opacity 240ms ease;color:var(--action);background:var(--card);box-shadow:inset 0 0 0 .13rem var(--edge);font-size:1rem;line-height:1;font-weight:700}
 .whatsnew .ico {width:1.4rem;height:1.4rem;color:var(--blue)}
 .course {display:flex;justify-content:space-between;align-items:center;gap:1.6rem;padding:0 var(--gutter)}
 .course-details {min-width:0}
@@ -190,7 +192,7 @@ main.has-nav {padding-bottom:calc(10rem + var(--safe))}
 /* Shorter aspect ratios keep the primary call to action clear of the floating
    navigation. The tall phone reference uses the native spacing above. */
 @media (max-width:559px) and (min-aspect-ratio:1/2) {
-  .news-row {padding-top:1rem;padding-bottom:1.6rem}
+  .whatsnew {margin-top:1rem;margin-bottom:1.6rem}
   .quick {margin-top:3.25rem}
   .hero {margin-top:2.5rem}
   .schedule {margin-top:2.6rem}
@@ -198,7 +200,7 @@ main.has-nav {padding-bottom:calc(10rem + var(--safe))}
 }
 @media (min-width:560px) and (max-height:965px) {
   :root {font-size:clamp(9px,1.15vh,10.4px)}
-  .news-row {padding:.7rem 0 1.3rem}
+  .whatsnew {margin:.7rem 0 1.3rem}
   .quick {margin-top:2.4rem}
   .quick h2 {margin-bottom:1.25rem}
   .qa-grid {row-gap:1rem}
@@ -208,7 +210,7 @@ main.has-nav {padding-bottom:calc(10rem + var(--safe))}
 }
 @media (min-width:560px) and (max-height:720px) {
   .hero {margin-top:1.5rem}
-  .news-row {padding:.3rem 0 1rem}
+  .whatsnew {margin:.3rem 0 1rem}
   .schedule {margin-top:1.5rem}
   .seg {margin-block:.65rem}
 }

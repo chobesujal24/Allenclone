@@ -65,7 +65,7 @@
     drawer.querySelector('.wn-ghost')?.remove();
     // The pill's row comes and goes with the drawer, so follow the course row below it.
     const course = page.querySelector('.home-head .course') || page.querySelector('.home-head'), pill = page.querySelector('.home-head .news-row');
-    const from = course.getBoundingClientRect().top, pillBox = pill?.getBoundingClientRect();
+    const from = course.getBoundingClientRect().top, pillBox = pill?.getBoundingClientRect(), top = window.scrollY;
     const moving = Boolean(body.animate) && !app.calm();
     drawer.classList.remove('closing', 'opening');
     drawer.classList.toggle('open', open);
@@ -73,6 +73,10 @@
     // Scenes start at 1.1 s: leave them out until the slide is over, then join the clock.
     drawer.classList.add(open ? 'opening' : 'closing');
     const gap = from - course.getBoundingClientRect().top;
+    // Closing at the very end of a page leaves it shorter than the scroll position, and the
+    // browser pulls the page down by this much. The page glides through it; what is pinned
+    // to the screen (the docked panel, the course row) sits it out.
+    const pulled = top - window.scrollY;
     if (open && pillBox?.bottom > 0) {
       // The pill stays until the blue panel has slid over it.
       const ghost = pill.cloneNode(true);
@@ -85,7 +89,8 @@
     // bottom. It sits inside the moving page, hence the "- gap".
     const line = { transform: `translateY(calc(-100% + 3rem - ${gap * (open ? 1 : 0)}px))`, clipPath: 'inset(calc(100% - .15rem) 2rem 0 2rem round .2rem)' };
     const full = { transform: open ? 'none' : `translateY(${-gap}px)`, clipPath: 'inset(0 0 0 0 round 0 0 2.4rem 2.4rem)' };
-    wnMoves = [page.animate([{ transform: `translateY(${gap}px)` }, { transform: 'none' }], timing), body.animate(open ? [line, full] : [full, line], timing)];
+    wnMoves = [page.animate([{ transform: `translateY(${gap - pulled}px)` }, { transform: 'none' }], timing), body.animate(open ? [line, full] : [full, line], timing)];
+    if (pulled) for (const pinned of [drawer, page.querySelector('.home-head')]) wnMoves.push(pinned.animate([{ transform: `translateY(${pulled}px)` }, { transform: 'none' }], timing));
     return Promise.all(wnMoves.map(move => move.finished)).then(() => {
       if (open) stage.style.setProperty('--w', `${wnClock().toFixed(3)}s`);
       drawer.classList.remove('closing', 'opening');
@@ -392,7 +397,10 @@
             // Always start from scene 1.
             drawer.classList.remove('live'); void drawer.offsetWidth;
             wnStart = performance.now(); drawer.style.setProperty('--w', '0s'); drawer.querySelector('.wn-window').style.removeProperty('--w'); drawer.classList.add('live');
-            if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' });
+            // The drawer docks at the top of the screen, above the course row, so the page stays
+            // where it was being read. Only a screen too short to dock on goes back to the top,
+            // and at once: the slide below is measured from where the page then stands.
+            if (window.scrollY > 0 && getComputedStyle(drawer).position === 'relative') window.scrollTo(0, 0);
           }
           // Keep the artwork while the drawer slides shut, then stop the loop.
           slideDrawer(ui.wn).then(() => { if (!ui.wn) { drawer.classList.remove('live'); wnStart = 0; } });

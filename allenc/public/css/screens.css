@@ -4,6 +4,11 @@
 .page.anim-push {animation:pagePush .26s cubic-bezier(.22,1,.36,1)}
 .page.anim-pop {animation:pagePop .24s cubic-bezier(.22,1,.36,1)}
 .page.anim-tab {animation:pageTab .18s ease-out}
+/* Allie's sky runs edge to edge from the very top of the screen. Fading and lifting the whole
+   page there showed a line of canvas above the sky for a moment (and a seam against the
+   phone's status bar), so on her tab the sky holds still and only what stands on it rises in. */
+:root[data-page=doubts] .page.anim-tab {animation:none}
+:root[data-page=doubts] .page.anim-tab > :not(.allie-home),.page.anim-tab .allie-home > * {animation:pageTab .18s ease-out}
 @keyframes pagePush {from {transform:translateX(38%);opacity:.3}}
 @keyframes pagePop {from {transform:translateX(-24%);opacity:.3}}
 @keyframes pageTab {from {transform:translateY(.6rem);opacity:0}}
@@ -28,20 +33,31 @@ h2.t span {position:relative;display:inline-block}
 .amber {color:#e9a13b!important}.green {color:#2ecc83!important}
 .grow {flex:1}
 
-/* Home: the course row stays while the rest fades beneath it. */
-.home-head {position:sticky;top:-7.5rem;z-index:7;background:var(--canvas);padding-bottom:.9rem}
+/* Home: the course row stays pinned while the rest fades beneath it. WHAT'S NEW folds away
+   above it on the way down and blooms back on any scroll up; shell.js follows the direction
+   and sets .compact. The row closes as a grid track, so nothing jumps: 7.5rem of pill gives
+   way to 2rem of air, the 5.5rem (88 px at 720) measured in the blueprint's TIMELINE.json. */
+.home-head {position:sticky;top:0;z-index:7;background:var(--canvas);padding-bottom:.9rem}
+.news-wrap {display:grid;grid-template-rows:1fr;padding-top:0;transition:grid-template-rows 340ms cubic-bezier(.22,1,.36,1),padding-top 340ms cubic-bezier(.22,1,.36,1)}
+.home-head.compact .news-wrap {grid-template-rows:0fr;padding-top:2rem}
+.home-head.compact .whatsnew {transform:translateY(-.8rem) scale(.48);opacity:0;pointer-events:none}
+/* The header changes height while the page is scrolled. The browser must not answer by
+   moving the scroll position: that would read as the reader scrolling the other way. */
+:root[data-page=home] {overflow-anchor:none}
 .home-head:after {content:'';position:absolute;top:100%;left:0;right:0;height:1.9rem;background:linear-gradient(var(--canvas),transparent);pointer-events:none}
 .home-head+.quick {margin-top:3.1rem}
 /* WHAT'S NEW drawer. Laid out once; slideDrawer() moves it with transforms. */
-.wn {position:relative;z-index:8}
+.wn {position:sticky;top:0;z-index:8} /* docked: opened mid-page, it slides in above the course row and the page stays put */
 /* Closed, it stays laid out (so opening is instant) but every animation needs .live. */
 .wn-clip {position:absolute;left:0;right:0;top:0;visibility:hidden;pointer-events:none}
 .wn.open .wn-clip {position:static;visibility:visible;pointer-events:auto}
 .wn.closing .wn-clip {visibility:visible}
 .wn.opening .wn-window {display:none}
-.wn.open+.home-head .news-row {display:none}
+.wn.open+.home-head .news-wrap {display:none}
 .wn.open+.home-head .wn-ghost {display:flex;position:absolute;left:0;right:0}
-.wn.open+.home-head {top:0;padding-top:1.8rem}
+.wn.open+.home-head {top:37.2rem;padding-top:1.8rem} /* under the docked panel (.wn-body height) */
+/* Too short to dock the panel and still read the page under it: it scrolls with the page. */
+@media (max-height:620px) {.wn {position:relative}.wn.open+.home-head {top:0}}
 .wn-body {position:relative;overflow:hidden;height:37.2rem;border-radius:0 0 2.4rem 2.4rem;background:linear-gradient(#5394e0,#0b67d3);color:#fff}
 .wn-close {z-index:4;position:absolute;right:1.6rem;top:1.5rem;width:2.8rem;height:2.8rem;border-radius:50%;background:#ffffff38;display:grid;place-items:center}
 .wn-close .ico {width:1.2rem;height:1.2rem}

@@ -1,5 +1,5 @@
 /* Sign in, first setup, sync status and pull to refresh. Colours come from shell.css. */
-.has-accounts,.has-accounts body {overscroll-behavior-y:contain} /* pulling down syncs instead of reloading the page */
+html,body,.has-accounts,.has-accounts body {overscroll-behavior:none;overscroll-behavior-y:none} /* pulling down syncs: no stretch, no page reload */
 #sheet .support-line {margin-top:1.8rem}
 .acct {padding:3rem 2.6rem 4rem}
 .acct form {gap:1.5rem}
@@ -54,13 +54,18 @@
 .set-row.plain small {font-size:1.22rem;color:var(--body);overflow-wrap:anywhere}
 @keyframes syncPulse {50% {opacity:.35}}
 
-.pull {position:fixed;z-index:30;top:0;left:50%;width:3.8rem;height:3.8rem;margin-left:-1.9rem;border-radius:50%;display:grid;place-items:center;background:var(--card);box-shadow:0 .4rem 1.8rem #0005,inset 0 0 0 .1rem var(--edge);transform:translateY(calc(var(--y,0px) - 5rem));opacity:0;pointer-events:none}
-.pull.on {opacity:1}
-.pull:not(.busy):not(.on) {transition:transform .2s ease,opacity .2s ease}
-.pull i {width:1.8rem;height:1.8rem;border-radius:50%;border:.25rem solid var(--action);border-right-color:transparent;transform:rotate(var(--turn,0deg))}
-.pull.busy i {animation:pullSpin .8s linear infinite}
+/* Pull to refresh: a solid blue disc with a white arrow floats over WHAT'S NEW (its centre
+   is 3.5rem down). Only the disc moves; account.js keeps the page itself still. --y is the
+   pull in px (60 = release point, where it rests on the pill), --s and --o grow it in. */
+.pull {position:fixed;z-index:30;top:calc(env(safe-area-inset-top,0px) + 3.5rem - 21px);left:50%;width:42px;height:42px;margin-left:-21px;border-radius:50%;display:grid;place-items:center;color:#fff;background:#1D74E8;box-shadow:0 6px 16px rgba(13,60,140,.42),0 1px 3px rgba(0,0,0,.3);transform:translateY(calc((var(--y,0px) - 60px) * 1.15)) scale(var(--s,.6));opacity:0;pointer-events:none}
+.pull.on {opacity:var(--o,1)}
+.pull:not(.on) {transition:transform .2s ease,opacity .2s ease}
+.pull.busy {transition:transform .18s ease}
+.pull svg {width:24px;height:24px;overflow:visible;transform:rotate(var(--turn,0deg))}
+.pull.busy svg {animation:pullSpin .8s linear infinite}
+.pull.busy .tip {opacity:0}
 @keyframes pullSpin {to {transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce) {.acct-tabs::before {transition:none}.sync-row i,.pull.busy i {animation:none}}
+@media (prefers-reduced-motion:reduce) {.acct-tabs::before {transition:none}.sync-row i,.pull.busy svg {animation:none}}
 #delete-form {display:grid;gap:1.5rem}
 #delete-form .danger {display:flex;align-items:center;justify-content:center;margin:0}
 #delete-form .error {margin:0;font-size:1.3rem;color:#e46952}
