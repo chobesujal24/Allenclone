@@ -161,7 +161,6 @@
         ${p.email ? `<p class="profile-line">${esc(p.email)}</p>` : ''}
         ${ui.images?.avatar ? `<img class="avatar" src="${esc(ui.images.avatar)}" alt="">` : icon('ic_profile_placeholder','avatar')}
         <p class="profile-batch">${esc(p.batch)}</p><span class="enrolled">${esc(ui.enrolledBadge || 'ENROLLED STUDENT')}</span></div>
-      ${app.syncRow?.() || ''}
       ${themeCard()}
       <div class="rows">
         ${items.map(item => { const m = meta[item.id]; return row(m.icon, esc(item.label), m.action, m.external); }).join('')}${row('ic_logout','Logout','logout')}
@@ -437,6 +436,8 @@
       await app.hydrateProgress();
       render(restore);
       cloud?.sync?.({quiet:true}); // the screen is already up from the local copy
+      window.AllenSync?.bind?.({ api, cloud, refresh });
+      window.AllenSync?.auto?.('open');
     } catch(e) {
       state.content=null;
       if (e.status===401) {put('allenc.lastProfile','');app.gate();}
@@ -444,5 +445,8 @@
     } finally {hideSplash();}
   }
   Object.assign(app,{header,empty,go,back,render,boot,refresh});
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') window.AllenSync?.auto?.('open');
+  });
   boot();
 })(window.StudyApp);

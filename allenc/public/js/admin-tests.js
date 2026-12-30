@@ -2,7 +2,7 @@
    date, marks, ranks, subject reports, topics, leaderboard, and the "Rank is being calculated" switch. */
 'use strict';
 (function () {
-  const F = window.AdminForm, C = window.AllenCatalog, { esc } = F;
+  const F = window.AdminForm, C = window.AllenCatalog, R = window.AllenResults, { esc } = F;
   const local = { tests: null, page: null, open: '', pane: 'basics', subject: 0, filter: 'all', dirty: false, auto: true, plus: 4, minus: 1 };
   const STATUS = [['attempted', 'Done'], ['missed', 'Missed'], ['upcoming', 'Upcoming']];
   const RANK = [['published', 'Show ranks'], ['calculating', 'Rank is being calculated'], ['hidden', 'Hide ranks']];
@@ -61,7 +61,33 @@
     }
     if (/^summary\.(correct|incorrect|unattempted)$/.test(path)) { fromCounts(t.summary); t.score = t.summary.correctMarks + t.summary.incorrectMarks; t.accuracy = pct(t.summary.correct, all(t.summary)); }
     if (rank) { const r = t.ranks[rank[1]]; r.percentile = C.percentile(r.rank, r.total); }
+    if (R && /(^score$|^summary\.|^subjects\.\d+\.(score|correct|incorrect|correctMarks|incorrectMarks)$)/.test(path)) {
+      if (t.sourceId && (!t.rankingMode || t.rankingMode === 'official')) t.rankingMode = 'cohort';
+      R.apply(t);
+    }
     you(t);
+  }
+
+  function rankingPanel(t, p) {
+    if (!t.sourceId && !t.rankEvidence?.length) return '';
+    const result = R?.calculate(t.score, t.rankEvidence?.[0]);
+    const evidence = t.rankEvidence?.[0];
+    const manual = t.rankingMode === 'manual';
+    return `<section class="result-rules">
+      <b>${t.localEdited ? 'Protected from sync. Edit anytime.' : 'Your marks, your control.'}</b>
+      <div class="result-ranking-status">${manual
+        ? '<strong>Manual ranks</strong><p>You control the rank values. They are not calculated from marks.</p>'
+        : result?.available
+          ? `<strong>Position ${result.rank}${result.rankEnd !== result.rank ? `–${result.rankEnd}` : ''} of ${result.total} · ${result.percentile} percentile</strong><p>Calculated from the complete supplied cohort, not an official reissued result.</p>`
+          : `<strong>Accurate rank unavailable</strong><p>${esc(result?.reason || 'Complete cohort data is needed. Your edited marks are still saved.')}</p>`}
+      </div>
+      <details><summary>Ranking source &amp; options</summary><div class="form-stack">
+        ${F.select('Ranking after a marks edit', `${p}.rankingMode`, t.rankingMode || 'cohort', [['cohort', 'Calculate from complete cohort'], ['manual', 'Enter ranks manually']])}
+        ${evidence ? `<small>${esc(evidence.label)} · ${evidence.buckets.reduce((n, b) => n + b.count, 0)} / ${evidence.total} scores · ${evidence.complete ? 'Complete' : 'Incomplete'} · ${esc(evidence.source === 'allen' ? 'API data' : 'Imported sample/data')}</small>` : ''}
+        <p>Saving an edit protects this test in Supabase from later API imports. You can keep editing it. Tied marks use a position range because official tie-break rules can differ.</p>
+        <div class="toolbar flush"><button type="button" class="btn btn-ghost btn-sm" data-do="cohort-import">Import score distribution</button><button type="button" class="btn btn-ghost btn-sm" data-do="cohort-recalculate">Recalculate</button></div>
+      </div></details>
+    </section>`;
   }
 
   /* --------------------------------------------------------------- list */
@@ -99,7 +125,7 @@
   }
 
   /* ------------------------------------------------------------- editor */
-  const scheme = () => `<div class="auto-box"><label class="switch-row"><span class="txt"><b>Work out marks, accuracy and percentile</b><small>Turn off to type every number yourself.</small></span><span class="switch"><input type="checkbox" data-do="auto" ${local.auto ? 'checked' : ''} aria-label="Work out marks, accuracy and percentile"/><span></span></span></label>
+  const scheme = () => `<div class="auto-box"><label class="switch-row"><span class="txt"><b>Calculate from answer counts</b><small>Counts update marks and accuracy. Cohort ranking is controlled separately.</small></span><span class="switch"><input type="checkbox" data-do="auto" ${local.auto ? 'checked' : ''} aria-label="Calculate from answer counts"/><span></span></span></label>
     <label>Correct +<input class="input" type="number" min="0" step="any" data-do="plus" value="${local.plus}"/></label><label>Incorrect −<input class="input" type="number" min="0" step="any" data-do="minus" value="${local.minus}"/></label></div>`;
   const tools = (kind, i, extra = '') => `<div class="row-tools">${extra}<button type="button" class="icon-only" data-do="up-${kind}" data-n="${i}" aria-label="Move up">↑</button><button type="button" class="icon-only" data-do="down-${kind}" data-n="${i}" aria-label="Move down">↓</button><button type="button" class="btn btn-danger btn-sm" data-do="del-${kind}" data-n="${i}">Remove</button></div>`;
   const PANE = {
@@ -108,14 +134,15 @@
       <div class="field-row">${F.text('Date on the card', `${p}.dateLabel`, t.dateLabel, { max: 24, hint: 'Filled from the date. Change it only for a special label.' })}${F.text('Date on the result', `${p}.fullDate`, t.fullDate, { max: 40 })}</div>
       <div class="field-row">${F.select('Mode', `${p}.mode`, t.mode, [...new Set(['Offline', 'Online', t.mode])].map(m => [m, m]))}${F.text('Paper label', `${p}.paperType`, t.paperType, { max: 32 })}</div>
       <div class="field-row">${F.toggle('Results are out', `${p}.resultsOut`, t.resultsOut, 'Off shows “Result awaited” and hides the marks.')}${F.toggle('Show to students', `${p}.visible`, t.visible)}</div>
+      ${t.sourceId ? `<div class="allen-test-meta"><span>From ALLEN${t.localEdited ? ' · Edited locally (ALLEN sync will skip this test)' : ' · Following ALLEN updates until edited'}</span><button type="button" class="btn btn-ghost btn-sm" data-do="allen-reset">Reset to ALLEN data</button></div>` : ''}
       ${F.text('Green strip text', `${p}.stripText`, t.stripText, { max: 48, ph: 'Results are out' })}
       ${F.area('Syllabus', `${p}.syllabus`, t.syllabus, { rows: 4, max: 1500, hint: 'Write “Physics: topics • Chemistry: topics”. Each • starts a new subject.' })}
       ${F.file('Solution file', `${p}.solutionUrl`, t.solutionUrl, { accept: 'pdf' })}${F.file('Answer key (missed test)', `${p}.answerKeyUrl`, t.answerKeyUrl, { accept: 'pdf', hint: 'Uses the solution file when empty.' })}`,
-    marks: (t, p) => `${scheme()}<div class="field-row-3">${F.number('Marks scored', `${p}.score`, t.score)}${F.number('Out of', `${p}.maxScore`, t.maxScore, { min: 1 })}${F.number('Class average', `${p}.classAvg`, t.classAvg)}</div>
+    marks: (t, p) => `<div class="field-row-3">${F.number('Marks scored', `${p}.score`, t.score)}${F.number('Out of', `${p}.maxScore`, t.maxScore, { min: 1 })}${F.number('Class average', `${p}.classAvg`, t.classAvg)}</div>${rankingPanel(t, p)}<details class="marking-details"><summary>Marking scheme &amp; answer counts</summary>${scheme()}
       <div class="field-row-3">${F.number('Correct', `${p}.summary.correct`, t.summary.correct, { min: 0 })}${F.number('Incorrect', `${p}.summary.incorrect`, t.summary.incorrect, { min: 0 })}${F.number('Unattempted', `${p}.summary.unattempted`, t.summary.unattempted, { min: 0 })}</div>
       <div class="field-row-3">${F.number('Marks from correct', `${p}.summary.correctMarks`, t.summary.correctMarks)}${F.number('Marks lost', `${p}.summary.incorrectMarks`, t.summary.incorrectMarks)}${F.number('Answered correctly (%)', `${p}.accuracy`, t.accuracy, { min: 0, max: 100 })}</div>
-      ${t.subjects.length ? '<button type="button" class="btn btn-ghost" data-do="sum">Add up the subject reports</button>' : ''}`,
-    ranks: (t, p) => `<fieldset class="choice"><legend>What students see</legend>${RANK.map(([id, label]) => `<label class="${t.rankStatus === id ? 'on' : ''}"><input type="radio" name="rank-status" value="${id}" data-do="rank-status" ${t.rankStatus === id ? 'checked' : ''}/><span><b>${label}</b><small>${{ published: 'Rank cards, subject ranks and the leaderboard.', calculating: 'Only this message, in place of every rank.', hidden: 'Marks only. No rank anywhere.' }[id]}</small></span></label>`).join('')}</fieldset>
+      ${t.subjects.length ? '<button type="button" class="btn btn-ghost" data-do="sum">Add up the subject reports</button>' : ''}</details>`,
+    ranks: (t, p) => `${rankingPanel(t, p)}<fieldset class="choice"><legend>What students see</legend>${RANK.map(([id, label]) => `<label class="${t.rankStatus === id ? 'on' : ''}"><input type="radio" name="rank-status" value="${id}" data-do="rank-status" ${t.rankStatus === id ? 'checked' : ''}/><span><b>${label}</b><small>${{ published: 'Rank cards, subject ranks and the leaderboard.', calculating: 'Only this message, in place of every rank.', hidden: 'Marks only. No rank anywhere.' }[id]}</small></span></label>`).join('')}</fieldset>
       ${t.rankStatus === 'calculating' ? F.text('Message', `${p}.rankMessage`, t.rankMessage, { max: 120, ph: C.labelText['rank.calculating'] }) : ''}
       ${scheme()}<div class="rows">${t.ranks.map((r, i) => `<div class="line-card"><div class="rank-grid">${F.text('Card', `${p}.ranks.${i}.label`, r.label, { max: 32 })}${F.number('Rank', `${p}.ranks.${i}.rank`, r.rank, { min: 0 })}${F.number('Out of', `${p}.ranks.${i}.total`, r.total, { min: 0 })}${F.text('Percentile', `${p}.ranks.${i}.percentile`, r.percentile, { max: 8 })}</div>${tools('rank', i, `<label class="check-option"><input type="checkbox" data-p="${p}.ranks.${i}.pending" ${r.pending ? 'checked' : ''}/>Only this rank is being calculated</label>`)}</div>`).join('') || '<p class="page-note">No rank cards yet.</p>'}</div>
       <div class="toolbar flush"><button type="button" class="btn btn-ghost" data-do="add-rank">Add rank card</button>${t.ranks.length ? '' : '<button type="button" class="btn btn-ghost" data-do="std-ranks">Add the 5 standard cards</button>'}</div>`,
@@ -159,6 +186,8 @@
     if (!local.dirty || !local.tests) {
       const ws = C.read(data.settings.workspace);
       local.tests = F.clone(ws.testsCatalog);
+      local.tests.forEach(t => { if (t.sourceId && ws.allenEvidence?.[t.sourceId]?.length) t.rankEvidence = F.clone(ws.allenEvidence[t.sourceId]); });
+      local.pristine = F.clone(local.tests);
       local.page = F.clone({ homeTestTab: ws.homeTestTab, testSections: ws.testSections, mockExams: ws.mockExams, pyqPapers: ws.pyqPapers, pyqFiles: ws.pyqFiles, improvementCard: ws.improvementCard });
     }
     let root;
@@ -174,6 +203,15 @@
         const m = /^tests\.(\d+)\.(.+)$/.exec(path);
         if (!m) return;
         const t = local.tests[m[1]], key = m[2];
+        R?.markEdited(t);
+        if (t.sourceId && /(^score$|^summary\.|^subjects\.\d+\.score$)/.test(key) && (!t.rankingMode || t.rankingMode === 'official')) t.rankingMode = 'cohort';
+        if (/^ranks\.\d+\.(rank|total|percentile)$/.test(key)) t.rankingMode = 'manual';
+        const changedSubject = /^subjects\.(\d+)\.(score|correct|incorrect|correctMarks|incorrectMarks)$/.exec(key);
+        if (t.sourceId && changedSubject) {
+          const subject = t.subjects[changedSubject[1]];
+          subject.rank = 0; subject.percentile = ''; subject.ranks = [];
+        }
+        if (key === 'rankingMode') { R?.apply(t); return draw(); }
         if (i < 0) {
           // Quick edit: cards holding the same main rank move together with it.
           const r = /^ranks\.0\.(rank|total)$/.exec(key);
@@ -184,6 +222,11 @@
         F.sync(root, local);
         const pane = root.querySelector('#preview');
         if (pane) pane.innerHTML = preview(t);
+        const info = root.querySelector('.result-ranking-status');
+        if (info && /^score$|^summary\.|^subjects\./.test(key)) {
+          const box = document.createElement('div'); box.innerHTML = rankingPanel(t, `tests.${m[1]}`);
+          info.innerHTML = box.querySelector('.result-ranking-status').innerHTML;
+        }
       });
       if (i < 0) local.tests.forEach(t => { const [a] = t.ranks; t.ranks.forEach(x => Object.defineProperty(x, 'linked', { value: x.rank === a.rank && x.total === a.total, configurable: true, writable: true })); if (!a) t.ranks.push({ label: RANK_CARDS[0], rank: 0, total: 0, percentile: '' }); });
     }
@@ -199,8 +242,38 @@
       tests.forEach(t => { if (t.ranks.length === 1 && !t.ranks[0].rank && !t.ranks[0].total && !t.ranks[0].pending) t.ranks = []; });
       return { testsCatalog: tests, ...local.page };
     };
+    function stampEdited(tests) {
+      const strip = t => {
+        const copy = F.clone(t);
+        delete copy.localEdited;
+        delete copy.editedAt;
+        delete copy.allenReset;
+        delete copy.editRevision;
+        if (copy.ranks?.length === 1 && !copy.ranks[0].rank && !copy.ranks[0].total && !copy.ranks[0].pending) copy.ranks = [];
+        return JSON.stringify(copy);
+      };
+      const before = new Map((local.pristine || []).map(t => [t.id, strip(t)]));
+      const now = new Date().toISOString();
+      tests.forEach(t => {
+        if (t.allenReset) { t.localEdited = false; delete t.editedAt; delete t.allenReset; return; }
+        if (!before.has(t.id) || before.get(t.id) !== strip(t)) {
+          if (R) R.markEdited(t, now);
+          else { t.localEdited = true; t.editedAt = now; }
+        }
+      });
+    }
     async function save(message = 'Tests saved') {
-      try { local.dirty = false; await saveWorkspace(ready(), message); return true; }
+      try {
+        const out = ready();
+        const bad = out.testsCatalog.find(t => !Number.isFinite(Number(t.score)) || Number(t.score) > Number(t.maxScore));
+        if (bad) throw new Error(`${bad.title}: marks must not exceed the maximum.`);
+        stampEdited(out.testsCatalog);
+        out.testsCatalog.forEach(t => { if (t.rankingMode === 'cohort') R?.apply(t); });
+        local.dirty = false;
+        await saveWorkspace(out, message);
+        local.pristine = F.clone(out.testsCatalog);
+        return true;
+      }
       catch (error) { local.dirty = true; unsaved(true); toast(error.message, 'error'); return false; }
     }
     function addForm() {
@@ -276,6 +349,19 @@
       const [verb, kind] = d.do.split('-'), rows = { rank: t?.ranks, subject: t?.subjects, leader: t?.leaderboard, topic: s?.[d.kind] }[kind];
       switch (d.do) {
         case 'save': return save();
+        case 'cohort-recalculate': return edit(() => { R?.markEdited(t); t.rankingMode = 'cohort'; R?.apply(t); });
+        case 'cohort-import': return openSheet({
+          title: 'Import the complete cohort', subtitle: 'Scores for this exact test, not a top-N leaderboard.', submitLabel: 'Validate & use distribution',
+          body: `<p class="page-note">Paste JSON with total, complete, includesSelf, originalScore and buckets (score/count). If incomplete or inconsistent, the app will not claim an accurate rank.</p><div class="field"><label for="cohort-json">Score distribution JSON</label><textarea class="textarea mono" id="cohort-json" name="distribution" rows="9" required></textarea></div>`,
+          onSubmit: async form => {
+            let raw; try { raw = JSON.parse(form.get('distribution')); } catch { throw new Error('Enter valid JSON.'); }
+            if (raw.testId && raw.testId !== (t.sourceId || t.id)) throw new Error('This cohort is for a different test. Import the scores for this test only.');
+            const e = R.cleanEvidence({ ...raw, source: 'imported', testId: t.sourceId || t.id, fetchedAt: new Date().toISOString() });
+            const result = R.calculate(t.score, e);
+            if (!result.available) throw new Error(result.reason);
+            t.rankEvidence = [e]; t.rankingMode = 'cohort'; R.markEdited(t); R.apply(t); dirty(); draw();
+          },
+        });
         case 'discard': local.dirty = false; local.tests = null; unsaved(false); return window.AdminTests(content, kit);
         case 'filter': local.filter = d.id; return draw();
         case 'pane': local.pane = d.id; return draw();
@@ -291,6 +377,15 @@
         case 'sort': return edit(byDate);
         case 'dup': return edit(() => local.tests.splice(i + 1, 0, { ...F.clone(t), id: F.uid('test') }));
         case 'del': if (!confirm(`Delete ${t.title}, ${t.dateLabel}?`)) return; return edit(() => local.tests.splice(i, 1));
+        case 'allen-reset': {
+          if (!t.allenSnapshot) return toast('No original ALLEN snapshot saved for this test.', 'error');
+          if (!confirm('Reset this test back to ALLEN data? Your local edits will be replaced.')) return;
+          return edit(() => {
+            const snap = F.clone(t.allenSnapshot);
+            Object.assign(t, snap, { id: t.id, sourceId: t.sourceId || snap.sourceId || '', localEdited: false, allenSnapshot: snap, allenReset: true, syncResetAt: new Date().toISOString(), rankingMode: 'official' });
+            delete t.editedAt;
+          });
+        }
         case 'up': return edit(() => F.move(local.tests, i, -1));
         case 'down': return edit(() => F.move(local.tests, i, 1));
         case 'sum': return edit(() => { totals(t); you(t); });

@@ -36,6 +36,16 @@ const freePort = () => new Promise((done) => { const s = net.createServer(); s.l
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
     await context.addInitScript((t) => { try { if (!localStorage.getItem('allenc.theme')) localStorage.setItem('allenc.theme', t); } catch { /* not ready */ } }, theme);
     const page = await context.newPage();
+    // Poll with CDP evaluation: waitForFunction uses eval, which the shipped CSP correctly forbids.
+    page.waitForCondition = async (predicate, arg = null, options = {}) => {
+      const deadline = Date.now() + (options.timeout || 15000);
+      while (Date.now() < deadline) {
+        try { if (await page.evaluate(predicate, arg)) return; } catch { /* wait for replacement DOM */ }
+        await page.waitForTimeout(80);
+      }
+      throw new Error('Timed out waiting for browser condition: ' + String(predicate));
+    };
+
     page.on('console', (m) => { if (m.type() === 'error' && !page.expectErrors) problems.push(`${name}: ${m.text()} ${m.location().url}`); });
     page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
     page.on('response', (r) => { if (r.status() === 404 && !page.expectErrors) problems.push(`${name}: 404 ${r.url()}`); });
@@ -46,7 +56,7 @@ const freePort = () => new Promise((done) => { const s = net.createServer(); s.l
       if (shots) await page.screenshot({ path: path.join(shots, `${theme}-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`) });
     };
     page.go = async (hash) => { await page.evaluate((h) => { window.StudyApp.closeSheet(); location.hash = h; }, hash); await page.waitForTimeout(420); };
-    page.synced = () => page.waitForFunction(() => window.AllenCloud.status().state === 'synced', null, { timeout: 15000 });
+    page.synced = () => page.waitForCondition(() => window.AllenCloud.status().state === 'synced', null, { timeout: 15000 });
     page.saved = async () => { await page.evaluate(() => window.AllenCloud.sync()); await page.evaluate(() => window.AllenCloud.filesDone()); };
     return page;
   }
@@ -64,13 +74,13 @@ const freePort = () => new Promise((done) => { const s = net.createServer(); s.l
     await one.look('sign in');
     await one.click('[data-acct=code]'); await one.look('sign in with code');
     one.expectErrors = true;
-    await one.fill('[name=email]', owner.email); await one.fill('[name=password]', 'not-the-password'); await one.click('#account-form [type=submit]'); await one.waitForFunction(() => document.querySelector('.gate .error').textContent);
+    await one.fill('[name=email]', owner.email); await one.fill('[name=password]', 'not-the-password'); await one.click('#account-form [type=submit]'); await one.waitForCondition(() => document.querySelector('.gate .error').textContent);
     check(`${theme}: ALNC-2026 refuses a wrong password`, /incorrect/i.test(await one.textContent('.gate .error')));
     one.expectErrors = false;
     await one.fill('[name=password]', owner.password); await one.click('#account-form [type=submit]'); await one.waitForSelector('.qa-grid', { timeout: 20000 });
     check(`${theme}: ALNC-2026 opens Home with the whole library`, await one.evaluate(() => { const s = window.StudyApp.state; return s.ui.name === 'Sujal Chobe' && s.ui.testsCatalog.length === 5 && s.content.chapters.length === 60; }));
     await one.waitForTimeout(600); await one.look('sujal home');
-    await one.go('#/profile'); check(`${theme}: Profile shows Sujal Chobe and Synced`, /Sujal Chobe/.test(await one.textContent('#view')) && /Synced/.test(await one.textContent('[data-sync]'))); await one.look('sujal profile');
+    await one.go('#/profile'); check(`${theme}: Profile shows Sujal Chobe and no sync status`, /Sujal Chobe/.test(await one.textContent('#view')) && await one.locator('[data-sync]').count() === 0); await one.look('sujal profile');
     await one.go('#/personal-details'); check(`${theme}: his batches are there`, /CSJN-36-CSJNS-MMB-1/.test(await one.textContent('#view')));
     await one.go('#/settings'); await one.look('settings with account');
     await one.click('[data-action=admin]'); await one.waitForSelector('.sidebar');
@@ -104,15 +114,15 @@ const freePort = () => new Promise((done) => { const s = net.createServer(); s.l
     await one.click('.save-bar [data-do=save]'); await one.waitForSelector('.import-report.done'); check(`${theme}: Quick fill saves in one go`, /3 tests/.test(await one.textContent('.import-report.done')), await one.textContent('.import-report.done'));
 
     await one.click('.side-btn[data-tab=tests]'); await one.waitForSelector('.test-row'); await one.locator('.test-row').first().locator('[data-p$=".title"], [data-p$=".date"]').first().waitFor();
-    await one.locator('.test-row', { hasText: 'MAJOR TEST' }).locator('[data-p$=".score"]').fill('222'); await one.click('.save-bar [data-do=save]'); await one.waitForFunction(() => /saved/i.test(document.getElementById('toast').textContent));
+    await one.locator('.test-row', { hasText: 'MAJOR TEST' }).locator('[data-p$=".score"]').fill('222'); await one.click('.save-bar [data-do=save]'); await one.waitForCondition(() => /saved/i.test(document.getElementById('toast').textContent));
     await one.click('.side-btn[data-tab=schedule]'); await one.waitForSelector('.week-days'); await one.look('admin schedule');
-    await one.click('[data-p="table.0.faculty"]'); await one.fill('[data-p="table.0.faculty"]', 'Dr. Meera Joshi'); await one.click('.save-bar [data-do=save]'); await one.waitForFunction(() => /Timetable saved/.test(document.getElementById('toast').textContent));
+    await one.click('[data-p="table.0.faculty"]'); await one.fill('[data-p="table.0.faculty"]', 'Dr. Meera Joshi'); await one.click('.save-bar [data-do=save]'); await one.waitForCondition(() => /Timetable saved/.test(document.getElementById('toast').textContent));
     await one.click('.side-btn[data-tab=lectures]'); await one.waitForSelector('[data-lecture-row]');
     const card = one.locator('[data-lecture-row]').first(), id = await card.getAttribute('data-lecture-row');
     check(`${theme}: every lecture card has its own Upload image button`, await one.locator('.image-tools input[type=file]').count() === await one.locator('[data-lecture-row]').count());
     await one.fill('#lecture-search', 'motion in a straight'); await one.waitForTimeout(200); await one.look('admin lecture cards');
     const target = await one.locator('[data-lecture-row]').first().getAttribute('data-lecture-row');
-    await one.locator('[data-lecture-image]').first().setInputFiles(path.join(APP, 'public/assets/img/icon-192.png')); await one.waitForFunction(() => /image updated/i.test(document.getElementById('toast').textContent));
+    await one.locator('[data-lecture-image]').first().setInputFiles(path.join(APP, 'public/assets/img/icon-192.png')); await one.waitForCondition(() => /image updated/i.test(document.getElementById('toast').textContent));
     const picture = await one.locator(`[data-lecture-row="${target}"] .thumb-mini img`).getAttribute('src');
     check(`${theme}: one tap uploads and saves the picture`, /^\/uploads\/.+\.png$/.test(picture) && await one.evaluate((u) => fetch(u).then((r) => r.ok), picture), [id, picture]); await one.waitForTimeout(300); await one.look('admin lecture card with image');
     await one.click('.side-btn[data-tab=settings]'); await one.waitForSelector('#pin-form'); await one.look('admin account settings');
@@ -130,13 +140,13 @@ const freePort = () => new Promise((done) => { const s = net.createServer(); s.l
     await two.evaluate(() => window.scrollTo(0, 0));
     const finger = await two.context().newCDPSession(two), touch = (type, y) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 60, y }] });
     await touch('touchStart', 330); for (let y = 350; y <= 560; y += 15) { await touch('touchMove', y); await two.waitForTimeout(12); } await touch('touchEnd');
-    await two.waitForFunction(() => /66Qs/.test(document.querySelector('.hero')?.textContent), null, { timeout: 8000 }).catch(() => {});
+    await two.waitForCondition(() => /66Qs/.test(document.querySelector('.hero')?.textContent), null, { timeout: 8000 }).catch(() => {});
     check(`${theme}: pulling down brings in the other device’s edit`, /Practice 66Qs/.test(await two.textContent('.hero')), await two.textContent('.hero'));
     await two.go('#/break'); await two.look('second device break'); await two.click('[data-action=wb-help]'); await two.waitForTimeout(350); check(`${theme}: Professional help offers real numbers`, await two.locator('#sheet a[href^="tel:"]').count() === 2); await two.look('professional help'); await two.evaluate(() => window.StudyApp.closeSheet()); await two.go('#/tests'); await two.look('second device tests');
 
     two.expectErrors = true; await two.context().route(`${cloudUrl}/**`, (route) => route.abort());
     await two.evaluate(() => window.StudyApp.post('/api/admin/settings', { workspace: { goal: 88 } })); await two.evaluate(() => window.AllenCloud.sync()); await two.go('#/profile');
-    check(`${theme}: offline edits are saved with a clear status`, /Offline — saved locally, will sync when online/.test(await two.textContent('[data-sync]')) && await two.evaluate(() => window.StudyApp.api('/api/content').then((c) => JSON.parse(c.settings.workspace).goal)) === 88); await two.look('offline status');
+    check(`${theme}: offline edits are saved with a clear status`, await two.evaluate(() => window.AllenCloud.status().text === 'Offline — saved locally, will sync when online') && await two.evaluate(() => window.StudyApp.api('/api/content').then((c) => JSON.parse(c.settings.workspace).goal)) === 88); await two.look('offline status');
     await two.context().unroute(`${cloudUrl}/**`); two.expectErrors = false; await two.saved(); await one.saved();
     check(`${theme}: and arrive on the first device once online`, await one.evaluate(() => fetch('/api/content', { headers: window.AllenCloud.headers() }).then((r) => r.json()).then((c) => JSON.parse(c.settings.workspace).goal)) === 88);
     await one.context().close(); await two.context().close();

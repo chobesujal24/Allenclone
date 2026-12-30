@@ -82,7 +82,7 @@ module.exports = async function runCloudSync(check) {
   w.location.hash = '#/profile'; await sleep(150);
   check('ALNC-2026 loads the full Sujal Chobe library', text(w).includes('Sujal Chobe') && w.StudyApp.state.ui.testsCatalog.length === 5 && w.StudyApp.state.ui.personalDetails.batches.length === 2 && w.StudyApp.state.content.chapters.length === 60);
   check('and stores it in the cloud', workspace(rowOf('sujal@mail.test')).name === 'Sujal Chobe' && rowOf('sujal@mail.test').payload.lectures.length === 19 && rowOf('sujal@mail.test').is_default_owner);
-  check('the profile shows a sync status', w.document.querySelector('[data-sync]').textContent === 'Synced', w.document.querySelector('[data-sync]').textContent);
+  check('the profile shows no sync status, dot or wording', !w.document.querySelector('[data-sync]') && !w.document.querySelector('.sync-row') && !/Synced|Syncing|Saved locally/i.test(text(w)));
 
   let v = await two.open();
   fill(v, { login: 'sujal@mail.test', password: 'sujal-pass-1' }); submit(v, 'account-form');
@@ -95,6 +95,26 @@ module.exports = async function runCloudSync(check) {
   check('an Admin save reaches Supabase by itself', true);
   await v.AllenCloud.sync(); await two.until(() => v.StudyApp.state.ui.testsCatalog[0].title === 'EDITED ON PHONE ONE', 'phone two to update');
   check('and appears on the other phone', true);
+
+  /* A protected edit lives in the real mocked Supabase workspace, not only this device. */
+  let protectedRows = A.parse((await one.call(admin, '/api/admin/data')).settings.workspace).testsCatalog;
+  protectedRows[1] = { ...protectedRows[1], sourceId: 'SHARED-EDIT', localEdited: false, score: 40 };
+  await adminApi(admin, '/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: { testsCatalog: protectedRows } }) });
+  await admin.AllenCloud.sync(); await v.AllenCloud.sync();
+  const staleRows = A.parse((await two.call(v, '/api/admin/data')).settings.workspace).testsCatalog;
+  protectedRows = A.parse((await one.call(admin, '/api/admin/data')).settings.workspace).testsCatalog;
+  protectedRows[1] = { ...protectedRows[1], score: 111, localEdited: true, editedAt: '2027-02-01T10:00:00.000Z' };
+  await adminApi(admin, '/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: { testsCatalog: protectedRows } }) });
+  await admin.AllenCloud.sync();
+  staleRows[1] = { ...staleRows[1], score: 17, localEdited: false };
+  await v.StudyApp.post('/api/admin/settings', { importSource: 'allen', workspace: { testsCatalog: staleRows } });
+  await v.AllenCloud.sync(); await admin.AllenCloud.sync();
+  check('Supabase keeps manual edit when another device uploads a stale API score', workspace(rowOf('sujal@mail.test')).testsCatalog[1].score === 111 && workspace(rowOf('sujal@mail.test')).testsCatalog[1].localEdited === true);
+  let secondEdit = A.parse((await two.call(v, '/api/admin/data')).settings.workspace).testsCatalog;
+  secondEdit[1] = { ...secondEdit[1], score: 222, localEdited: true, editedAt: '2027-02-01T10:01:00.000Z' };
+  await v.StudyApp.post('/api/admin/settings', { workspace: { testsCatalog: secondEdit } });
+  await v.AllenCloud.sync(); await admin.AllenCloud.sync();
+  check('a later manual edit on the other device can change the protected score again', workspace(rowOf('sujal@mail.test')).testsCatalog[1].score === 222 && A.parse((await one.call(admin, '/api/admin/data')).settings.workspace).testsCatalog[1].score === 222);
 
   console.log('\nOffline and at the same time');
   one.online = false;

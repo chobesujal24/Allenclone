@@ -29,14 +29,25 @@
       <p role="alert" class="error"></p><button class="primary" type="submit">I’ve confirmed, sign in</button><button type="button" class="acct-code" data-acct="resend">Send the email again</button>`;
   const needsEmail = () => { const v = form.login.trim(); return Boolean(v) && !v.includes('@') && core.isDefaultCode(v) && !cloud.emailFor(v); };
 
+  const flowInfo = (isCreate) => isCreate
+    ? `<div class="acct-flow">
+        <p class="acct-flow-title">How your account works</p>
+        <ol>
+          <li><b>Step 1 — Supabase account (required).</b> Saves your private library across devices and unlocks your own Admin Panel.</li>
+          <li><b>Step 2 — ALLEN Sync (optional).</b> After signing in, open <b>Admin → ALLEN Sync</b> if you want to import classes, tests &amp; notices.</li>
+        </ol>
+      </div>`
+    : `<div class="acct-flow acct-flow--compact">
+        <p><b>New here?</b> Tap <b>Create Account</b> above. <b>Supabase</b> is required and keeps your account. <b>ALLEN Sync</b> is optional later in <b>Admin → ALLEN Sync</b>.</p>
+      </div>`;
   function gate(message = '') {
     view.classList.remove('has-nav');
     state.page = 'gate';
     document.documentElement.dataset.page = 'gate';
     view.innerHTML = `<section class="gate acct ${shown ? 'still' : ''}"><form id="account-form" novalidate>
-      <img alt="" width="66" height="66" src="/assets/img/allen-round.png"/><h1>${esc(state.session?.appName || 'ALLEN')}</h1><p>${esc(state.session?.tagline || 'Learn. Practice. Succeed.')}</p>
+      <img alt="" width="66" height="66" src="/assets/img/allen-round.png"/><h1 class="login-wordmark"><img src="/assets/ui/allen-wordmark.svg" alt="ALLEN" width="90" height="24"></h1><p>${esc(state.session?.tagline || 'Learn. Practice. Succeed.')}</p>
       ${form.waiting ? '' : `<div class="acct-tabs" role="tablist" style="--i:${form.tab === 'in' ? 0 : 1}"><button type="button" role="tab" data-acct="in" aria-selected="${form.tab === 'in'}">Sign In</button><button type="button" role="tab" data-acct="up" aria-selected="${form.tab === 'up'}">Create Account</button></div>`}
-      ${form.waiting ? confirm() : form.tab === 'in' ? signIn() : create()}</form></section>`;
+      ${form.waiting ? confirm() : form.tab === 'in' ? signIn() : create()}${form.waiting ? '' : flowInfo(form.tab === 'up')}</form></section>`;
     shown = true;
     const box = view.querySelector('form'), error = box.querySelector('.error');
     error.textContent = message;
@@ -98,14 +109,13 @@
   }
   app.setupCard = () => (isNew() ? `<section class="setup-card"><header><h2>Set up your library</h2><button class="icon-button" data-action="setup-hide" aria-label="Hide setup">${icon('ui-close')}</button></header><div class="setup-choices">${choices()}</div></section>` : '');
 
-  /* ---------------------------------------------------------- sync status */
-  const words = () => { const s = cloud.status(); return s.text || 'Saved on this device'; };
-  app.syncRow = () => `<button class="sync-row" data-action="sync-now" data-sync data-state="${cloud.status().state}"><i></i><span>${esc(words())}</span></button>`;
+  /* ------------------------------------------------------------- account info
+     Student screens never show sync status, sync dots, lock icons or ALLEN state.
+     All sync controls live exclusively inside the Admin Panel. */
   app.accountRows = () => {
     const me = state.session?.account || {};
-    return `<h2>Account and sync</h2><div class="set-row plain"><span>Signed in as<small>${esc(me.email || '')}</small></span></div>${me.code ? `<div class="set-row plain"><span>Account code<small>${esc(me.code)}</small></span></div>` : ''}${app.syncRow()}`;
+    return `<h2>Account</h2><div class="set-row plain"><span>Signed in as<small>${esc(me.email || '')}</small></span></div>${me.code ? `<div class="set-row plain"><span>Account code<small>${esc(me.code)}</small></span></div>` : ''}`;
   };
-  function paint() { document.querySelectorAll('[data-sync]').forEach(el => { el.dataset.state = cloud.status().state; el.querySelector('span').textContent = words(); }); }
 
   /* Everyone runs their own library, so there is no course owner to pass a request on to. These
      sheets must never suggest that someone was told: they say who to call instead. */
@@ -122,7 +132,6 @@
       case 'setup-fill': return location.assign(`${adminPage}?setup=fill`);
       case 'setup-import': return location.assign(`${adminPage}?setup=import`);
       case 'setup-hide': await post('/api/admin/settings', { workspace: { onboarding: '' } }); return app.refresh({ force: true });
-      case 'sync-now': { const ok = await cloud.sync(); if (ok) await app.refresh({ force: true }); return toast(words()); }
       case 'wb-help': return support('Professional help', 'This app can’t arrange a call for you. Talk to someone directly: your mentor, a parent or a teacher you trust.');
       case 'wb-friend': return support('Help a friend', 'Tell an adult who can step in: a parent, a teacher or your mentor. If your friend may be in danger, do it now.');
       case 'logout-all-yes': closeSheet(); await cloud.signOut({ everywhere: true }); return leave();
@@ -150,8 +159,6 @@
   app.leaveAccount = async () => { await cloud.signOut(); await leave(); };
 
   cloud.on((type, detail) => {
-    if (type === 'status') paint();
-    if (type === 'notice') toast(detail.message);
     if (type === 'change') app.refresh(detail).catch(() => {});
     if (type === 'signedout') leave().then(() => { const error = view.querySelector('.error'); if (error) error.textContent = detail.message; });
   });
@@ -193,7 +200,13 @@
     if (distance < RELEASE) return place(0);
     app.haptic?.('confirm');
     pull.classList.add('busy'); place(RELEASE);
-    try { await cloud.sync(); await app.refresh({ force: true }); toast(words()); } finally { pull.classList.remove('busy'); place(0); }
+    try {
+      await Promise.all([
+        cloud.sync({ quiet: true }).catch(() => {}),
+        window.AllenSync?.auto?.('pull')?.catch?.(() => {}),
+      ]);
+      await app.refresh({ force: true });
+    } finally { pull.classList.remove('busy'); place(0); }
   });
   window.addEventListener('touchcancel', () => { if (from) { from = null; place(0); } });
 })(window.StudyApp);

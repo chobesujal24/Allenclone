@@ -9,6 +9,9 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -464,6 +467,102 @@ final class Bridge {
                 webView.performHapticFeedback(effect, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
             }
         });
+    }
+
+    /* ------------------------------------------- optional ALLEN HTTP bridge */
+
+    /**
+     * CORS-free HTTPS request bridge using pure HttpURLConnection on a background thread.
+     * Strictly allowlists only https://api.allen-live.in and https://allen.in.
+     * Resolves asynchronously via window.__onAllenHttp(reqId, resultJson).
+     */
+    @JavascriptInterface
+    public String allenRequest(final String reqId, final String method, final String url,
+                               final String headersJson, final String body) {
+        if (!allenAllowed(url)) {
+            return "{\"error\":\"Only https://api.allen-live.in and https://allen.in can be called.\"}";
+        }
+        final String rawVerb = method == null || method.trim().isEmpty()
+                ? "GET" : method.trim().toUpperCase(Locale.ROOT);
+        final String verb = ("GET".equals(rawVerb) || "POST".equals(rawVerb) || "PUT".equals(rawVerb)
+                || "PATCH".equals(rawVerb) || "DELETE".equals(rawVerb)) ? rawVerb : "GET";
+        activity.runHttp(() -> {
+            JSONObject out = new JSONObject();
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setRequestMethod(verb);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                connection.setInstanceFollowRedirects(false);
+                JSONObject headers = headersJson == null || headersJson.trim().isEmpty()
+                        ? new JSONObject() : new JSONObject(headersJson);
+                java.util.Iterator<String> keys = headers.keys();
+                while (keys.hasNext()) {
+                    String name = keys.next().replace("\r", "").replace("\n", "").trim();
+                    String value = headers.optString(name, "").replace("\r", "").replace("\n", "").trim();
+                    if (!name.isEmpty() && !value.isEmpty()
+                            && !name.equalsIgnoreCase("host")
+                            && !name.equalsIgnoreCase("content-length")
+                            && !name.equalsIgnoreCase("connection")) {
+                        connection.setRequestProperty(name, value);
+                    }
+                }
+                if (body != null && !body.isEmpty() && !"GET".equals(verb) && !"HEAD".equals(verb)) {
+                    connection.setDoOutput(true);
+                    try (java.io.OutputStream stream = connection.getOutputStream()) {
+                        stream.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+                int status = connection.getResponseCode();
+                java.io.InputStream raw = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                if (raw != null) {
+                    byte[] chunk = new byte[8192];
+                    int read;
+                    while ((read = raw.read(chunk)) != -1 && bytes.size() < 2 * 1024 * 1024) {
+                        bytes.write(chunk, 0, read);
+                    }
+                    raw.close();
+                }
+                JSONObject respHeaders = new JSONObject();
+                for (java.util.Map.Entry<String, java.util.List<String>> entry : connection.getHeaderFields().entrySet()) {
+                    String key = entry.getKey();
+                    if (key == null || entry.getValue() == null || entry.getValue().isEmpty()) continue;
+                    String lower = key.toLowerCase(Locale.ROOT);
+                    if (lower.startsWith("x-") || lower.equals("sessionid") || lower.equals("content-type")) {
+                        respHeaders.put(key, entry.getValue().get(0));
+                    }
+                }
+                out.put("status", status);
+                out.put("headers", respHeaders);
+                out.put("body", new String(bytes.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception err) {
+                try {
+                    out.put("status", 0);
+                    out.put("error", err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage());
+                } catch (Exception ignored) { }
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            activity.postToPage("window.__onAllenHttp && window.__onAllenHttp("
+                    + JSONObject.quote(reqId == null ? "" : reqId) + ","
+                    + JSONObject.quote(out.toString()) + ");");
+        });
+        return "";
+    }
+
+    static boolean allenAllowed(String url) {
+        if (url == null) return false;
+        try {
+            URL parsed = new URL(url);
+            String host = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
+            return "https".equals(parsed.getProtocol())
+                    && (parsed.getPort() == -1 || parsed.getPort() == 443) && parsed.getUserInfo() == null
+                    && (host.equals("api.allen-live.in") || host.equals("allen.in"));
+        } catch (Exception err) {
+            return false;
+        }
     }
 
     @JavascriptInterface

@@ -1,0 +1,187 @@
+'use strict';
+/* Real HTTP mock for the API contract; pure math + merge + native/Node boundary checks.
+ * This is not an authenticated test of the private production ALLEN API. */
+const fs = require('fs'), path = require('path'), os = require('os'), http = require('http');
+const { spawn } = require('child_process');
+const { JSDOM } = require('jsdom');
+const R = require('../public/js/result-core');
+const C = require('../public/js/catalog');
+const A = require('../public/js/allen-adapter');
+const Account = require('../public/js/account-core');
+const ROOT = path.join(__dirname, '..');
+let passed = 0; const failures = [];
+function check(name, ok, info) { if (ok) { passed++; console.log('  PASS  ' + name); } else { failures.push(name); console.error('  FAIL  ' + name, info ?? ''); } }
+const clone = v => JSON.parse(JSON.stringify(v));
+const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: true, includesSelf: true, originalScore: 50, source: 'allen', buckets: [{ score: 100, count: 1 }, { score: 80, count: 2 }, { score: 50, count: 1 }, { score: 20, count: 1 }, { score: 0, count: 1 }] };
+
+(async () => {
+  console.log('\nALLEN contract, protected edits, and honest ranking');
+  check('top score has first position and 100th percentile', R.calculate(110, distribution).rank === 1 && R.calculate(110, distribution).percentile === 100);
+  let rank = R.calculate(90, distribution);
+  check('original own score is replaced, not counted twice', rank.rank === 2 && rank.total === 6 && rank.percentile === 83.3333333, rank);
+  rank = R.calculate(80, distribution);
+  check('ties report a range and the inclusive percentile', rank.rank === 2 && rank.rankEnd === 4 && rank.percentile === 83.3333333, rank);
+  check('lowest edited score has the last position', R.calculate(-10, distribution).rank === 6);
+  check('partial leaderboard never claims exact rank', !R.calculate(90, { ...distribution, complete: false }).available);
+  check('inconsistent participant count rejects completeness', !R.calculate(90, { ...distribution, total: 500 }).available);
+  check('missing own original score cannot count user twice', !R.calculate(90, { ...distribution, originalScore: null }).available);
+  check('peers-only cohorts correctly add the edited student', R.calculate(90, { ...distribution, includesSelf: false }).total === 7);
+  check('non-numeric marks are rejected', !R.calculate('not marks', distribution).available);
+  const large = { ...distribution, total: 25001, originalScore: 0, buckets: Array.from({ length: 25001 }, () => ({ score: 0, count: 1 })) };
+  check('a large complete cohort is aggregated before ranking, not truncated at 20000 participants', R.calculate(1, large).available && R.calculate(1, large).total === 25001);
+  const test = { id: 't1', sourceId: 'T-1', score: 90, maxScore: 100, rankingMode: 'cohort', rankEvidence: [distribution], localEdited: true };
+  R.apply(test); check('automatic ranking uses complete cohort', test.ranks[0].rank === 2);
+  test.score = 30; R.markEdited(test); R.apply(test);
+  check('a protected test can be edited and recalculated repeatedly', test.localEdited && test.score === 30 && test.ranks[0].rank === 4);
+  test.score = 110; R.markEdited(test); R.apply(test);
+  check('protection does not disable subsequent edits', test.editRevision === 2 && test.ranks[0].rank === 1);
+  const skewed = { editedAt: '2029-01-01T00:00:00.000Z', localEdited: true };
+  R.markEdited(skewed, '2027-01-01T00:00:00.000Z');
+  check('a device clock difference cannot make a known protected copy permanently uneditable', Date.parse(skewed.editedAt) > Date.parse('2029-01-01T00:00:00.000Z'));
+  const noData = { sourceId: 'T-X', score: 90, rankingMode: 'cohort', ranks: [{ rank: 1 }] };
+  R.apply(noData); check('old rank is not displayed for edited marks without data', noData.ranks.length === 0 && noData.rankStatus === 'calculating');
+  const wrongCohort = { id: 'other-test', score: 90, rankingMode: 'cohort', rankEvidence: [distribution] };
+  R.apply(wrongCohort); check('a cohort from a different test cannot create an accurate-looking rank', wrongCohort.ranks.length === 0 && /different test/.test(wrongCohort.rankNote));
+
+  check('missing score is not inferred from test title/date', A.num({ title: 'Test 7', date: '2027-01-01' }, ['score']) === null);
+  const parsed = A.test({ test_id: 'ZERO', title: 'Zero marks', date: '2027-01-01', status: 'completed', marks: 0, rank: 23, percentile: 44.5, totalStudents: 100, scoreDistribution: distribution });
+  check('zero is a real published score', parsed.score === 0 && parsed.resultsOut);
+  check('an explicit unpublished flag prevents publishing a placeholder zero', A.test({testId:'WAIT',title:'Awaited',status:'completed',score:0,resultsOut:false}).resultsOut === false);
+  check('exam calendar date is not shifted to the previous UTC day', A.test({testId:'DATE',title:'Exam date',examDate:'2027-02-01T00:00:00+05:30'}).date === '2027-02-01');
+  check('official rank, percentile and participants are imported directly', parsed.ranks[0].rank === 23 && parsed.ranks[0].percentile === '44.5' && parsed.ranks[0].total === 100);
+  check('unknown test shape does not create a fabricated test', A.test({ something: 'else' }) === null);
+  check('schedule payload wrappers are handled without matching unrelated arrays', A.rows({ payload: { classes: [{ id: 1 }] }, leaderboard: [{ id: 2 }] }, 'schedule').length === 1);
+  check('sensitive inspector fields are recursively redacted', A.redact({ data: { access_token: 'private', password: 'private', score: 10 } }).data.access_token === '[redacted]');
+  const saved = C.read({ testsCatalog: [test] });
+  check('catalogue roundtrip retains protection and complete cohort', saved.testsCatalog[0].localEdited && saved.testsCatalog[0].rankEvidence[0].total === 6);
+  const publicRow = JSON.parse(C.publish(saved)).testsCatalog[0];
+  check('student payload has no protection, tokens or cohort distribution', !('localEdited' in publicRow) && !('sourceId' in publicRow) && !('rankEvidence' in publicRow));
+
+  const baseRow = { id: 'shared', sourceId: 'SAME', title: 'Shared', date: '2027-01-01', score: 50, localEdited: false };
+  const manual = { ...baseRow, score: 90, localEdited: true, editedAt: '2027-01-01T12:01:00.000Z' };
+  const apiCopy = { ...baseRow, score: 60, localEdited: false };
+  const payload = t => ({ settings: { workspace: { testsCatalog: [t] } } });
+  let merged = Account.merge3(payload(baseRow), payload(apiCopy), payload(manual));
+  check('Supabase conflict prefers remote manual edit to stale API result', merged.settings.workspace.testsCatalog[0].score === 90);
+  merged = Account.merge3(payload(baseRow), payload(manual), payload(apiCopy));
+  check('Supabase conflict also protects local manual edit', merged.settings.workspace.testsCatalog[0].score === 90);
+  merged = Account.merge3(payload(manual), payload(manual), payload(apiCopy));
+  check('an unchanged protected branch also defeats a stale full-workspace write', merged.settings.workspace.testsCatalog[0].score === 90 && merged.settings.workspace.testsCatalog[0].localEdited);
+  const manual2 = { ...manual, score: 95, editedAt: '2027-01-01T12:02:00.000Z' };
+  merged = Account.merge3(payload(baseRow), payload(manual), payload(manual2));
+  check('later manual edits remain allowed across devices', merged.settings.workspace.testsCatalog[0].score === 95);
+  const backend = C.mergeImported(C.read({ testsCatalog: [manual] }), { testsCatalog: [apiCopy] });
+  check('backend import save refuses overwriting a protected row', backend.testsCatalog[0].score === 90);
+  check('ordinary manual save still changes a protected row', C.merge(backend, { testsCatalog: [manual2] }).testsCatalog[0].score === 95);
+
+  const seen = [];
+  const upstream = http.createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    seen.push({ path: req.url, method: req.method, headers: req.headers, body });
+    const send = (status, value, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(value)); };
+    if (req.url.endsWith('/sendOtp')) return send(200, { data: { transactionId: 'tx-1' } });
+    if (req.url.endsWith('/verifyOtp')) return body.otp === '123456' ? send(200, { data: { sessionId: 's1' } }, { 'x-access-token': 'token-1', 'x-refresh-token': 'refresh-1' }) : send(401, { message: 'Wrong code' });
+    if (req.url.endsWith('/username')) return body.password === 'good-password' ? send(200, { data: { accessToken: 'token-form', refreshToken: 'refresh-form' } }) : send(401, { message: 'Wrong password' });
+    if (req.url.endsWith('/authenticate/refresh')) return req.headers['x-refresh-token'] === 'refresh-1' ? send(200, { data: { accessToken: 'token-2', refreshToken: 'refresh-2' } }) : send(401, {});
+    if (req.url === '/needs-refresh') return send(req.headers['x-access-token'] === 'token-2' ? 200 : 401, { data: [] });
+    if (req.headers['x-access-token'] === 'bad') return send(401, { message: 'Bad token' });
+    if (req.url === '/api/v1/tests/') return send(200, { data: { tests: [
+      { testId: 'T-1', title: 'Edited Test', date: '2027-01-01', marks: 50, maxMarks: 100, status: 'completed', rank: 4, totalStudents: 6, percentile: 50, scoreDistribution: distribution },
+      { testId: 'T-2', title: 'New Test', date: '2027-02-01', marks: 70, maxMarks: 100, status: 'completed', rank: 2, totalStudents: 6, percentile: 83.3 },
+    ] } });
+    if (req.url === '/api/v1/cal/') return send(200, { payload: { classes: [{ meetingId: 'M1', title: 'Physics live', subjectName: 'Physics', startTime: '2027-02-01T08:00:00Z', faculty: 'Faculty name' }] }, links: { next: '/api/v1/cal/next' } });
+    if (req.url === '/api/v1/active-learning/library') return send(200, { data: { subjects: [{ name: 'Physics', chapters: [{ id: 'c1', title: 'Kinematics' }] }] } });
+    if (req.url === '/inbox/v2/getMessages') return send(200, { messages: [{ title: 'Notice', body: 'Read this' }] });
+    return send(200, { data: [] });
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${upstream.address().port}`;
+  const dom = new JSDOM('<!doctype html>', { url: 'http://localhost/', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window; w.AllenCatalog = C; w.AllenAccount = Account; w.AllenResults = R; w.AllenAdapter = A;
+  w.AllenCloud = { user: { id: 'account_one' } };
+  w.eval(fs.readFileSync(path.join(ROOT, 'public/js/allen-sync.js'), 'utf8'));
+  const sync = w.AllenSync;
+  let doc = C.read({ blank: true, testsCatalog: [{ ...manual, id: 'local1', sourceId: 'T-1', title: 'Edited Test', maxScore: 100, rankEvidence: [distribution] }] });
+  const library = { subjects: [{ id: 'physics', name: 'Physics' }], lectures: [], chapters: [], announcements: [] };
+  let librarySyncs = 0;
+  const api = async (url, opts = {}) => {
+    const data = opts.body ? JSON.parse(opts.body) : {};
+    if (url === '/api/admin/allen/request') {
+      const u = new URL(data.url);
+      if (!sync.isAllowedUrl(u.href)) throw new Error('Not allowed');
+      const res = await fetch(origin + u.pathname + u.search, { method: data.method, headers: data.headers, body: data.body && data.method !== 'GET' ? data.body : undefined });
+      return { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() };
+    }
+    if (url === '/api/admin/data') return { ...clone(library), settings: { workspace: JSON.stringify(doc) } };
+    if (url === '/api/admin/settings') { doc = data.importSource === 'allen' ? C.mergeImported(doc, data.workspace) : C.merge(doc, data.workspace); return { ok: true }; }
+    if (url === '/api/admin/lectures') { const lecture = { ...data, id: 'l1' }; library.lectures.push(lecture); return { lecture }; }
+    if (url === '/api/admin/chapters') { library.chapters.push(data); return { ok: true }; }
+    if (url === '/api/admin/announcements') { library.announcements.push(data); return { ok: true }; }
+    throw new Error('Unexpected path ' + url);
+  };
+  sync.bind({ api, cloud: { sync: async () => { librarySyncs++; } } });
+  const sent = await sync.sendOtp('9876543210', '+91');
+  check('phone OTP flow sends specified payload', sent.transactionId === 'tx-1' && seen.at(-1).body.phone_number === '9876543210' && seen.at(-1).body.country_code === '+91');
+  const wrong = await sync.verifyOtp(sent.transactionId, '000000');
+  check('invalid OTP cannot connect', wrong.error && !sync.status().connected);
+  await sync.verifyOtp(sent.transactionId, '123456');
+  check('OTP verification saves scoped tokens', sync.status().connected && JSON.parse(w.localStorage.getItem('allen.auth.account_one.token')) === 'token-1');
+  check('OTP and password are not persisted', ![...Array(w.localStorage.length)].map((_, i) => w.localStorage.getItem(w.localStorage.key(i))).some(v => /123456|good-password/.test(v)));
+  const refreshed = await sync.authorized('GET', '/needs-refresh');
+  check('401 refresh retries with renewed access token', refreshed.status === 200 && JSON.parse(w.localStorage.getItem('allen.auth.account_one.token')) === 'token-2');
+  check('refresh request carries refresh header', seen.some(s => s.path.endsWith('/authenticate/refresh') && s.headers['x-refresh-token'] === 'refresh-1'));
+  const firstScope = sync.deviceId();
+  w.AllenCloud.user.id = 'account_two';
+  check('switching Supabase accounts isolates ALLEN tokens and device ID', !sync.status().connected && sync.deviceId() !== firstScope);
+  w.AllenCloud.user.id = 'account_one';
+  check('switching back recovers only that account connection', sync.status().connected);
+  sync.disconnect(); await sync.signInForm('FORM-1', 'good-password');
+  check('form ID flow uses the username endpoint', sync.status().connected && seen.at(-1).body.username === 'FORM-1');
+  const rejected = await sync.connectManually({ token: 'bad' });
+  check('invalid manual token does not replace valid credentials', rejected.error && JSON.parse(w.localStorage.getItem('allen.auth.account_one.token')) === 'token-form');
+  const beforeProtected = clone(doc.testsCatalog[0]);
+  const imported = await sync.run({ tests: true, schedule: true, chapters: true, notices: true });
+  check('sync preserves every field of the edited test', Account.same(beforeProtected, doc.testsCatalog.find(t => t.id === 'local1')));
+  check('sync still inserts new tests and official ranks', doc.testsCatalog.some(t => t.sourceId === 'T-2' && t.ranks[0].rank === 2));
+  check('new cohort evidence is stored separately from protected edits', doc.allenEvidence['T-1'][0].complete);
+  check('schedule subject mapping is explicit', library.lectures[0]?.subjectId === 'physics');
+  check('chapters are really imported, not just inspected', library.chapters[0]?.title === 'Kinematics');
+  check('notices import normally', library.announcements[0]?.title === 'Notice');
+  check('runtime coverage contains every configured endpoint', imported.coverage.length >= 10 && imported.coverage.every(c => c.status === 200));
+  check('pagination follows the URL supplied by the API rather than guessing', seen.some(c => c.path === '/api/v1/cal/next'));
+  check('successful local changes invoke Supabase synchronization', librarySyncs > 0);
+  check('automatic run is throttled after a manual run', (await sync.auto('open')).reason === 'cooldown');
+  const inspect = await sync.inspect('/api/v1/tests/');
+  check('data inspector returns an inspectable response', inspect.status === 200 && inspect.body.includes('Edited Test'));
+  check('inspector forbids credential-returning auth endpoints', (await sync.inspect('/api/v1/auth/verifyOtp')).status === 400);
+  for (const url of ['http://api.allen-live.in/x', 'https://api.allen-live.in.evil/x', 'https://allen.in@evil.test/x', 'https://allen.in:444/x', 'file:///etc/passwd']) check('allowlist rejects ' + url, !sync.isAllowedUrl(url));
+  check('required platform headers go to every upstream call', seen.every(s => s.headers['x-client-type'] === 'android' && s.headers['x-device-type'] === 'android' && s.headers['x-device-id']));
+  const java = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/allenc/study/Db.java'), 'utf8');
+  check('Android backups exclude both raw and native client-prefixed ALLEN keys', java.includes('!key.startsWith("allen.auth.")') && java.includes('!key.startsWith("client.allen.auth.")'));
+  const bridge = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/allenc/study/Bridge.java'), 'utf8');
+  check('Android HTTP bridge restricts host, protocol, userinfo, port and redirects', ['host.equals("api.allen-live.in")', 'host.equals("allen.in")', 'getPort() == 443', 'getUserInfo() == null', 'setInstanceFollowRedirects(false)'].every(x => bridge.includes(x)));
+
+  // Exercise the real Node route, not a reimplementation of its allowlist.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'allen-route-'));
+  const free = http.createServer(); await new Promise(r => free.listen(0, '127.0.0.1', r)); const port = free.address().port; await new Promise(r => free.close(r));
+  const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', SUPABASE_URL: '', ALLENC_DB: path.join(tmp, 'a.db'), SESSION_SECRET: 'test-only' } });
+  const site = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 70; i++) { if (await fetch(site + '/api/health').then(r => r.ok, () => false)) break; await new Promise(r => setTimeout(r, 100)); }
+  const login = await fetch(site + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'allen2026' }) });
+  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  const adminRequest = (url, method = 'GET', body) => fetch(site + url, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(r => r.json());
+  const nativeData = await adminRequest('/api/admin/data');
+  const created = await adminRequest('/api/admin/lectures', 'POST', { title: 'Manual class', subjectId: nativeData.subjects[0].id });
+  const rejectedLecture = await adminRequest('/api/admin/lectures/' + created.lecture.id, 'PUT', { title: 'API overwrite', importSource: 'allen' });
+  check('Node backend protects manually created lectures even without a client flag request', rejectedLecture.skipped === true && rejectedLecture.lecture.title === 'Manual class');
+  const editedLecture = await adminRequest('/api/admin/lectures/' + created.lecture.id, 'PUT', { title: 'Manual class edited again' });
+  check('the user can still repeatedly edit a protected lecture', editedLecture.lecture.title === 'Manual class edited again');
+  const proxy = (url, authenticated) => fetch(site + '/api/admin/allen/request', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(authenticated ? { Cookie: cookie } : {}) }, body: JSON.stringify({ url }) });
+  check('real proxy rejects unsigned-in callers', (await proxy('https://allen.in/', false)).status === 401);
+  for (const url of ['https://example.com/', 'http://allen.in/', 'https://allen.in:444/', 'https://allen.in@evil.test/']) check('real proxy rejects ' + url, (await proxy(url, true)).status === 400);
+  server.kill(); await new Promise(r => setTimeout(r, 100)); fs.rmSync(tmp, { recursive: true, force: true });
+  dom.window.close(); await new Promise(r => { upstream.closeAllConnections(); upstream.close(r); });
+  console.log(`\n${passed} passed, ${failures.length} failed`);
+  if (failures.length) { console.log('failed: ' + failures.join(', ')); process.exitCode = 1; }
+})().catch(e => { console.error('suite crashed:', e); process.exit(1); });

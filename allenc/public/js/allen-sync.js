@@ -1,0 +1,266 @@
+/* Optional ALLEN integration. Supabase owns the account and private library. */
+(function () {
+  'use strict';
+  const A = window.AllenAdapter, C = window.AllenCatalog;
+  const BASE = 'https://api.allen-live.in';
+  const ENDPOINTS = {
+    tests: ['/api/v1/tests/', '/api/v1/custom-test/practice/v2'],
+    schedule: ['/api/v1/cal/', '/api/v1/meetings/', '/v1/sessions/', '/api/v1/pages/getPage'],
+    notices: ['/inbox/v2/getMessages'],
+    chapters: ['/api/v1/active-learning/home', '/api/v1/active-learning/library', '/lmm-bff/api/v1/self-study/subject-tabs'],
+  };
+  let host = {}, sequence = 0;
+  const requests = new Map(), runs = new Map(), generations = new Map();
+  const scope = () => String(window.AllenCloud?.user?.id || host.accountId || window.StudyApp?.state.session?.account?.id || 'local').replace(/[^\w-]/g, '_');
+  const native = () => window.ALLEN_NATIVE && window.__nativeKV;
+  const key = (name, uid = scope()) => `allen.auth.${uid}.${name}`;
+  const get = (name, fallback = null, uid = scope()) => {
+    try { return JSON.parse((native() ? window.__nativeKV.get(key(name, uid)) : localStorage.getItem(key(name, uid))) || 'null') ?? fallback; } catch { return fallback; }
+  };
+  const put = (name, value, uid = scope()) => {
+    try {
+      if (native()) window.__nativeKV.set(key(name, uid), value == null ? '' : JSON.stringify(value));
+      else if (value == null) localStorage.removeItem(key(name, uid));
+      else localStorage.setItem(key(name, uid), JSON.stringify(value));
+    } catch { /* Never toast from background work. */ }
+  };
+  const stamp = () => new Date().toISOString();
+  const context = () => ({ uid: scope(), generation: generations.get(scope()) || 0 });
+  const guard = ctx => { if (ctx.uid !== scope() || ctx.generation !== (generations.get(ctx.uid) || 0)) throw new Error('Account changed; request cancelled.'); };
+  const log = (message, ctx) => { if (ctx) guard(ctx); put('log', [{ at: stamp(), text: String(message).slice(0, 400) }, ...get('log', [])].slice(0, 40)); };
+  const deviceId = () => { let id = get('deviceId'); if (!id) { id = window.crypto.randomUUID?.() || Array.from(window.crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); put('deviceId', id); } return id; };
+  const toggles = () => ({ tests: true, schedule: true, notices: false, chapters: false, ...get('toggles', {}) });
+  const setToggles = patch => { put('toggles', { ...toggles(), ...patch }); return toggles(); };
+  const isAllowedUrl = value => {
+    try { const u = new URL(value); return u.protocol === 'https:' && ['api.allen-live.in', 'allen.in'].includes(u.hostname) && (!u.port || u.port === '443') && !u.username && !u.password; } catch { return false; }
+  };
+  const bodyOf = answer => { try { return typeof answer.body === 'string' ? JSON.parse(answer.body) : answer.body; } catch { return null; } };
+  const failure = answer => answer.error || A.scalar(bodyOf(answer), ['message', 'error', 'detail']) || `ALLEN returned HTTP ${answer.status || 0}.`;
+
+  window.__onAllenHttp = (id, raw) => {
+    const pending = requests.get(String(id)); if (!pending) return;
+    clearTimeout(pending.timer); requests.delete(String(id));
+    try { pending.resolve(typeof raw === 'string' ? JSON.parse(raw) : raw); } catch { pending.resolve({ status: 0, error: 'Invalid bridge response.' }); }
+  };
+  async function call(method, path, opts = {}) {
+    const url = /^https?:/i.test(path) ? path : (opts.base || BASE) + (path.startsWith('/') ? path : `/${path}`);
+    if (!isAllowedUrl(url)) return { status: 400, error: 'Only HTTPS api.allen-live.in and allen.in on port 443 are allowed.' };
+    const headers = { 'Content-Type': 'application/json', 'x-client-type': 'android', 'x-device-type': 'android', 'x-device-id': deviceId() };
+    if (opts.auth !== false && get('token')) { headers.Authorization = `Bearer ${get('token')}`; headers['x-access-token'] = get('token'); }
+    Object.assign(headers, opts.headers || {});
+    const body = opts.body === undefined ? '' : typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+    if (window.ALLEN_NATIVE && typeof window.AllenNative?.allenRequest === 'function') {
+      return new Promise(resolve => {
+        const id = `allen_${++sequence}`;
+        const timer = setTimeout(() => { requests.delete(id); resolve({ status: 0, error: 'ALLEN request timed out.' }); }, 25000);
+        requests.set(id, { resolve, timer });
+        try { const early = window.AllenNative.allenRequest(id, method, url, JSON.stringify(headers), body); if (early) window.__onAllenHttp(id, early); }
+        catch (e) { window.__onAllenHttp(id, { status: 0, error: e.message }); }
+      });
+    }
+    if (!host.api) return { status: 0, error: 'Open Admin with your Supabase account first.' };
+    try { return await host.api('/api/admin/allen/request', { method: 'POST', body: JSON.stringify({ method, url, headers, body }) }); }
+    catch (e) { return { status: e.status || 0, error: e.message }; }
+  }
+  function tokens(answer) {
+    const h = Object.fromEntries(Object.entries(answer.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    const b = bodyOf(answer);
+    return { token: h['x-access-token'] || A.scalar(b, ['accessToken', 'token']), refresh: h['x-refresh-token'] || A.scalar(b, ['refreshToken']), sessionId: h.sessionid || h['x-session-id'] || A.scalar(b, ['sessionId']) };
+  }
+  function saveTokens(values, ctx) {
+    guard(ctx);
+    for (const [k, v] of Object.entries(values)) if (v) put(k, v);
+    put('problem', null); put('since', stamp());
+  }
+  async function authorized(method, path, options = {}) {
+    const ctx = context();
+    let res = await call(method, path, options); guard(ctx);
+    if (res.status === 401 && get('refresh')) {
+      const renewed = await call('POST', '/api/v1/auth/authenticate/refresh', { auth: false, headers: { 'x-refresh-token': get('refresh') } }); guard(ctx);
+      const found = tokens(renewed);
+      if (!renewed.error && renewed.status >= 200 && renewed.status < 300 && found.token) { saveTokens(found, ctx); res = await call(method, path, options); guard(ctx); }
+    }
+    if (res.status === 401) { put('problem', { at: stamp(), message: 'Reconnect needed. ALLEN rejected the saved session.' }); log('Reconnect needed.', ctx); }
+    return res;
+  }
+  let phonePending = null;
+  async function sendOtp(phone, country = '+91') {
+    const ctx = context(), digits = String(phone || '').replace(/\D/g, '');
+    if (!/^\d{7,15}$/.test(digits) || (country === '+91' && digits.length !== 10)) return { error: 'Enter a valid phone number.' };
+    const answer = await call('POST', '/api/v1/auth/sendOtp', { auth: false, body: { phone_number: digits, country_code: country } }); guard(ctx);
+    if (answer.error || answer.status < 200 || answer.status >= 300) return { error: failure(answer) };
+    const transactionId = A.scalar(bodyOf(answer), ['transactionId']);
+    if (!transactionId) return { error: 'No transaction ID returned. The live API contract may have changed.' };
+    phonePending = { transactionId, who: `${country} ${digits}`, uid: ctx.uid };
+    return { transactionId };
+  }
+  async function verifyOtp(transactionId, otp) {
+    const ctx = context();
+    if (!/^\d{4,8}$/.test(String(otp))) return { error: 'Enter the OTP sent by ALLEN.' };
+    const res = await call('POST', '/api/v1/auth/verifyOtp', { auth: false, body: { transactionId, otp: String(otp) } }); guard(ctx);
+    const found = tokens(res);
+    if (res.error || res.status < 200 || res.status >= 300 || !found.token) return { error: failure(res) };
+    saveTokens({ ...found, mode: 'otp', who: phonePending?.uid === ctx.uid ? phonePending.who : 'Phone account' }, ctx);
+    log('Connected using Phone + OTP.', ctx); return { ok: true };
+  }
+  async function signInForm(formId, password) {
+    const ctx = context();
+    if (!String(formId).trim() || !password) return { error: 'Enter your Form ID and password.' };
+    const res = await call('POST', '/api/v1/auth/username', { auth: false, body: { username: String(formId).trim(), form_id: String(formId).trim(), password } }); guard(ctx);
+    const found = tokens(res);
+    if (res.error || res.status < 200 || res.status >= 300 || !found.token) return { error: failure(res) };
+    saveTokens({ ...found, mode: 'form', who: String(formId).trim() }, ctx);
+    log('Connected using Form ID.', ctx); return { ok: true };
+  }
+  async function connectManually(input) {
+    const ctx = context(), token = String(input.token || '').trim();
+    if (!token) return { error: 'Paste an access token.' };
+    const res = await call('GET', ENDPOINTS.tests[0], { auth: false, headers: { Authorization: `Bearer ${token}`, 'x-access-token': token, 'x-device-id': input.device || deviceId() } }); guard(ctx);
+    if (res.error || res.status < 200 || res.status >= 300) return { error: failure(res) };
+    saveTokens({ token, refresh: input.refresh, sessionId: input.session, deviceId: input.device, mode: 'manual', who: 'Token connection' }, ctx);
+    log('Connected with a verified manual token.', ctx); return { ok: true };
+  }
+  function disconnect() {
+    const uid = scope(); generations.set(uid, (generations.get(uid) || 0) + 1);
+    for (const name of ['token', 'refresh', 'sessionId', 'who', 'mode', 'since', 'problem']) put(name, null);
+    log('Disconnected. Imported data and your protected edits were kept.');
+  }
+  const status = () => ({
+    connected: Boolean(get('token')), who: get('who', ''), mode: get('mode', ''), device: deviceId(),
+    lastSync: get('lastSync', 0), lastAttempt: get('lastAttempt', 0),
+    needsReconnect: Boolean(get('problem')), lastError: get('problem')?.message || '', problem: get('problem')?.at || '',
+    toggles: toggles(), log: get('log', []), coverage: get('coverage', []),
+  });
+
+  async function collect(group, ctx) {
+    const result = [], coverage = [];
+    const queue = [...ENDPOINTS[group]], visited = new Set();
+    for (let at = 0; at < queue.length && at < 30; at++) {
+      const path = queue[at];
+      if (visited.has(path)) continue;
+      visited.add(path);
+      guard(ctx);
+      const res = await authorized('GET', path); guard(ctx);
+      const body = bodyOf(res), ok = !res.error && res.status >= 200 && res.status < 300;
+      const rows = ok ? A.rows(body, group) : [];
+      const mapped = group === 'tests' ? rows.map(A.test).filter(Boolean).length : group === 'schedule' ? rows.map(A.lecture).filter(Boolean).length : rows.length;
+      coverage.push({ path, group, status: res.status || 0, ok, count: rows.length, mapped, at: stamp(), message: ok ? rows.length ? mapped ? 'Response received' : 'Fields not recognized; inspect response' : 'Empty or unrecognized response; inspect mapping' : failure(res) });
+      if (ok) {
+        result.push(...rows);
+        // Follow pagination only when the response provides the actual URL. Never invent
+        // private endpoint names or cursor query parameters and call that full coverage.
+        const next = body?.links?.next || body?.pagination?.nextUrl || body?.data?.pagination?.nextUrl || body?.nextUrl;
+        if (typeof next === 'string' && next) {
+          const url = new URL(next, /^https:/.test(path) ? path : BASE + path).href;
+          if (isAllowedUrl(url)) queue.push(url);
+          else coverage.push({ path: next, group, status: 400, ok: false, count: 0, at: stamp(), message: 'Pagination target is outside the allowlist.' });
+        }
+      }
+      if (res.status === 429) { put('pauseUntil', Date.now() + 60000); break; }
+      if (res.status === 401) break;
+    }
+    if (queue.length > 30) coverage.push({ path: 'pagination', group, status: 0, ok: false, count: 0, at: stamp(), message: 'Pagination safety limit reached; more data may exist.' });
+    return { result, coverage };
+  }
+  const uniq = rows => [...new Map(rows.filter(Boolean).map(r => [r.sourceId || `${r.title}|${r.date || r.scheduledAt}`, r])).values()];
+  async function run(only) {
+    const ctx = context();
+    if (!get('token')) return { ok: false, reason: 'not-connected', added: 0, updated: 0 };
+    if (runs.has(ctx.uid)) return runs.get(ctx.uid);
+    const task = (async () => {
+      put('lastAttempt', Date.now());
+      const report = { ok: true, added: 0, updated: 0, skipped: 0, problems: [], coverage: [] };
+      const groups = {}, want = { ...toggles(), ...only };
+      for (const name of Object.keys(ENDPOINTS)) {
+        if (!want[name]) continue;
+        const got = await collect(name, ctx); guard(ctx);
+        groups[name] = got.result;
+        report.coverage.push(...got.coverage);
+      }
+      put('coverage', report.coverage);
+      const api = async (path, opts) => { guard(ctx); const v = await host.api(path, opts); guard(ctx); return v; };
+      if (groups.tests?.length) {
+        const data = await api('/api/admin/data'), doc = C.read(data.settings.workspace);
+        const list = JSON.parse(JSON.stringify(doc.testsCatalog)), evidence = { ...(doc.allenEvidence || {}) };
+        for (const incoming of uniq(groups.tests.map(A.test))) {
+          const hit = list.find(t => t.sourceId === incoming.sourceId || (A.norm(t.title) === A.norm(incoming.title) && incoming.date && t.date === incoming.date));
+          evidence[incoming.sourceId] = incoming.rankEvidence;
+          if (hit?.localEdited) { report.skipped++; continue; }
+          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false) { report.skipped++; continue; }
+          const snapshot = { ...incoming }; delete snapshot.rankEvidence;
+          if (hit) { Object.assign(hit, incoming, { id: hit.id, allenSnapshot: snapshot }); report.updated++; }
+          else { list.push({ ...incoming, id: `allen_${incoming.sourceId.replace(/[^\w-]/g, '').slice(0, 38)}`, visible: true, allenSnapshot: snapshot }); report.added++; }
+        }
+        // Re-read immediately before saving: a manual edit made while the API was loading wins.
+        const latest = await api('/api/admin/data'), current = C.read(latest.settings.workspace);
+        const combined = window.AllenAccount.merge3(doc, { ...doc, testsCatalog: list }, current);
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ importSource: 'allen', workspace: { testsCatalog: combined.testsCatalog, allenEvidence: { ...current.allenEvidence, ...evidence } } }) });
+      }
+      if (groups.schedule?.length) {
+        for (const row of uniq(groups.schedule.map(A.lecture))) {
+          const data = await api('/api/admin/data'), doc = C.read(data.settings.workspace), marks = doc.allenMarks || { lectures: {} };
+          const hit = data.lectures.find(l => marks.lectures[l.id]?.sourceId === row.sourceId || (A.norm(l.title) === A.norm(row.title) && l.scheduledAt === row.scheduledAt));
+          if (hit && marks.lectures[hit.id]?.localEdited) { report.skipped++; continue; }
+          const subject = data.subjects.find(s => A.norm(s.name) === A.norm(row.subject));
+          if (!hit && !subject) { report.problems.push(`Class "${row.title}": subject mapping missing; not assigned to a random subject.`); continue; }
+          const body = { ...row, importSource: 'allen', subjectId: hit?.subjectId || subject.id }; delete body.subject;
+          const saved = await api(hit ? `/api/admin/lectures/${hit.id}` : '/api/admin/lectures', { method: hit ? 'PUT' : 'POST', body: JSON.stringify(body) });
+          const id = hit?.id || saved.lecture?.id;
+          if (id) { marks.lectures[id] = { sourceId: row.sourceId, localEdited: false }; await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ importSource: 'allen', workspace: { allenMarks: marks } }) }); }
+          report[hit ? 'updated' : 'added']++;
+        }
+      }
+      if (groups.notices?.length) {
+        const data = await api('/api/admin/data'), seen = new Set(data.announcements.map(n => A.norm(n.title)));
+        for (const row of groups.notices) {
+          const title = A.scalar(row, ['title', 'subject']); if (!title || seen.has(A.norm(title))) continue;
+          await api('/api/admin/announcements', { method: 'POST', body: JSON.stringify({ title, body: A.scalar(row, ['body', 'message', 'text']), active: true }) });
+          seen.add(A.norm(title)); report.added++;
+        }
+      }
+      if (groups.chapters?.length) {
+        const data = await api('/api/admin/data'), seen = new Set(data.chapters.map(c => `${c.subjectId}|${A.norm(c.title)}`));
+        const candidates = [];
+        for (const row of groups.chapters) {
+          if (Array.isArray(row.chapters)) candidates.push(...row.chapters.map(c => ({ ...c, subjectName: A.scalar(row, ['subjectName', 'name']) })));
+          else candidates.push(row);
+        }
+        for (const row of candidates) {
+          const title = A.scalar(row, ['chapterName', 'title', 'name']), subjectName = A.scalar(row, ['subjectName', 'subject']);
+          const subject = data.subjects.find(s => A.norm(s.name) === A.norm(subjectName));
+          if (!title || !subject) continue;
+          const id = `${subject.id}|${A.norm(title)}`; if (seen.has(id)) continue;
+          await api('/api/admin/chapters', { method: 'POST', body: JSON.stringify({ title, subjectId: subject.id }) }); seen.add(id); report.added++;
+        }
+      }
+      for (const row of report.coverage.filter(r => !r.ok)) report.problems.push(`${row.path}: ${row.message}`);
+      report.ok = !report.problems.length;
+      report.partial = !report.ok && report.coverage.some(c => c.ok);
+      if (report.ok) put('lastSync', Date.now());
+      report.summary = `${report.added} added · ${report.updated} updated · ${report.skipped} protected or unchanged${report.ok ? '' : ` · ${report.problems.length} issue(s)`}`;
+      log(report.summary, ctx);
+      if (report.problems.length) log(report.problems[0], ctx);
+      if (report.added || report.updated) await host.cloud?.sync?.({ quiet: true });
+      return report;
+    })().catch(error => { if (ctx.uid === scope()) log(`Sync stopped: ${error.message}`); return { ok: false, added: 0, updated: 0, reason: error.message }; }).finally(() => runs.delete(ctx.uid));
+    runs.set(ctx.uid, task); return task;
+  }
+  async function auto(trigger) {
+    try {
+      if (!get('token') || get('problem')) return { ok: false, reason: 'not-connected' };
+      const last = Math.max(get('lastAttempt', 0), get('lastPull', 0));
+      if (Date.now() - last < (trigger === 'pull' ? 60000 : 900000) || Date.now() < get('pauseUntil', 0)) return { ok: false, reason: 'cooldown' };
+      if (trigger === 'pull') put('lastPull', Date.now());
+      const res = await run();
+      if (res.added || res.updated) await host.refresh?.({ force: false });
+      return res;
+    } catch { return { ok: false, reason: 'silent' }; }
+  }
+  async function inspect(path, opts = {}) {
+    if (/\/auth\//i.test(path)) return { status: 400, error: 'Authentication responses are private. Use the sign-in form instead.' };
+    const res = await authorized(opts.method || 'GET', path, opts);
+    const body = bodyOf(res);
+    return { ...res, headers: A.redact(res.headers), body: body ? JSON.stringify(A.redact(body), null, 2) : String(res.body || '').slice(0, 8000) };
+  }
+  window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; return window.AllenSync; }, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, run, auto, inspect };
+})();

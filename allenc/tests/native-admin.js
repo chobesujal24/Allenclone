@@ -275,6 +275,38 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   await press('[data-do="pyq-del"][data-n="17"]', 120); await press('.save-bar [data-do=save]', 200);
   check('a PYQ file can be removed', workspace().pyqFiles.length === 17, workspace().pyqFiles.length);
 
+  /* Repeated edits of an ALLEN-sourced test use the real Admin UI and native SQLite. */
+  const sourceDoc = workspace();
+  const target = sourceDoc.testsCatalog[0];
+  Object.assign(target, {
+    sourceId: 'EDIT-FOREVER', localEdited: false, score: 20, maxScore: 100,
+    status: 'attempted', resultsOut: true, rankingMode: 'official',
+    rankEvidence: [{ label: 'Test Rank', testId: 'EDIT-FOREVER', total: 5, complete: true, includesSelf: true, originalScore: 20, source: 'allen', buckets: [100, 80, 60, 40, 20].map(score => ({ score, count: 1 })) }],
+  });
+  await window.__nativeRequest('/api/admin/settings', { method: 'POST', body: { workspace: { testsCatalog: sourceDoc.testsCatalog } } });
+  await go('settings');
+  doc.getElementById('settings-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await sleep(200);
+  await go('tests');
+  if (doc.querySelector('[data-do=back]')) await press('[data-do=back]');
+  type('[data-p="tests.0.score"]', '90');
+  await press('.save-bar [data-do=save]', 180);
+  let protectedTest = workspace().testsCatalog[0];
+  check('editing score in actual Admin protects the SQLite row and calculates cohort rank', protectedTest.score === 90 && protectedTest.localEdited === true && protectedTest.ranks[0].rank === 2, protectedTest.ranks);
+  type('[data-p="tests.0.score"]', '50');
+  await press('.save-bar [data-do=save]', 180);
+  protectedTest = workspace().testsCatalog[0];
+  check('the same protected test can be edited again with a new accurate cohort position', protectedTest.score === 50 && protectedTest.localEdited === true && protectedTest.ranks[0].rank === 4, protectedTest);
+  const incomingTests = workspace().testsCatalog;
+  incomingTests[0] = { ...incomingTests[0], score: 15, localEdited: false };
+  await window.__nativeRequest('/api/admin/settings', { method: 'POST', body: { importSource: 'allen', workspace: { testsCatalog: incomingTests } } });
+  check('native ALLEN import cannot overwrite that edited score', workspace().testsCatalog[0].score === 50);
+  const nativeLibrary = await window.__nativeRequest('/api/admin/data');
+  const manualLecture = await window.__nativeRequest('/api/admin/lectures', { method: 'POST', body: { title: 'Protected manual lecture', subjectId: nativeLibrary.subjects[0].id } });
+  await window.__nativeRequest('/api/admin/lectures/' + manualLecture.lecture.id, { method: 'PUT', body: { title: 'Unwanted API title', importSource: 'allen' } });
+  const protectedLecture = (await window.__nativeRequest('/api/admin/data')).lectures.find(l => l.id === manualLecture.lecture.id);
+  check('native SQLite atomically marks and protects manual lecture writes', protectedLecture.title === 'Protected manual lecture' && workspace().allenMarks.lectures[manualLecture.lecture.id].localEdited === true);
+
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);
   console.log('\n' + pass + ' passed, ' + fails.length + ' failed');

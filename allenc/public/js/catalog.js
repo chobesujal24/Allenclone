@@ -2,6 +2,7 @@
    identify illustrations and destinations; label or order changes never break a tool. */
 (function (global) {
   'use strict';
+  const Result = typeof module !== 'undefined' && module.exports ? require('./result-core.js') : global.AllenResults;
   const tools = [
     ['notes', 'Revision Notes'], ['practice', 'Custom Practice'],
     ['improvement', 'Improvement Book'], ['flashcards', 'Flashcards'],
@@ -236,6 +237,7 @@
     completedChapters: ['chap_phy_1', 'chap_phy_4', 'chap_phy_5', 'chap_chem_4', 'chap_chem_5', 'chap_chem_3', 'chap_math_4', 'chap_math_2'],
     testsCatalog: defaultTests,
     homeTestTab: 'upcoming', testSections: defaultSections, mockExams: defaultExams, improvementCard: defaultImprovement,
+    allenMarks: { lectures: {} }, allenEvidence: {},
     practiceBoard: defaultPractice, timetable: defaultTimetable, modules: [], labels: {}, images: {},
     pyqPapers: defaultPyqPapers, pyqFiles: defaultPyqFiles,
     notices: defaultNotices,
@@ -368,7 +370,7 @@
 
   const cleanTopic = t => ({ name: clean(t?.name, 90), scored: num(t?.scored), max: num(t?.max, 0, 0), correct: whole(t?.correct), incorrect: whole(t?.incorrect), unattempted: whole(t?.unattempted), subtopics: list(t?.subtopics, 20).map(v => clean(v, 90)).filter(Boolean) });
   const cleanTopics = rows => list(rows, 30).map(cleanTopic).filter(t => t.name);
-  const cleanRanks = rows => list(rows, 10).map(r => ({ label: clean(r?.label, 32) || 'Rank', rank: whole(r?.rank), total: whole(r?.total), percentile: clean(String(r?.percentile ?? ''), 8), ...(r?.pending ? { pending: true } : {}) }));
+  const cleanRanks = rows => list(rows, 10).map(r => ({ label: clean(r?.label, 32) || 'Rank', rank: whole(r?.rank), total: whole(r?.total), percentile: clean(String(r?.percentile ?? ''), 12), ...(r?.pending ? { pending: true } : {}), ...(r?.rankEnd ? { rankEnd: whole(r.rankEnd) } : {}), ...(r?.basis ? { basis: clean(r.basis, 20) } : {}) }));
   function cleanSubjectReport(s, i) {
     const name = clean(s?.name, 24) || clean(s?.label, 24).toUpperCase() || `SUBJECT ${i + 1}`;
     return {
@@ -379,6 +381,16 @@
       lowTopics: cleanTopics(s?.lowTopics), remainingTopics: cleanTopics(s?.remainingTopics),
       ...(Array.isArray(s?.ranks) && s.ranks.length ? { ranks: cleanRanks(s.ranks) } : {}), ...(link(s?.solutionUrl) ? { solutionUrl: link(s.solutionUrl) } : {}),
     };
+  }
+  function cleanMarks(raw) {
+    const lectures = {};
+    const src = raw && typeof raw === 'object' ? raw.lectures || {} : {};
+    for (const [id, mark] of Object.entries(src).slice(0, 800)) {
+      const key = clean(id, 60).replace(/[^\w-]/g, '');
+      if (!key || !mark || typeof mark !== 'object') continue;
+      lectures[key] = { localEdited: mark.localEdited === true, sourceId: clean(mark.sourceId, 80) };
+    }
+    return { lectures };
   }
   function cleanTests(raw, base) {
     if (!Array.isArray(raw)) raw = JSON.parse(JSON.stringify(base));
@@ -401,6 +413,24 @@
         summary: { correct: whole(t?.summary?.correct), correctMarks: num(t?.summary?.correctMarks), incorrect: whole(t?.summary?.incorrect), incorrectMarks: num(t?.summary?.incorrectMarks), unattempted: whole(t?.summary?.unattempted) },
         ranks: cleanRanks(t?.ranks), subjects: list(t?.subjects, 8).map(cleanSubjectReport),
         leaderboard: list(t?.leaderboard, 50).map(r => ({ rank: whole(r?.rank), name: clean(r?.name, 60) || 'Student', score: num(r?.score), ...(r?.medal ? { medal: clean(r.medal, 10) } : {}), ...(r?.isYou ? { isYou: true } : {}) })),
+        ...(t?.sourceId ? { sourceId: clean(t.sourceId, 80) } : {}),
+        ...(t?.localEdited === true ? { localEdited: true } : t?.sourceId ? { localEdited: false } : {}),
+        ...(t?.editedAt ? { editedAt: clean(t.editedAt, 40) } : {}),
+        ...(t?.syncResetAt ? { syncResetAt: clean(t.syncResetAt, 40) } : {}),
+        ...(t?.editRevision ? { editRevision: whole(t.editRevision) } : {}),
+        ...(t?.rankingMode ? { rankingMode: ['cohort', 'official', 'manual'].includes(t.rankingMode) ? t.rankingMode : 'manual' } : {}),
+        ...(t?.rankNote ? { rankNote: clean(t.rankNote, 400) } : {}),
+        ...(Array.isArray(t?.rankEvidence) && Result ? { rankEvidence: t.rankEvidence.slice(0, 8).map(Result.cleanEvidence).filter(Boolean) } : {}),
+        ...(t?.allenSnapshot && typeof t.allenSnapshot === 'object' ? {
+          allenSnapshot: {
+            title: clean(t.allenSnapshot.title, 80), date: dates.iso(t.allenSnapshot.date) || '',
+            status: ['upcoming', 'attempted', 'missed'].includes(t.allenSnapshot.status) ? t.allenSnapshot.status : 'upcoming',
+            score: num(t.allenSnapshot.score), maxScore: whole(t.allenSnapshot.maxScore, 300, 1),
+            durationMin: whole(t.allenSnapshot.durationMin, 180, 5, 600), mode: clean(t.allenSnapshot.mode, 20) || 'Online',
+            ranks: cleanRanks(t.allenSnapshot.ranks), subjects: list(t.allenSnapshot.subjects, 8).map(cleanSubjectReport),
+            resultsOut: t.allenSnapshot.resultsOut === true, sourceId: clean(t.allenSnapshot.sourceId, 80),
+          },
+        } : {}),
       };
     });
   }
@@ -528,6 +558,8 @@
       ongoingTopics,
       completedChapters: (Array.isArray(x.completedChapters) ? x.completedChapters : []).map(v => clean(v, 60)).filter(Boolean).slice(0, 1000),
       testsCatalog: cleanTests(input?.testsCatalog, base.testsCatalog),
+      allenMarks: cleanMarks(x.allenMarks),
+      allenEvidence: Object.fromEntries(Object.entries(x.allenEvidence || {}).slice(0, 120).map(([id, rows]) => [clean(id, 100), Array.isArray(rows) && Result ? rows.slice(0, 8).map(Result.cleanEvidence).filter(Boolean) : []])),
       homeTestTab: ['upcoming', 'past', 'missed'].includes(x.homeTestTab) ? x.homeTestTab : 'upcoming',
       testSections: Object.fromEntries(Object.keys(defaultSections).map(k => [k, bool(x.testSections?.[k], true)])),
       mockExams: Array.isArray(x.mockExams) ? x.mockExams.map(v => clean(v, 24)).filter(Boolean).slice(0, 9) : base.mockExams.slice(),
@@ -560,6 +592,20 @@
     if (typeof patch === 'string') { try { patch = JSON.parse(patch); } catch { patch = {}; } }
     return adopt(current, { ...read(current), ...(patch && typeof patch === 'object' ? patch : {}) });
   }
+  function mergeImported(current, patch) {
+    const before = read(current), incoming = typeof patch === 'string' ? JSON.parse(patch) : { ...patch };
+    if (Array.isArray(incoming.testsCatalog)) {
+      const protectedRows = new Map(before.testsCatalog.filter(t => t.localEdited).map(t => [t.id, t]));
+      incoming.testsCatalog = incoming.testsCatalog.map(t => protectedRows.get(t.id) || before.testsCatalog.find(x => x.localEdited && x.sourceId && x.sourceId === t.sourceId) || t);
+      for (const t of protectedRows.values()) if (!incoming.testsCatalog.some(x => x.id === t.id)) incoming.testsCatalog.push(t);
+    }
+    if (incoming.allenMarks) {
+      const marks = { ...before.allenMarks.lectures, ...incoming.allenMarks.lectures };
+      for (const [id, row] of Object.entries(before.allenMarks.lectures)) if (row.localEdited) marks[id] = row;
+      incoming.allenMarks = { lectures: marks };
+    }
+    return merge(current, incoming);
+  }
   /** Reads a document that came from elsewhere (an import, an editor). Whether a library is a clean
       account or the default one is decided by the library it goes into, never by the file. */
   function adopt(current, incoming) {
@@ -570,15 +616,23 @@
   /** What students receive: hidden tests stay out, and so do marks or ranks the owner has not released. */
   function publish(raw) {
     const doc = read(raw);
+    delete doc.allenMarks;
+    delete doc.allenEvidence;
+    const cleanForStudent = t => {
+      const copy = { ...t };
+      for (const key of ['sourceId', 'localEdited', 'editedAt', 'allenSnapshot', 'rankEvidence', 'rankingMode', 'syncResetAt', 'editRevision']) delete copy[key];
+      return copy;
+    };
     const noRank = s => ({ ...s, rank: 0, total: 0, percentile: '', ...(s.ranks ? { ranks: [] } : {}) });
     doc.testsCatalog = doc.testsCatalog.filter(t => t.visible).map(t => {
-      if (t.status !== 'attempted' || t.resultsOut === false) return { ...t, score: 0, classAvg: 0, accuracy: 0, summary: { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 0 }, ranks: [], subjects: [], leaderboard: [] };
-      return t.rankStatus === 'published' ? t : { ...t, ranks: t.ranks.map(r => ({ label: r.label, rank: 0, total: 0, percentile: '' })), subjects: t.subjects.map(noRank), leaderboard: [] };
+      const s = cleanForStudent(t);
+      if (s.status !== 'attempted' || s.resultsOut === false) return { ...s, score: 0, classAvg: 0, accuracy: 0, summary: { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 0 }, ranks: [], subjects: [], leaderboard: [] };
+      return s.rankStatus === 'published' ? s : { ...s, ranks: s.ranks.map(r => ({ label: r.label, rank: 0, total: 0, percentile: '' })), subjects: s.subjects.map(noRank), leaderboard: [] };
     });
     doc.howToUse = doc.howToUse.filter(h => h.visible);
     return JSON.stringify(doc);
   }
-  const catalog = { read, merge, adopt, publish, isBlank, defaults, blankDefaults, blankTimetable, toolArt, profileMeta, dates, percentile, labelDefs, labelText, artwork, coverArt, storyCards };
+  const catalog = { read, merge, mergeImported, adopt, publish, isBlank, defaults, blankDefaults, blankTimetable, toolArt, profileMeta, dates, percentile, labelDefs, labelText, artwork, coverArt, storyCards };
   if (typeof module !== 'undefined' && module.exports) module.exports = catalog;
   else global.AllenCatalog = catalog;
 })(globalThis);

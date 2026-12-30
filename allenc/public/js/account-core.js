@@ -3,9 +3,9 @@
    devices' edits are combined, and how an imported file is checked.
    Pure functions only. No storage, no network. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./catalog.js'));
-  else root.AllenAccount = factory(root.AllenCatalog);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (C) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./catalog.js'), require('./result-core.js'));
+  else root.AllenAccount = factory(root.AllenCatalog, root.AllenResults);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (C, Result) {
   'use strict';
 
   const DEFAULT_CODE = 'ALNC-2026';
@@ -125,6 +125,8 @@
   function merge3(base, local, remote) {
     const isRows = v => Array.isArray(v) && v.length > 0 && v.every(x => plain(x) && typeof x.id === 'string');
     const deep = (b, l, r) => {
+      const protectedCopy = plain(l) && plain(r) && Result && Result.protectedWinner(b, l, r);
+      if (protectedCopy) return protectedCopy;
       if (same(l, b)) return r;
       if (same(r, b) || same(l, r)) return l;
       if ((isRows(l) || isRows(r)) && Array.isArray(l) && Array.isArray(r)) return mergeRows(list(b), l, r);
@@ -150,7 +152,25 @@
       }
       return out;
     };
-    return deep(plain(base) ? base : {}, local, remote);
+    const merged = deep(plain(base) ? base : {}, local, remote);
+    // Fast unchanged-branch returns above may bypass individual rows. Re-enforce overrides
+    // after merging so even a stale client's full-workspace write cannot clear protection.
+    const protect = (out, l, r) => {
+      if (!plain(out) || !Array.isArray(out.testsCatalog) || !Result) return out;
+      const candidates = [...list(l?.testsCatalog), ...list(r?.testsCatalog)].filter(t => t.localEdited);
+      return { ...out, testsCatalog: out.testsCatalog.map(t => {
+        let chosen = t;
+        for (const c of candidates) {
+          if (c.id !== t.id && !(c.sourceId && c.sourceId === t.sourceId)) continue;
+          chosen = Result.protectedWinner(undefined, chosen, c) || chosen;
+        }
+        return chosen;
+      }) };
+    };
+    if (plain(merged?.settings?.workspace)) {
+      return { ...merged, settings: { ...merged.settings, workspace: protect(merged.settings.workspace, local?.settings?.workspace, remote?.settings?.workspace) } };
+    }
+    return protect(merged, local, remote);
   }
   /** Practice answers are only ever added, so two devices' lists are simply joined. */
   function mergeAttempts(a, b) {

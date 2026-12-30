@@ -1,4 +1,4 @@
-# ALLEN 1.6 · private study library
+# ALLEN 1.7 · private study library
 
 `public/` is the single student UI and owner panel. `server.js` serves it as a PWA with a Node 22 SQLite backend. The Android Gradle project packages those same files and `lib/schema.sql`, and runs using a private WebView, loopback server and on-device SQLite. With Supabase set up, people sign in and their library follows them to every device; without it, each installation keeps to itself. There are no npm dependencies at runtime for the standalone Node server.
 
@@ -71,7 +71,7 @@ npm start
 
 Go to `http://localhost:3000/` for the app or `/admin` for the admin panel. Both `/admin` and `/admin.html` use the same panel and Back to app control. With accounts on, one sign-in opens both, and each account has its own database in `data/accounts/` and files in `uploads/accounts/`. The rest of this paragraph is about running without accounts. The standalone starter code is `ALNC-2026` and the initial owner password is `allen2026`. **Change both** in Admin → Settings before sharing. You can set `ALLENC_ADMIN_PASSWORD` before first start and supply `SESSION_SECRET` via the environment. Otherwise a server session key is generated under `data/`. Never publish these files. The optional `ALLENC_DB` variable changes the database file location.
 
-The hosted sandbox previews this same `server.js`: a small Next.js pass-through outside `allenc/` starts it and forwards every request. There is no second student UI, API or database. It opens on the sign-in screen, like any other installation with accounts on. Next.js is not needed for the PWA in this folder or the APK.
+The hosted sandbox mounts this same shipped UI with a browser-local SQLite bridge. Its optional sample library is labeled local-only; it does not simulate cloud authentication or ALLEN connectivity. Run this folder with Node 22 for the real web backend; Next.js is not required.
 
 ```sh
 docker build -t allen-study .
@@ -150,7 +150,7 @@ PREVIEW_BASE=http://localhost:3000 node tools/verify-keyboard-pyq.js   # keyboar
 
 The checks that take `PREVIEW_BASE` use the local library, so start that server without accounts: `SUPABASE_URL= npm start`. With a **fresh** server running, run `node tools/capture-screens.js` or `REFERENCE_SCALE=1 SCREEN_DIR=../screenshots/scale node tools/capture-screens.js`. A fresh library seeds classes on the day of the first run. The tests expect those classes. Set `PREVIEW_BASE` and, if applicable, `STUDENT_CODE` to test a different server. See [UI-PARITY.md](UI-PARITY.md) for asset provenance, browser measurements and device-only checks. `tools/build-lesson.js` regenerates the sample recording and handout with Playwright and ffmpeg.
 
-The ALLEN wordmark and original icon artwork belong to their respective owners. This project is for private testing with your own educational content, not an official service. It never contacts an ALLEN account backend.
+The ALLEN wordmark and original icon artwork belong to their respective owners. This project is for private testing with your own educational content, not an official service. It only contacts ALLEN account endpoints when you explicitly enable the optional Admin integration. The private API contract is not guaranteed; see API-COMPATIBILITY.md.
 
 ## 1.3 · Allie AI doubts and screens from ALLEN 6.27.2
 
@@ -199,3 +199,29 @@ The reference is `ALLEN.zip` from the `apk-here` release (SHA-256 `1248e4d0…c7
 - **Android.** The content tables hold the signed-in library. Signing in or out swaps libraries in one SQLite transaction; other copies wait in `meta`. The session is kept in SQLite, so a cold launch stays signed in. New bridge calls: `writeUpload`, `saveDocument`, `hashSecret`. JSON exports leave out sign-in tokens and other accounts.
 - **Lecture cards** in Admin → Lectures and Schedule have **Upload image**, **Change image** and **Remove**. In the APK the button opens the phone’s picker.
 - **APK.** `versionName` 1.6.0, `versionCode` 8.
+
+## 1.7 · Your Edits Stay Yours
+
+Supabase is the primary account, private storage, and per-user Admin login. ALLEN is an optional read-only import source inside **Admin → ALLEN Sync**. Connecting ALLEN never replaces Supabase.
+
+### Editable Overrides
+
+Edit marks, ranks, title, subjects, status, or leaderboard in Admin and save. The test becomes protected from future API imports in your Supabase workspace, but **you can edit it again as many times as you want**. This is a sync override flag, not a database read-only lock. Protection survives reloads, device changes, and stale API writes. If two manual edits conflict, the newer timestamp wins atomically for that test. Resetting to the saved ALLEN snapshot is an explicit confirmed action.
+
+### Rank and Percentile
+
+Official rank cards returned by the API are imported without guessing. After a marks edit, automatic ranking requires a complete score distribution for the same test and cohort, including the original score when the distribution includes you. The app replaces that score rather than counting you twice.
+
+- Position = 1 + number of other participants with strictly higher marks.
+- Tied marks produce a range of possible positions. Official tie-break criteria can differ.
+- Percentile = 100 × candidates with marks at or below your edited marks ÷ cohort size.
+- This is a cohort what-if result, **not an official reissued ALLEN/NTA result**. It does not perform cross-shift NTA normalization.
+- Partial/top-N leaderboards and marks alone are insufficient. In that case the rank is unavailable, not fabricated. You can still save the marks or choose manual ranks.
+
+Admin's **Ranking source & options** explains provenance and lets you import an explicitly complete score histogram if the API does not supply one. It must have `testId`, `total`, `complete`, `includesSelf`, `originalScore`, and `buckets` containing numeric `score`/`count` values. The local preview sample uses an explicitly imported sample cohort, not live ALLEN data.
+
+### Integration Safety and Coverage
+
+Phone + OTP, Form ID + password, and a verified manual-token fallback are available only in Admin. Credentials remain device-local, per Supabase account, and outside cloud payloads and backups (including Android's `client.` KV prefix). Passwords/OTPs are never persisted. Each import records endpoint HTTP status, rows received, and rows parsed. API-provided next-page URLs are followed within limits; undocumented endpoint names are not invented. Chapters import only when the subject matches. Edited lecture writes are protected at the backend as well as in the editor.
+
+**Live API limitation:** authentication and the entire private ALLEN API cannot be certified without a valid consenting account and real payloads. The unauthenticated tests endpoint returned HTTP 403 from CloudFront in this environment. See [API-COMPATIBILITY.md](API-COMPATIBILITY.md) and [VERIFICATION.md](VERIFICATION.md).
