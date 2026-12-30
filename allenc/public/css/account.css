@@ -22,6 +22,12 @@ html,body,.has-accounts,.has-accounts body {overscroll-behavior:none;overscroll-
 .acct-code {display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;min-height:4.4rem;font-size:1.25rem;font-weight:500;color:var(--body)}
 .acct-code b {color:var(--action);font-weight:700;letter-spacing:.02em}
 .gate .acct-note {font-size:1.2rem;margin:0;color:var(--muted)}
+.acct-flow {display:grid;gap:.7rem;padding:1.3rem 1.4rem;border-radius:1.4rem;background:var(--card);box-shadow:inset 0 0 0 .1rem var(--edge);margin-top:.2rem;text-align:left}
+.gate .acct-flow-title {margin:0;text-align:left;font-size:1.2rem;font-weight:700;letter-spacing:.02em;color:var(--ink)}
+.acct-flow ol {margin:0;padding-left:1.7rem;display:grid;gap:.55rem}
+.acct-flow li {text-align:left;font-size:1.18rem;line-height:1.48;color:var(--body)}
+.acct-flow b {color:var(--ink);font-weight:600}
+.acct-flow--compact p {margin:0;text-align:left;font-size:1.18rem;line-height:1.5;color:var(--body)}
 .acct-sent {display:grid;justify-items:center;gap:1rem;padding:2rem 0;text-align:center}
 .acct-sent .ico {width:4rem;height:4rem;color:var(--action)}
 .acct-sent h2 {font-size:1.9rem}
@@ -41,18 +47,9 @@ html,body,.has-accounts,.has-accounts body {overscroll-behavior:none;overscroll-
 .setup-choice b {font-size:1.4rem}
 .setup-choice small {font-size:1.2rem;line-height:1.4;color:var(--body)}
 
-.sync-row {display:inline-flex;align-items:center;gap:.8rem;min-height:4.4rem;font-size:1.22rem;line-height:1.4;color:var(--body);text-align:left}
-.sync-row i {flex:none;width:.8rem;height:.8rem;border-radius:50%;background:var(--muted)}
-.sync-row[data-state=synced] i {background:var(--green)}
-.sync-row[data-state=syncing] i {background:var(--action);animation:syncPulse 1s ease-in-out infinite}
-.sync-row:is([data-state=offline],[data-state=setup],[data-state=error]) i {background:#e0a03a}
-.profile .sync-row {width:100%;justify-content:center;margin:.4rem 0 0}
-.profile .sync-row+.theme-card {margin-top:.8rem}
-.settings .sync-row {padding:0 .2rem}
 .set-row.plain {cursor:default}
 .set-row.plain span {display:grid;gap:.3rem}
 .set-row.plain small {font-size:1.22rem;color:var(--body);overflow-wrap:anywhere}
-@keyframes syncPulse {50% {opacity:.35}}
 
 /* Pull to refresh: a solid blue disc with a white arrow floats over WHAT'S NEW (its centre
    is 3.5rem down). Only the disc moves; account.js keeps the page itself still. --y is the
@@ -65,8 +62,14 @@ html,body,.has-accounts,.has-accounts body {overscroll-behavior:none;overscroll-
 .pull.busy svg {animation:pullSpin .8s linear infinite}
 .pull.busy .tip {opacity:0}
 @keyframes pullSpin {to {transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce) {.acct-tabs::before {transition:none}.sync-row i,.pull.busy svg {animation:none}}
+@media (prefers-reduced-motion:reduce) {.acct-tabs::before {transition:none}.pull.busy svg {animation:none}}
 #delete-form {display:grid;gap:1.5rem}
 #delete-form .danger {display:flex;align-items:center;justify-content:center;margin:0}
 #delete-form .error {margin:0;font-size:1.3rem;color:#e46952}
 #delete-form .error:empty {display:none}
+
+.acct .login-wordmark {height:2.4rem;display:flex;justify-content:center;align-items:center}
+.acct .login-wordmark img {width:auto;height:2.4rem;max-height:none;border-radius:0;margin:0;object-fit:contain}
+[data-theme=dark] .acct .login-wordmark img {filter:brightness(0) invert(1)}
+.acct .acct-flow--compact {padding:0;background:none;box-shadow:none}
+.acct .acct-flow--compact p {text-align:center;font-size:1.12rem;color:var(--muted)}

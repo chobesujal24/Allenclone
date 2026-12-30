@@ -47,6 +47,17 @@
     const edit = fn => { fn(); dirty(); draw(); };
     const create = lectures => api('/api/admin/lectures/bulk', { method: 'POST', body: JSON.stringify({ action: 'create', lectures }) });
     const remove = ids => api('/api/admin/lectures/bulk', { method: 'POST', body: JSON.stringify({ action: 'delete', ids }) });
+    const markCreated = async (ids) => {
+      try {
+        const list = (ids || []).filter(Boolean);
+        if (!list.length || !window.AllenCatalog) return;
+        const fresh = await api('/api/admin/data');
+        const marks = window.AllenCatalog.read(fresh.settings?.workspace).allenMarks || { lectures: {} };
+        if (!marks.lectures) marks.lectures = {};
+        list.forEach(id => { marks.lectures[id] = { ...(marks.lectures[id] || {}), localEdited: true }; });
+        await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: { allenMarks: marks } }) });
+      } catch { /* non-fatal */ }
+    };
     const usable = () => {
       const bad = local.table.find(r => minutes(r.end) <= minutes(r.start) || !subject(r.subjectId) || !r.title.trim());
       if (bad) throw new Error(`Check ${bad.title || 'the unnamed class'} in the timetable: it needs a subject, a name and an end time after its start.`);
@@ -68,6 +79,7 @@
           if (dates.length * table.length > 200) throw new Error(`That is ${dates.length * table.length} classes. Add up to 200 at a time.`);
           const old = form.get('replace') ? dates.flatMap(d => on(d).map(l => l.id)) : [];
           const made = await create(dates.flatMap(d => table.map(r => ({ subjectId: r.subjectId, title: r.title, faculty: r.faculty, classType: r.classType, thumbnail: r.thumbnail, durationMin: minutes(r.end) - minutes(r.start), scheduledAt: at(d, r.start), sourceType: 'none', published: true }))));
+          await markCreated(made?.ids);
           if (old.length) await remove(old);
           local.day = new Date(`${dates[0]}T12:00:00`);
           await reload(); toast(`${made.affected} classes added on ${dates.length} day${dates.length === 1 ? '' : 's'}`);
@@ -79,7 +91,8 @@
         title: 'Copy day', subtitle: `${rows.length} classes from ${long(local.day)}`, submitLabel: 'Copy classes', body: dateField('to', 'Copy to', key(shift(local.day, 1))),
         onSubmit: async form => {
           const to = form.get('to');
-          await create(rows.map(l => { const d = new Date(l.scheduledAt); return { ...l, id: undefined, order: undefined, scheduledAt: at(to, `${pad(d.getHours())}:${pad(d.getMinutes())}`) }; }));
+          const copied = await create(rows.map(l => { const d = new Date(l.scheduledAt); return { ...l, id: undefined, order: undefined, scheduledAt: at(to, `${pad(d.getHours())}:${pad(d.getMinutes())}`) }; }));
+          await markCreated(copied?.ids);
           local.day = new Date(`${to}T12:00:00`);
           await reload(); toast('Classes copied');
         },

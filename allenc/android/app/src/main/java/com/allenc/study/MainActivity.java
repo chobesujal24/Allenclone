@@ -12,7 +12,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Display;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.ValueCallback;
@@ -40,6 +42,7 @@ public class MainActivity extends Activity {
     private static final String TAG = "ALLEN";
     private static final String KEY_ROUTE = "allen.route";
     private final ExecutorService copies = Executors.newSingleThreadExecutor();
+    private final ExecutorService httpPool = Executors.newFixedThreadPool(4);
     private FrameLayout root;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
@@ -68,6 +71,7 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
+        pickFastestDisplayMode();
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
@@ -522,6 +526,42 @@ public class MainActivity extends Activity {
         return webView;
     }
 
+    /** Dedicated worker pool for ALLEN HTTP requests so slow calls never block startup or file copies. */
+    void runHttp(Runnable task) {
+        if (!closing && !httpPool.isShutdown()) httpPool.execute(task);
+    }
+
+    /** Posts a JavaScript callback safely on the UI thread. Null until the page exists. */
+    void postToPage(String script) {
+        if (isFinishing() || isDestroyed() || closing) return;
+        runOnUiThread(() -> {
+            if (webView != null && !closing) webView.evaluateJavascript(script, null);
+        });
+    }
+
+    /** Requests the highest refresh rate this panel offers at its current resolution (120 fps where available). */
+    private void pickFastestDisplayMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        try {
+            Display display = getWindowManager().getDefaultDisplay();
+            if (display == null) return;
+            Display.Mode current = display.getMode();
+            Display.Mode best = current;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                        && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                        && mode.getRefreshRate() > best.getRefreshRate() + 0.5f) {
+                    best = mode;
+                }
+            }
+            if (best.getModeId() != current.getModeId()) {
+                WindowManager.LayoutParams attrs = getWindow().getAttributes();
+                attrs.preferredDisplayModeId = best.getModeId();
+                getWindow().setAttributes(attrs);
+            }
+        } catch (Exception ignored) { }
+    }
+
     int serverPort() {
         return server != null ? server.port() : 0;
     }
@@ -599,6 +639,7 @@ public class MainActivity extends Activity {
             if (server != null) server.stop();
             if (db != null) db.close();
         });
+        httpPool.shutdownNow();
         copies.shutdown();
         super.onDestroy();
     }

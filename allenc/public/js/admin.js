@@ -52,6 +52,7 @@ const ICONS = {
   image: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="m5 18 5-5 3 3 2.500-2.500L20 18"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M11 18h2"/>',
   chart: '<path d="M5 20v-7M12 20V5M19 20v-10"/>',
+  sync: '<path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M3 20v-4h4"/><path d="M21 4v4h-4"/>',
 };
 
 const svgIcon = (name, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -151,6 +152,7 @@ async function boot() {
     viewBackup();
   }
   cloud?.sync?.({ quiet: true });
+  window.AllenSync?.bind?.({ api, cloud });
 }
 
 /* The account sign-in, or the PIN its owner chose. */
@@ -186,7 +188,7 @@ function renderAccountLogin(kind, message = '') {
 
 /** Everything another device changed appears here too, unless that would wipe unsaved work. */
 window.AllenCloud?.on?.((type, detail) => {
-  if (type === 'status') document.querySelectorAll('[data-sync]').forEach((el) => { el.dataset.state = detail.state; el.querySelector('span').textContent = detail.text; });
+  if (type === 'status') document.querySelectorAll('[data-sync]').forEach((el) => { el.dataset.state = detail.state; el.querySelector('span').textContent = syncLabel(detail); });
   if (type === 'notice') toast(detail.message, 'error');
   if (type === 'signedout') renderAccountLogin('account', detail.message);
   if (type === 'change' && state.data) {
@@ -195,7 +197,14 @@ window.AllenCloud?.on?.((type, detail) => {
     else reload().catch(() => {});
   }
 });
-const syncChip = () => { if (!window.AllenCloud?.enabled) return ''; const s = window.AllenCloud.status(); return `<button class="sync-chip" type="button" data-act="sync-now" data-sync data-state="${s.state}" title="Sync now"><i></i><span>${esc(s.text)}</span></button>`; };
+const syncLabel = (s) => {
+  const base = s.text || 'Ready';
+  if (!s.at || s.state === 'syncing') return base;
+  const sec = Math.max(0, Math.round((Date.now() - s.at) / 1000));
+  const ago = sec < 15 ? 'just now' : sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.round(sec / 60)}m ago` : `${Math.round(sec / 3600)}h ago`;
+  return `${base} · ${ago}`;
+};
+const syncChip = () => { if (!window.AllenCloud?.enabled) return ''; const s = window.AllenCloud.status(); return `<button class="sync-chip" type="button" data-act="sync-now" data-sync data-state="${s.state}" title="Last synced: ${s.at ? esc(new Date(s.at).toLocaleString()) : 'not yet'} — click to sync"><i></i><span>${esc(syncLabel(s))}</span></button>`; };
 
 /* ---------------------------------------------------------------- login */
 
@@ -270,6 +279,7 @@ const TABS = [
   { id: 'workspace', label: 'Student app', icon: 'phone' },
   { id: 'design', label: 'Text & images', icon: 'image' },
   { id: 'allie', label: 'Allie AI', icon: 'spark' },
+  { id: 'allen', label: 'ALLEN Sync', icon: 'sync' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
@@ -326,6 +336,9 @@ function renderShell() {
     </div>`;
 
   renderContent();
+  const active = root.querySelector('.admin-nav .side-btn.active');
+  const navigation = active?.parentElement;
+  if (navigation && window.innerWidth <= 665) navigation.scrollLeft = Math.max(0, active.offsetLeft - navigation.offsetLeft - navigation.clientWidth / 2 + active.clientWidth / 2);
 }
 
 function setHeader(title, sub) {
@@ -399,6 +412,9 @@ function renderContent() {
   } else if (state.tab === 'allie') {
     setHeader('Allie AI', 'AI provider, teacher doubt inbox and student ratings.');
     window.AdminAllie(content, kitFor('allie'));
+  } else if (state.tab === 'allen') {
+    setHeader('ALLEN Sync', 'Supabase cloud status and optional read-only ALLEN account sync.');
+    window.AdminAllenSync(content, kitFor('allen'));
   } else if (state.tab === 'settings') {
     setHeader('Settings', state.data.account ? 'Your account, app name, PIN and data.' : 'App identity, access code and admin password.');
     content.innerHTML = viewSettings();
@@ -761,8 +777,19 @@ function imageTools(l) {
     ? `<button type="button" class="btn btn-ghost btn-sm" data-act="pick-image" data-id="${esc(l.id)}">${glyph} ${label}</button>`
     : `<label class="btn btn-ghost btn-sm file-btn">${glyph} ${label}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-lecture-image="${esc(l.id)}" aria-label="${label}: ${esc(l.title)}" /></label>`}${l.thumbnail ? `<button type="button" class="btn btn-ghost btn-sm" data-act="clear-image" data-id="${esc(l.id)}">Remove</button>` : ''}</div>`;
 }
+async function markLectureEdited(id) {
+  if (!id || !window.AllenCatalog) return;
+  try {
+    const fresh = await api('/api/admin/data');
+    const marks = window.AllenCatalog.read(fresh.settings?.workspace).allenMarks || { lectures: {} };
+    if (!marks.lectures) marks.lectures = {};
+    marks.lectures[id] = { ...(marks.lectures[id] || {}), localEdited: true };
+    await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ workspace: { allenMarks: marks } }) });
+  } catch { /* non-fatal: editing the lecture itself already saved */ }
+}
 async function setLectureImage(id, thumbnail, message) {
   await api(`/api/admin/lectures/${id}`, { method: 'PUT', body: JSON.stringify({ thumbnail }) });
+  await markLectureEdited(id);
   await reload();
   toast(message);
 }
@@ -1334,6 +1361,7 @@ function openLectureImage(lecture) {
       <div class="cover-row" role="group" aria-label="Pictures from the app">${window.AllenCatalog.coverArt.map(([url, name]) => `<button type="button" data-cover="${esc(url)}" title="${esc(name)}"><img src="${esc(url)}" alt="${esc(name)}" /></button>`).join('')}</div>`,
     onSubmit: async (data) => {
       await api(`/api/admin/lectures/${lecture.id}`, { method: 'PUT', body: JSON.stringify({ thumbnail: String(data.get('thumbnail') || '').trim() }) });
+      await markLectureEdited(lecture.id);
       await reload();
       toast('Lecture image updated');
     },
@@ -1511,8 +1539,10 @@ function openLectureForm(lecture, preset = {}) {
         published: document.getElementById('f-published').checked,
         scheduledAt: schedule ? new Date(schedule).toISOString() : '',
       };
-      if (isEdit) await api(`/api/admin/lectures/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-      else await api('/api/admin/lectures', { method: 'POST', body: JSON.stringify(payload) });
+      const savedLecture = isEdit
+        ? await api(`/api/admin/lectures/${model.id}`, { method: 'PUT', body: JSON.stringify(payload) })
+        : await api('/api/admin/lectures', { method: 'POST', body: JSON.stringify(payload) });
+      await markLectureEdited(isEdit ? model.id : savedLecture?.lecture?.id);
       await reload();
       toast(isEdit ? 'Lecture updated' : 'Lecture published');
     },
@@ -1828,6 +1858,7 @@ document.addEventListener('click', async (event) => {
       } else if (kind === 'lecture') {
         const l = state.data.lectures.find((x) => x.id === id);
         await api(`/api/admin/lectures/${id}`, { method: 'PUT', body: JSON.stringify({ published: !l.published }) });
+        await markLectureEdited(id);
         toast(l.published ? 'Lecture unpublished' : 'Lecture published');
       } else if (kind === 'announcement') {
         const a = state.data.announcements.find((x) => x.id === id);

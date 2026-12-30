@@ -308,6 +308,13 @@ function chapterFields(body, db, existing = {}) {
 
 const SOURCE_TYPES = new Set(['none', 'youtube', 'mp4', 'hls', 'link', 'pdf']);
 
+function recordLectureChange(db, id, body) {
+  const doc = catalog.read(db.settings.workspace), marks = doc.allenMarks || { lectures: {} };
+  const previous = marks.lectures[id] || {};
+  marks.lectures[id] = { ...previous, localEdited: body.importSource !== 'allen', sourceId: body.sourceId || previous.sourceId || '' };
+  db.settings = { ...db.settings, workspace: JSON.stringify(catalog.merge(db.settings.workspace, { allenMarks: marks })) };
+}
+
 function lectureFields(body, db, existing = {}) {
   // Partial PUT (e.g. { published: false }) keeps the existing title.
   const title = body.title === undefined ? existing.title || '' : str(body.title, 180);
@@ -766,6 +773,7 @@ async function dispatch(req, store) {
     };
     if (body.order === undefined) lecture.order = db.lectures.length + 1;
     db.lectures.push(lecture);
+    recordLectureChange(db, lecture.id, body);
     store.saveNow();
     return reply(201, { ok: true, lecture });
   }
@@ -777,7 +785,9 @@ async function dispatch(req, store) {
     if (!lecture) return reject(404, 'Lecture not found.');
     if (req.method === 'PUT' || req.method === 'PATCH') {
       const body = await req.read();
+      if (body.importSource === 'allen' && catalog.read(db.settings.workspace).allenMarks.lectures[lecture.id]?.localEdited) return reply(200, { ok: true, skipped: true, lecture });
       Object.assign(lecture, lectureFields(body, db, lecture), { updatedAt: store.now() });
+      recordLectureChange(db, lecture.id, body);
       store.saveNow();
       return reply(200, { ok: true, lecture });
     }
@@ -831,6 +841,52 @@ async function dispatch(req, store) {
     }
   }
 
+  /* ---------------- admin: ALLEN proxy (CORS-free) ----------------
+     Enforces the exact same HTTPS two-host allowlist as Bridge.java:
+     only https://api.allen-live.in and https://allen.in are permitted. */
+
+  if (pathname === '/api/admin/allen/request' && req.method === 'POST') {
+    if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
+    const body = await req.read(2 * 1024 * 1024);
+    const allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    const reqMethod = String(body.method || 'GET').toUpperCase();
+    const method = allowedMethods.includes(reqMethod) ? reqMethod : 'GET';
+    let target;
+    try { target = new URL(String(body.url || '')); } catch { target = null; }
+    if (!target || target.protocol !== 'https:' || (target.port && target.port !== '443') || target.username || target.password || !['api.allen-live.in', 'allen.in'].includes(target.hostname)) {
+      return reject(400, 'Only https://api.allen-live.in and https://allen.in can be called.');
+    }
+    const reqHeaders = {};
+    const forbidden = /^(host|connection|content-length|transfer-encoding|expect|cookie|origin|referer|x-allen-pin)$/i;
+    for (const [name, value] of Object.entries(body.headers || {})) {
+      if (typeof value === 'string' && value.length < 4096 && !forbidden.test(name)) reqHeaders[name] = value;
+    }
+    if (!reqHeaders['Content-Type'] && !reqHeaders['content-type']) reqHeaders['Content-Type'] = 'application/json';
+    const hasBody = method !== 'GET' && method !== 'HEAD' && typeof body.body === 'string' && body.body.length > 0;
+    try {
+      const answer = await fetch(target.href, {
+        method,
+        headers: reqHeaders,
+        body: hasBody ? body.body : undefined,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(20000),
+      });
+      const chunks = []; let bytes = 0;
+      if (answer.body) for await (const chunk of answer.body) {
+        bytes += chunk.length;
+        if (bytes > 2000000) throw new Error('ALLEN response exceeded the 2 MB safety limit. Narrow the request or use pagination.');
+        chunks.push(chunk);
+      }
+      return reply(200, {
+        status: answer.status,
+        headers: Object.fromEntries(answer.headers),
+        body: Buffer.concat(chunks).toString('utf8'),
+      });
+    } catch (problem) {
+      return reply(200, { status: 0, headers: {}, body: '', error: problem.message });
+    }
+  }
+
   /* ---------------- admin: settings + password ---------------- */
 
   if (pathname === '/api/admin/settings' && req.method === 'POST') {
@@ -838,7 +894,7 @@ async function dispatch(req, store) {
     const body = await req.read(4 * 1024 * 1024);
     const s = { ...db.settings };
     // Each editor sends only its own keys, so saving one never resets another.
-    if (body.workspace !== undefined) s.workspace = JSON.stringify(catalog.merge(s.workspace, body.workspace));
+    if (body.workspace !== undefined) s.workspace = JSON.stringify((body.importSource === 'allen' ? catalog.mergeImported : catalog.merge)(s.workspace, body.workspace));
     if (body.appName !== undefined) {
       const name = str(body.appName, 40);
       if (!name) return reject(400, 'The app needs a name.');
@@ -1091,6 +1147,7 @@ async function dispatch(req, store) {
       const stamp = store.now();
       const created = rows.map((row, i) => ({ id: store.newId('lec'), ...lectureFields({ ...row, order: row.order === undefined ? db.lectures.length + i + 1 : row.order }, db), createdAt: stamp, updatedAt: stamp }));
       db.lectures.push(...created);
+      created.forEach((l, i) => recordLectureChange(db, l.id, rows[i]));
       store.saveNow();
       return reply(201, { ok: true, affected: created.length, ids: created.map((l) => l.id) });
     }

@@ -1234,3 +1234,82 @@ tbody tr:hover { background: #fbfaff; }
   .setup .toolbar .btn {flex:1 1 auto}
 }
 @media (prefers-reduced-motion:reduce) {.sync-chip i {animation:none!important}}
+
+/* ---- 1.7: Admin → ALLEN Sync wizard (Supabase first, ALLEN optional) ---- */
+.allen-mod {display:grid;gap:16px}
+.allen-card .card-head h2 {margin:0;font-size:14.5px;font-weight:700}
+.allen-stack {display:grid;gap:14px}
+.allen-stack-tight {display:grid;gap:4px}
+.allen-desc {margin:0;font-size:12.5px;line-height:1.55;color:var(--muted)}
+.allen-fineprint {margin:0;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.allen-fineprint code,.allen-desc code,.allen-details code,.allen-raw-head code {font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;padding:1px 5px;border-radius:6px;background:var(--tab);color:var(--ink-2)}
+.allen-meta-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.allen-meta-grid > div {padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--canvas);min-width:0}
+.allen-meta-grid small {display:block;font-size:11px;font-weight:600;color:var(--muted);margin-bottom:3px}
+.allen-meta-grid b {display:block;font-size:12.5px;color:var(--ink);overflow-wrap:anywhere}
+.allen-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.allen-alert {padding:10px 12px;border-radius:10px;border:1px solid #f0cba0;background:#fdf4e8;color:#8a4b06;font-size:12px;line-height:1.5}
+.allen-error {margin:0;font-size:12px;font-weight:600;color:var(--danger)}
+.allen-error:empty {display:none}
+.allen-step-head {display:flex;gap:12px;align-items:flex-start;padding:18px 18px 0}
+.allen-step-head h2 {margin:0 0 4px;font-size:14.5px;font-weight:700}
+.allen-step-head p {margin:0;max-width:62ch}
+.allen-step-num {flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--brand);color:#fff;font-size:12.5px;font-weight:800;margin-top:1px}
+.allen-status-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.allen-meta {margin-left:auto;font-size:11.5px;color:var(--muted)}
+.allen-disconnect-row {border-top:1px dashed var(--line);padding-top:12px}
+.allen-seg {width:fit-content;max-width:100%}
+.allen-phone-row {grid-template-columns:108px minmax(0,1fr)}
+.allen-link {color:var(--brand);font-weight:600;font-size:inherit;padding:0;text-decoration:underline}
+.allen-details {border-top:1px dashed var(--line);padding-top:12px}
+.allen-details summary {cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-2);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.allen-details summary::-webkit-details-marker {display:none}
+.allen-details summary::after {content:'▾';color:var(--muted);font-size:12px;transition:transform .16s ease}
+.allen-details[open] summary::after {transform:rotate(180deg)}
+.allen-details-body {display:grid;gap:12px;margin-top:12px}
+.allen-toggle-row {padding:10px 0;border-bottom:1px solid var(--line)}
+.allen-toggle-row:last-child {border-bottom:0;padding-bottom:0}
+.allen-toggle-row:first-child {padding-top:0}
+.allen-log {margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.allen-log li {display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;font-size:12.5px;color:var(--ink-2);padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--canvas)}
+.allen-log time {font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted);flex:none}
+.allen-raw {display:grid;gap:6px}
+.allen-raw-head {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;font-weight:700;color:var(--ink-2)}
+.allen-raw pre {margin:0;max-height:260px;overflow:auto;padding:12px;border-radius:10px;background:#0e1116;color:#d6dce8;font:11.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;border:1px solid var(--line)}
+.allen-test-meta {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--canvas);font-size:12px;color:var(--ink-2)}
+[data-theme=dark] .allen-meta-grid > div,[data-theme=dark] .allen-log li,[data-theme=dark] .allen-test-meta {background:rgba(255,255,255,.03)}
+[data-theme=dark] .allen-alert {background:#382817;border-color:#5e4220;color:#f5c87b}
+[data-theme=dark] .allen-link {color:#6cb4ff}
+@media (max-width:560px) {
+  .allen-phone-row {grid-template-columns:100px minmax(0,1fr)}
+  .allen-meta {margin-left:0}
+  .allen-step-head {padding:16px 14px 0}
+}
+
+/* Optional integration setup. Reuse the panel's controls and palette. */
+.connection-page {max-width:850px;display:grid;gap:18px;margin:auto}
+.connection-intro {padding:6px 0 2px}.connection-kicker {color:var(--brand);font-size:10px;font-weight:700;letter-spacing:.12em}
+.connection-intro h2 {font-size:24px;letter-spacing:-.7px;margin:8px 0}.connection-intro p {margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.connection-account {display:flex;gap:12px;align-items:center;padding:14px 0;border-block:1px solid var(--line)}
+.connection-account>div {flex:1;min-width:0}.connection-account b {font-size:12px;display:block}.connection-account small {display:block;font-size:11px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.connection-check {color:var(--ok);font-size:22px}.connection-card {margin:0}.connection-card .card-head {justify-content:space-between}.connection-card .card-head h2 {font-size:14px}
+.connection-phone {display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px}.connection-who {display:flex;gap:9px;flex-wrap:wrap;align-items:center}.connection-who small {color:var(--muted);font-size:11px;flex:1}
+.connection-private,.connection-muted {font-size:11px;line-height:1.6;color:var(--muted);margin:0}.connection-error {font-size:12px;color:var(--danger);line-height:1.5;margin:0}.connection-error:empty {display:none}
+.connection-rule {padding:12px 0;border-top:1px solid var(--line);font-size:12px;line-height:1.6}.connection-rule p {margin:5px 0 0;color:var(--muted)}
+.connection-details {border-top:1px solid var(--line);padding-top:14px}.connection-details summary {cursor:pointer;font-size:13px;font-weight:600}.connection-details summary span {float:right;color:var(--muted);font-size:11px}.connection-details>p {color:var(--muted);font-size:12px;line-height:1.6}.connection-details .form-stack {margin-top:14px}
+.connection-coverage,.connection-history {padding:0;list-style:none;display:grid;gap:10px;font-size:12px}.connection-coverage li {display:flex;align-items:flex-start;gap:10px}.connection-coverage code {font-size:10px;overflow-wrap:anywhere}.connection-coverage small {display:block;margin-top:4px;color:var(--muted)}
+.connection-http {font-size:10px;font-weight:700;min-width:38px;padding:3px 5px;background:var(--brand-soft);color:var(--brand);border-radius:4px}.connection-http.bad {color:var(--danger)}
+.connection-history li {border-bottom:1px solid var(--line);padding:8px 0;display:grid;gap:5px}.connection-history time {font-size:10px;color:var(--muted)}
+.connection-response {max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word;padding:12px;background:var(--canvas);font-size:11px;line-height:1.6;border:1px solid var(--line);border-radius:8px}
+.connection-text-button {color:var(--brand);text-align:left;font-size:12px;text-decoration:underline}
+.result-rules {display:grid;gap:10px;background:var(--brand-soft);padding:15px;border-radius:10px;border:1px solid var(--line);font-size:12px;line-height:1.6}
+.result-rules p {margin:0;color:var(--muted)}.result-rules small {color:var(--muted)}.result-ranking-status strong {font-size:13px;display:block}.result-ranking-status p {margin-top:4px}
+@media(max-width:560px){.connection-account {flex-wrap:wrap}.connection-account>div {flex:1 1 220px}.connection-account .btn {margin-left:30px}.connection-intro h2 {font-size:21px}.result-rules {padding:12px}}
+.result-rules details summary,.marking-details>summary {cursor:pointer;font-size:12px;font-weight:600;color:var(--ink-2)}
+.result-rules details .form-stack {margin-top:12px}.marking-details>summary {padding:8px 0}.marking-details[open]>.auto-box {margin-top:10px}
+
+/* Mobile navigation stays a single scrollable row instead of a four-row menu. */
+@media(max-width:665px){
+  .admin-nav {display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;scrollbar-width:none;padding-bottom:2px}
+  .admin-nav .side-btn {flex:0 0 auto;width:auto;min-height:35px;padding:8px 11px;white-space:nowrap;font-size:11px}
+}

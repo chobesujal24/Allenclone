@@ -509,3 +509,5 @@ h2.t span {position:relative;display:inline-block}
 .pyq-practice p,.pyq-none p {font-size:1.3rem;line-height:1.9rem;color:var(--muted)}
 .pyq-none {align-items:center;text-align:center}
 .pyq-none img {width:4.4rem;opacity:.7}
+
+.rank-context {font-size:1.15rem;line-height:1.5;padding:1rem 1.6rem;color:var(--body)}

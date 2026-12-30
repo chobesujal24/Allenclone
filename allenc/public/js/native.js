@@ -734,6 +734,8 @@
   function saveLecture(body, id) {
     var existing = id ? DB.one('SELECT * FROM lectures WHERE id = ?', [id]) : null;
     if (id && !existing) throw fail(404, 'Lecture not found.');
+    var marks = window.AllenCatalog.read(settingsMap().workspace).allenMarks || { lectures: {} };
+    if (id && body.importSource === 'allen' && marks.lectures[id] && marks.lectures[id].localEdited) return lecturesQuery(true).find(function(l) { return l.id === id; });
     var f = lectureFields(body, existing && {
       title: existing.title,
       subjectId: existing.subject_id,
@@ -754,7 +756,7 @@
     var stamp = nowIso();
     var nextId = id || newId('lec');
     var order = (body.order !== undefined || existing) ? f.order : (Number(DB.one('SELECT COUNT(*) AS n FROM lectures').n) || 0) + 1;
-    DB.run(
+    var statement = [
       'INSERT OR REPLACE INTO lectures (id, subject_id, chapter_id, title, description, faculty, duration_min, thumbnail, notes_url, source_type, source_url, free, published, scheduled_at, ord, created_at, updated_at, class_type) ' +
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
@@ -777,7 +779,10 @@
         stamp,
         f.classType,
       ]
-    );
+    ];
+    var previousMark = marks.lectures[nextId] || {};
+    marks.lectures[nextId] = { localEdited: body.importSource !== 'allen', sourceId: body.sourceId || previousMark.sourceId || '' };
+    DB.batch([statement, ['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['workspace', JSON.stringify(window.AllenCatalog.merge(settingsMap().workspace, { allenMarks: marks }))]]]);
     return Object.assign({ id: nextId }, f, { order: order });
   }
 
@@ -943,7 +948,7 @@
     if (pathname === '/api/admin/settings' && method === 'POST') {
       requireAdmin();
       var patch = [];
-      if (body.workspace !== undefined) patch.push(['workspace', JSON.stringify(window.AllenCatalog.merge(settingsMap().workspace, body.workspace))]);
+      if (body.workspace !== undefined) patch.push(['workspace', JSON.stringify((body.importSource === 'allen' ? window.AllenCatalog.mergeImported : window.AllenCatalog.merge)(settingsMap().workspace, body.workspace))]);
       if (body.appName !== undefined) {
         var appName = str(body.appName, 40);
         if (!appName) throw fail(400, 'The app needs a name.');

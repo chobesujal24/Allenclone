@@ -1,4 +1,4 @@
-# Allenclone (`ALLEN` 1.6 · Private Study App & Android APK with Supabase accounts)
+# Allenclone (`ALLEN` 1.7 · Private Study App & Android APK with Supabase accounts & optional ALLEN Sync)
 
 > **For AI coding agents:** Read this file completely before editing any code. Do **not** assume earlier blueprint prompts or refactors are unfinished—everything listed under **Completed Work** is already implemented and working in `allenc/`. Only modify what the current user prompt specifically asks for.
 
@@ -11,10 +11,10 @@ This repository uses a **single-codebase Web/PWA + zero-dependency Android WebVi
 * **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the Admin Panel (`/admin` and `/admin.html`).
 * **Android APK (`allenc/android/`):** Pure Java Android `WebView` + local loopback server (`LocalServer.java`) + on-device SQLite (`Db.java`) + native file/permission bridge (`Bridge.java`, `MainActivity.java`).
   * `allenc/android/app/build.gradle` automatically copies `allenc/public/` → `assets/www` and `allenc/lib/schema.sql` → `assets/schema.sql` via the `syncWebApp` task.
-  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.6.0"`, `versionCode 8`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
-  * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.6-debug.apk` and `ALLEN-1.6-preview.apk`.
+  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.7.0"`, `versionCode 9`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
+  * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.7-debug.apk` and `ALLEN-1.7-preview.apk`.
 * **Accounts and cloud sync (Supabase):** everyone signs in and owns one private library. SQLite stays the instant, offline copy on each device; `public/js/cloud.js` syncs it with Supabase using plain `fetch` (Auth, PostgREST, Storage) and the publishable key only. `supabase/schema.sql` holds the tables, Row Level Security and the private bucket. With an empty `public/js/supabase-config.js` (or `SUPABASE_URL=`) the app runs on its local library, exactly as in 1.5. Setup steps: `allenc/README.md` → *Supabase Setup Guide*.
-* **Sandbox preview (never committed):** the hosted sandbox previews through Next.js. `src/lib/allenc.ts` starts `allenc/server.js` as a child process on a private port, and `src/app/[[...path]]/route.ts` forwards every request to it unchanged. There is no second UI, API or database: the preview keeps its data in `allenc/data/` (SQLite) like any other installation, and opens on the sign-in screen.
+* **Sandbox preview (not deployed):** The React host in `src/` runs the shipped student/admin HTML and JavaScript with a browser-local SQLite preview. It is an interactive app, not recorded screenshots. Production remains `allenc/server.js` and the Java Android shell.
 
 ---
 
@@ -23,7 +23,7 @@ This repository uses a **single-codebase Web/PWA + zero-dependency Android WebVi
 ```text
 Allenclone/
 ├── README.md                          # This file (AI & developer ground truth)
-├── .github/workflows/build-apk.yml    # Builds ALLEN-1.6-debug.apk & ALLEN-1.6-preview.apk
+├── .github/workflows/build-apk.yml    # Builds ALLEN-1.7-debug.apk & ALLEN-1.7-preview.apk
 └── allenc/
     ├── server.js                      # Node 22 HTTP + API server
     ├── package.json                   # npm start / npm test
@@ -40,8 +40,8 @@ Allenclone/
     │   ├── manifest.webmanifest / sw.js
     │   ├── css/                       # shell.css, app.css, allie.css, screens.css, practice.css, motion.css, account.css, admin.css
     │   ├── js/                        # Both: catalog, seed-data, allie-core, account-core (rules), supabase-config, native, cloud (sync)
-    │   │                              # Student: app, motion, study, allie, screens, practice, stories, account (sign in), shell, hls, vendor/lottie.min.js
-    │   │                              # Admin: workspace, admin-kit, admin-tests, admin-schedule, admin-screens, admin-setup, admin, admin-allie
+    │   │                              # Student: app, motion, study, allie, screens, practice, stories, account (sign in), allen-sync (optional), shell, hls, vendor/lottie.min.js
+    │   │                              # Admin: workspace, admin-kit, admin-tests, admin-schedule, admin-screens, admin-setup, admin-allen-sync, admin, admin-allie
     │   └── assets/
     │       ├── art/                   # 34 real 3×-upscaled ALLEN crops + APK Allie PNGs (DO NOT REPLACE)
     │       ├── fonts/                 # 4 Plus Jakarta Sans TTF weights (regular, medium, semibold, bold)
@@ -112,7 +112,7 @@ Allenclone/
 * **Sync:** `cloud.js` + `/api/cloud/*` in both `server.js` and `native.js`. Revision-checked saves, three-way merge, tombstones, private files, offline status. Details in `allenc/README.md` → *1.6*.
 * **Setup / Import:** `admin-setup.js` (Quick fill, Import JSON, sample template).
 * **Lecture cards:** Upload image / Change image / Remove on every card in Admin → Lectures and Schedule.
-* **Known, not from this version:** `assets/lessons/*.mp4` in this repository are not H.264, although the 1.5.1 notes above say so. Three checks in `tests/native-ui.js` fail because of it, and `npm test` stops there; run `node tests/native-admin.js` for the last suite. `tools/build-lesson.js` and `tools/build-recaps.js` rebuild them.
+* **Bundled recordings:** The currently imported lesson binaries pass the existing codec assertions. Earlier snapshots carried a codec warning; do not regenerate the protected lesson files. The verified files were left byte-identical.
 
 ### Blueprint Prompt Pack 4 — `whats_new_smooth_scroll_blueprint` (DONE, still 1.6.0)
 * **Home header** (`shell.js`, `screens.css`, `shell.css`): `.home-head` is pinned at `top:0`. `WHAT'S NEW` sits in `.news-wrap > .news-row`, a grid row that closes (`1fr → 0fr`, 340 ms) while the pill shrinks to `.48` and fades. `shell.js` follows the scroll direction (passive listener, one pass per frame): 14 px down folds it (`.home-head.compact`), 12 px up opens it again anywhere on the page, `scrollY ≤ 6` is always open, 1 px wobbles and the end of the page are ignored. It rests while the drawer is open or a pull is in hand. Folded, the row keeps 2rem of air above it: that is the 5.5rem (88 px at 720) travel in the pack's `TIMELINE.json`, not the full 7.5rem of the prompt text.
@@ -123,6 +123,19 @@ Allenclone/
 * **Allie's tab:** her nav art is fetched ahead and plays with the tap. Her page no longer fades and lifts as a whole on a tab switch: the sky holds still and only the content rises, which removes the line that flashed across the top.
 * **Check it:** `node tools/verify-whats-new.js` (Chromium, 390×844, dark and light, every motion sampled frame by frame). A desktop browser cannot show the Android stretch or the vibration motor: those need a phone.
 * **Open:** the two Java changes were written without a JDK or Android SDK at hand. Confirm them on the next `assembleDebug` (CI does it), then delete this line. The optional adaptive launcher icon from the prompt was not added, for the same reason: it could not be built or seen on a launcher, and a wrong resource reference breaks the APK build. It should be made from foreground art sized for the adaptive safe zone, not by shrinking the current full icon.
+
+---
+
+### v1.7.0 — Editable Overrides and Evidence-Based Ranking
+* **Flow:** Supabase remains the primary account and private library. ALLEN is optional in **Admin → ALLEN Sync**. Sign In stays concise; Create Account explains the two steps. Student screens contain no connection badges or sync toasts.
+* **Protected, not read-only:** Saving a test sets `localEdited`, `editedAt`, and `editRevision`. You can edit it repeatedly. `catalog.mergeImported()` enforces API-write protection in Node and native SQLite, and `account-core.merge3()` prevents a stale cross-device Supabase payload from clearing the override. Later manual edits still win. An intentional confirmed reset is separate.
+* **Ranks:** `result-core.js` computes a what-if cohort position from a complete score histogram, replacing the original student's score exactly once. Ties produce a position range; percentile counts candidates at or below the edited score. Partial cohorts, missing original scores, and mismatched test IDs cannot generate an accurate-looking result. Official API ranks are imported separately; manual rank overrides remain available. Subject ranks are cleared when edited subject marks lack a matching distribution.
+* **API coverage:** `allen-adapter.js` maps explicit fields rather than guessing values from unrelated strings. `allen-sync.js` deduplicates records, follows API-provided pagination URLs, imports correctly matched chapters, and records received/parsed counts and HTTP status per endpoint. The inspector redacts credentials. Live authentication and full private API coverage remain **unverified**; see `allenc/API-COMPATIBILITY.md`.
+* **Credentials:** Tokens are device-local under per-account `allen.auth.<uid>.*` keys. Android backups exclude both that prefix and `client.allen.auth.*` (the actual native KV prefix). Node and Android allow only HTTPS api.allen-live.in/allen.in on port 443, reject userinfo, and disable redirects. Responses/timeouts are bounded.
+* **Brand:** Use `assets/img/allen-round.png` for the original A app icon and `assets/ui/allen-wordmark.svg` for the genuine wordmark. Do **not** use `assets/img/logo.svg`: it is an old generic purple icon, not the ALLEN wordmark. All existing binary assets stay unchanged.
+* **Live sandbox:** `src/preview.ts` hosts the shipped UI through the same `native.js` SQL interface using SQLite WASM. Its opt-in demo persists locally and explicitly does not simulate Supabase or ALLEN. The default sign-in uses the configured Supabase service. This sandbox host is not included in the APK or Node app.
+* **Version:** Android and `allenc/package.json` 1.7.0, Android versionCode 9; existing 120 Hz display-mode request retained. Android compilation still requires an external SDK/JDK.
+* **Verification:** `npm test` includes result math, mocked HTTP contracts, native repeated-edit UI tests, and a real two-device mocked-Supabase conflict scenario. `tools/verify-result-flow.js` tests the full browser flow. Commands and limitations are recorded in `allenc/VERIFICATION.md`.
 
 ---
 
@@ -155,6 +168,7 @@ npm test
 node tests/cloud-sync.js     # accounts and sync only
 node tools/verify-cloud.js   # the same in Chromium at 390×844 (needs playwright)
 node tools/verify-whats-new.js  # Home header, drawer, pull to refresh, haptics, Allie's tab (needs playwright)
+node tools/verify-allen-ui.js  # v1.7 login flow, clean student UI, Admin ALLEN Sync wizard (needs playwright)
 
 # Build Android APKs (JDK 17 + Gradle 8.7 + Android SDK 34)
 gradle -p allenc/android assembleDebug                    # com.allenc.study
