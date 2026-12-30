@@ -94,7 +94,7 @@ Allenclone/
 * **`WHAT'S NEW` drawer** (`screens.js`, `screens.css`): 17 s three-scene loop, positioned and timed from the frames (1rem = 16 px of the 720 px capture). Opens from a thin blue line using transforms (`slideDrawer()`); the scenes join the clock once the slide is over, and nothing animates while it is closed. ⚡ pill with moving speed lines.
 * **Allie mascot** (`motion.js`, `motion.css`): 23.5 s loop: vortex and sleepy bloom → diamond → headphones → voice ribbons → skipping rope → vortex. CSS runs the timeline; `app.playMascot()` draws the ribbons and the rope on the same clock. It resumes via `--at` after a re-render; reduced motion holds the smiling diamond.
 * **Skipping rope:** one jump per 0.9 s turn, landing as the rope passes overhead. It drops in front of her and comes up behind (`.al-rope.front` / `.al-rope.back`).
-* **Entry choreography:** `Detailed` at 0.4 s, navbar glow at 0.5 s, `My Doubts` pill open 1.8–4.8 s, reopening on input focus.
+* **Entry choreography:** `Detailed` at 0.4 s, navbar glow and Allie's tab art with the tap (the earlier 0.5 s hold read as lag and was removed, see Pack 4), `My Doubts` pill open 1.8–4.8 s, reopening on input focus.
 * **Navbar:** extracted APK Lotties in `assets/lottie/` (the stray badge layer was removed from `study_selected_dark.json`).
 * **Flow:** forward navigation plays push, Detailed/Guided/Short answer styles (stored as `doubt.mode`), animated thinking state with a dimmed input, new messages stay visible above the input, a failed send gives the text back, ⋮ popover, My Doubts refreshes on each visit.
 * **Android:** `Bridge.setTopColor()` tints the strip behind the status bar on the Allie tab.
@@ -113,6 +113,16 @@ Allenclone/
 * **Setup / Import:** `admin-setup.js` (Quick fill, Import JSON, sample template).
 * **Lecture cards:** Upload image / Change image / Remove on every card in Admin → Lectures and Schedule.
 * **Known, not from this version:** `assets/lessons/*.mp4` in this repository are not H.264, although the 1.5.1 notes above say so. Three checks in `tests/native-ui.js` fail because of it, and `npm test` stops there; run `node tests/native-admin.js` for the last suite. `tools/build-lesson.js` and `tools/build-recaps.js` rebuild them.
+
+### Blueprint Prompt Pack 4 — `whats_new_smooth_scroll_blueprint` (DONE, still 1.6.0)
+* **Home header** (`shell.js`, `screens.css`, `shell.css`): `.home-head` is pinned at `top:0`. `WHAT'S NEW` sits in `.news-wrap > .news-row`, a grid row that closes (`1fr → 0fr`, 340 ms) while the pill shrinks to `.48` and fades. `shell.js` follows the scroll direction (passive listener, one pass per frame): 14 px down folds it (`.home-head.compact`), 12 px up opens it again anywhere on the page, `scrollY ≤ 6` is always open, 1 px wobbles and the end of the page are ignored. It rests while the drawer is open or a pull is in hand. Folded, the row keeps 2rem of air above it: that is the 5.5rem (88 px at 720) travel in the pack's `TIMELINE.json`, not the full 7.5rem of the prompt text.
+* **Keep `overflow-anchor:none` on Home.** The header changes height while the page is scrolled. With scroll anchoring the browser moves the scroll position to compensate, which reads as a scroll the other way and makes the header flap.
+* **Drawer mid-page** (`screens.js`, `screens.css`): `.wn` is `position:sticky; top:0` and `.home-head` sits under it (`top:37.2rem`) while it is open, so `slideDrawer()` pushes the course row and the page down from wherever they are and `scrollY` never changes. A viewport under 620 px tall cannot dock it and goes back to the top as before.
+* **Pull to refresh** (`account.js`, `account.css`): a 42 px `#1D74E8` disc with a white arrow over `WHAT'S NEW`; only the disc moves. `touchmove` is not passive and cancels nothing but a downward pull that began at `scrollY 0`. `overscroll-behavior:none` on `html, body`; `MainActivity` sets `OVER_SCROLL_NEVER` and turns both native scrollbars off.
+* **Haptics:** `app.haptic(kind)` calls `AllenNative.haptic` (`Bridge.java`: `GESTURE_THRESHOLD_ACTIVATE` or `CLOCK_TICK` for `threshold` and `tick`, `CONFIRM` or `VIRTUAL_KEY` for `confirm`), or `navigator.vibrate(10)` in a phone browser. Used by the pull, its release and a tab change.
+* **Allie's tab:** her nav art is fetched ahead and plays with the tap. Her page no longer fades and lifts as a whole on a tab switch: the sky holds still and only the content rises, which removes the line that flashed across the top.
+* **Check it:** `node tools/verify-whats-new.js` (Chromium, 390×844, dark and light, every motion sampled frame by frame). A desktop browser cannot show the Android stretch or the vibration motor: those need a phone.
+* **Open:** the two Java changes were written without a JDK or Android SDK at hand. Confirm them on the next `assembleDebug` (CI does it), then delete this line. The optional adaptive launcher icon from the prompt was not added, for the same reason: it could not be built or seen on a launcher, and a wrong resource reference breaks the APK build. It should be made from foreground art sized for the adaptive safe zone, not by shrinking the current full icon.
 
 ---
 
@@ -144,6 +154,7 @@ cd allenc
 npm test
 node tests/cloud-sync.js     # accounts and sync only
 node tools/verify-cloud.js   # the same in Chromium at 390×844 (needs playwright)
+node tools/verify-whats-new.js  # Home header, drawer, pull to refresh, haptics, Allie's tab (needs playwright)
 
 # Build Android APKs (JDK 17 + Gradle 8.7 + Android SDK 34)
 gradle -p allenc/android assembleDebug                    # com.allenc.study

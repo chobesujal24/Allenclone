@@ -203,7 +203,7 @@
       .then(([, text]) => { ready.set(name, text); return text; }).catch(error => { art.delete(name); throw error; }));
     return art.get(name);
   };
-  function mount(button, name, animate, delay) {
+  function mount(button, name, animate) {
     const host = document.createElement('span');
     host.className = 'nav-lottie';
     host.setAttribute('aria-hidden', 'true');
@@ -212,7 +212,6 @@
     const rest = () => anim.goToAndStop(anim.totalFrames - 1, true);
     const show = () => { if (!host.isConnected) return; button.classList.add('has-lottie'); if (animate) anim.goToAndPlay(0, true); };
     if (!animate) { rest(); button.classList.add('has-lottie'); }
-    else if (delay) { host.style.visibility = 'hidden'; setTimeout(() => { host.style.visibility = ''; show(); }, delay); }
     else show();
     playing = anim;
   }
@@ -225,9 +224,12 @@
     if (!button) return;
     const center = button.classList.contains('nav-center');
     const page = (button.dataset.go || '').slice(2);
-    const name = center ? `doubt_selected_v2_${document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'}` : NAV_ART[page];
+    const allie = `doubt_selected_v2_${document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'}`;
+    const name = center ? allie : NAV_ART[page];
+    // Allie's art is fetched ahead of the first tap, and plays the moment her tab is chosen.
+    if (!center) load(allie).catch(() => {});
     if (!name) return;
-    const go = () => mount(button, name, animate, center && animate ? 500 : 0);
+    const go = () => mount(button, name, animate);
     if (ready.has(name)) return go();
     load(name).then(() => { if (ticket === pendingPlay && button.isConnected) go(); }).catch(() => {});
   };

@@ -66,8 +66,8 @@
     const ui = state.ui;
     const practiceTool = ui.tools.find(t=>t.id==='practice');
     const bp = app.blueprint || {};
-    return `${ui.showWhatsNew !== false && bp.whatsNewDrawer ? bp.whatsNewDrawer() : ''}<header class="home-head">
-      ${ui.showWhatsNew !== false ? `<div class="news-row"><button class="whatsnew" data-action="wn-toggle">${app.boltIcon ? app.boltIcon() : icon('ui-whats-new')}${esc(ui.whatsNewLabel || "WHAT'S NEW")}</button></div>` : ''}
+    return `${ui.showWhatsNew !== false && bp.whatsNewDrawer ? bp.whatsNewDrawer() : ''}<header class="home-head${last===location.hash && view.querySelector('.home-head.compact') ? ' compact' : ''}">
+      ${ui.showWhatsNew !== false ? `<div class="news-wrap"><div class="news-row"><button class="whatsnew" data-action="wn-toggle">${app.boltIcon ? app.boltIcon() : icon('ui-whats-new')}${esc(ui.whatsNewLabel || "WHAT'S NEW")}</button></div></div>` : ''}
       <div class="course"><div class="course-details">${chips(course())}
         <button class="change-course hit" data-action="change-course">Change course ${icon('ic_arrow_right_bold_2')}</button></div>
         <div class="actions"><button class="icon-button bell" data-go="#/notifications" aria-label="Notifications">${icon('ui-bell')}</button>
@@ -254,7 +254,39 @@
     if (restore && history.state?.carousel && view.querySelector('.sched-scroll')) view.querySelector('.sched-scroll').scrollLeft=history.state.carousel;
     window.scrollTo(0,same && page!=='round' ? y : restore ? history.state?.scroll || 0 : 0);
     last=location.hash;
+    resetHead();
   }
+  /* Home header. The course row stays pinned; WHAT'S NEW folds away on the way down and
+     blooms back on any scroll up, wherever the page is. It rests while the drawer is open
+     or a pull to refresh is in hand. Distances come from the blueprint's TIMELINE.json. */
+  const HEAD = { down:14, up:12, top:6, floor:24, jitter:2 };
+  let headY=0, headRun=0, headFrame=0;
+  const headBusy = () => Boolean(view.querySelector('#wn-drawer.open,#wn-drawer.opening,#wn-drawer.closing') || document.querySelector('.pull.on,.pull.busy'));
+  function resetHead() { headY=Math.max(0,window.scrollY || 0); headRun=0; }
+  function followHead() {
+    headFrame=0;
+    const y=Math.max(0,window.scrollY || 0), head=state.page==='home' ? view.querySelector('.home-head') : null;
+    if (!head || headBusy()) { headY=y; headRun=0; return; }
+    if (y<=HEAD.top) { headY=y; headRun=0; head.classList.remove('compact'); return; }
+    const dy=y-headY;
+    if (Math.abs(dy)<HEAD.jitter) return; // keeps headY, so a slow drag still adds up
+    headY=y;
+    // The end of the page: a bounce, or a shorter page pulling the scroll back, is not a scroll up.
+    if (y+window.innerHeight>=document.documentElement.scrollHeight-2) { headRun=0; return; }
+    headRun=(dy>0)===(headRun>0) ? headRun+dy : dy;
+    if (headRun>=HEAD.down && y>HEAD.floor) head.classList.add('compact');
+    else if (headRun<=-HEAD.up) head.classList.remove('compact');
+  }
+  window.addEventListener('scroll',()=>{ if (!headFrame) headFrame=requestAnimationFrame(followHead); },{passive:true});
+  /** A short tick: 'threshold', 'confirm' or 'tick'. The APK plays it through the bridge, a
+      phone browser may vibrate, anything else stays quiet. */
+  app.haptic = kind => {
+    try {
+      const bridge=window.AllenNative;
+      if (bridge && typeof bridge.haptic==='function') bridge.haptic(String(kind || 'tick'));
+      else if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) navigator.vibrate?.(10);
+    } catch { /* haptics are optional */ }
+  };
   // The bar is fixed to the bottom of the viewport. A soft keyboard shrinks that viewport
   // (Android adjustResize), which lifted the bar over the page. It now hides while typing: at once
   // on focus where a soft keyboard is expected, and after that the viewport has the last word, so
@@ -324,7 +356,10 @@
     if (!btn) return;
     const d=btn.dataset;
     if (d.open !== undefined && app.external(btn.getAttribute('href'))) {event.preventDefault();return;}
-    if (d.go) return go(d.go);
+    if (d.go) {
+      if (btn.closest('.nav') && !btn.classList.contains('active')) app.haptic('tick'); // a tab change
+      return go(d.go);
+    }
     if (d.back) return back(d.back);
     if (d.action) handle(d.action,btn).catch(error=>toast(error.message));
   });

@@ -157,27 +157,43 @@
   });
 
   /* ------------------------------------------------------ pull to refresh */
+  // A solid blue disc with a white arrow drops over WHAT'S NEW while the page stays put: the
+  // drag is taken from the browser (no stretch, no reload) and only the disc moves.
   const pull = document.createElement('div');
-  pull.className = 'pull'; pull.setAttribute('aria-hidden', 'true'); pull.innerHTML = '<i></i>';
+  pull.className = 'pull'; pull.setAttribute('aria-hidden', 'true');
+  pull.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M19 12a7 7 0 1 1-7-7"/><path class="tip" d="M12 1.9l4 3.1-4 3.1z" fill="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
   document.body.append(pull);
+  const RELEASE = 60; // letting go past this refreshes
   let from = null, distance = 0;
-  const place = y => { pull.style.setProperty('--y', `${y}px`); pull.style.setProperty('--turn', `${y * 4}deg`); pull.classList.toggle('on', y > 4); };
+  const place = y => {
+    const look = pull.style;
+    look.setProperty('--y', `${y}px`); look.setProperty('--turn', `${y * 4}deg`);
+    look.setProperty('--s', Math.min(1, 0.6 + y / 100).toFixed(3)); look.setProperty('--o', Math.min(1, y / 36).toFixed(3));
+    pull.classList.toggle('on', y > 4);
+  };
   window.addEventListener('touchstart', event => {
     distance = 0;
-    from = state.content && !(window.scrollY > 0) && event.touches.length === 1 && !sheet.open && !document.querySelector('.story') && !event.target.closest('input,textarea,select,.hscroll,.sched-scroll,.week-strip,#wn-drawer,video') ? event.touches[0] : null;
+    from = state.content && !(window.scrollY > 0) && event.touches.length === 1 && !pull.classList.contains('busy') && !sheet.open && !document.querySelector('.story') && !event.target.closest('input,textarea,select,.hscroll,.sched-scroll,.week-strip,#wn-drawer,video') ? event.touches[0] : null;
     if (from) from = { x: from.clientX, y: from.clientY };
   }, { passive: true });
+  // Not passive: only a listener that is allowed to cancel the move can stop the page stretching.
+  // It cancels nothing but a downward pull that started at the very top.
   window.addEventListener('touchmove', event => {
     if (!from) return;
     const dx = Math.abs(event.touches[0].clientX - from.x), dy = event.touches[0].clientY - from.y;
     if (window.scrollY > 0 || (dx > dy && distance < 8)) { from = null; return place(0); }
-    distance = Math.max(0, Math.min(90, dy * 0.45)); place(distance);
-  }, { passive: true });
+    if (dy > 0 && event.cancelable) event.preventDefault();
+    const next = Math.max(0, Math.min(90, dy * 0.45));
+    if (next >= RELEASE && distance < RELEASE) app.haptic?.('threshold'); // once, as it passes the release point
+    distance = next; place(distance);
+  }, { passive: false });
   window.addEventListener('touchend', async () => {
     if (!from) return;
     from = null;
-    if (distance < 60) return place(0);
-    pull.classList.add('busy'); place(60);
+    if (distance < RELEASE) return place(0);
+    app.haptic?.('confirm');
+    pull.classList.add('busy'); place(RELEASE);
     try { await cloud.sync(); await app.refresh({ force: true }); toast(words()); } finally { pull.classList.remove('busy'); place(0); }
   });
+  window.addEventListener('touchcancel', () => { if (from) { from = null; place(0); } });
 })(window.StudyApp);

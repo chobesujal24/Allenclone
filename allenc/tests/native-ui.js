@@ -27,9 +27,11 @@ function bind(args) {
 }
 const hash = (p, s) => crypto.createHash('sha256').update(s + '::' + p).digest('hex');
 
+const haptics = [];
 function makeBridge() {
   return {
     isNative: () => '1',
+    haptic: (kind) => { haptics.push(String(kind)); },
     appInfo: () => JSON.stringify({ versionName: '1.1.0', versionCode: 2, android: '14', device: 'test' }),
     dbInfo: () => JSON.stringify({ file: dbFile, sizeBytes: fs.statSync(dbFile).size }),
     exportBackup: () => JSON.stringify({ ok: true, path: '/tmp/backup.json' }),
@@ -278,6 +280,82 @@ function scriptTags(html) {
   box.focus(); await sleep(1050);
   check('no soft keyboard appeared: the bar comes back by itself', !root.hasAttribute('data-keyboard'));
   box.blur();
+
+  /* ---- Home header: WHAT'S NEW folds on the way down and blooms back on any scroll up ---- */
+  window.location.hash = '#/home'; await sleep(250);
+  // An earlier check leaves the drawer open, and an open drawer rests the header: start closed.
+  if (doc.querySelector('#wn-drawer.open')) { doc.querySelector('.wn-close').click(); await sleep(60); }
+  check('(the drawer is closed to begin with)', !doc.querySelector('#wn-drawer.open'));
+  let pageY = 0, pageTall = 4000;
+  const jumps = [];
+  Object.defineProperty(window, 'scrollY', { configurable: true, get: () => pageY });
+  Object.defineProperty(root, 'scrollHeight', { configurable: true, get: () => pageTall });
+  window.scrollTo = (...where) => { jumps.push(where); };
+  const scrollPage = async (y) => { pageY = y; window.dispatchEvent(new window.Event('scroll')); await sleep(50); };
+  const folded = () => doc.querySelector('.home-head').classList.contains('compact');
+  check('WHAT\'S NEW sits in a collapsible .news-wrap > .news-row', Boolean(doc.querySelector('.home-head > .news-wrap > .news-row > .whatsnew')));
+  check('Home starts with the header open', !folded());
+  await scrollPage(10); await scrollPage(20);
+  check('a short scroll near the top leaves it open', !folded());
+  await scrollPage(40);
+  check('scrolling down folds the header (.home-head.compact)', folded());
+  await scrollPage(300); await scrollPage(600);
+  check('it stays folded on the way down', folded());
+  await scrollPage(599);
+  check('a 1 px wobble is ignored', folded());
+  await scrollPage(593);
+  check('less than 12 px up is not enough', folded());
+  await scrollPage(586);
+  check('scrolling up 12 px opens it again, mid-page (scrollY 586)', !folded() && pageY === 586);
+  await scrollPage(596); await scrollPage(606);
+  check('scrolling down again folds it again', folded());
+  window.StudyApp.render(); await sleep(60);
+  check('a re-render keeps the folded state', folded());
+  await scrollPage(pageTall - window.innerHeight);
+  check('still folded at the end of the page', folded());
+  pageTall -= 60; await scrollPage(pageTall - window.innerHeight);
+  check('the end of a page that got shorter does not count as a scroll up', folded());
+  pageTall += 60;
+  await scrollPage(3);
+  check('at the top it is always open', !folded());
+
+  /* ---- the drawer opens where the page is, and the header rests meanwhile ---- */
+  await scrollPage(40); await scrollPage(300); await scrollPage(600); await scrollPage(580);
+  check('(open again at scrollY 580)', !folded());
+  jumps.length = 0;
+  doc.querySelector('.whatsnew').click(); await sleep(60);
+  check('tapping WHAT\'S NEW mid-page opens the drawer without scrolling to the top', doc.querySelector('#wn-drawer').classList.contains('open') && jumps.length === 0 && pageY === 580, jumps);
+  await scrollPage(640); await scrollPage(700);
+  check('the header rests while the drawer is open', !folded());
+  doc.querySelector('.wn-close').click(); await sleep(60);
+  check('× closes it, again without moving the page', !doc.querySelector('#wn-drawer').classList.contains('open') && jumps.length === 0, jumps);
+  await scrollPage(720); await scrollPage(740);
+  check('the header follows the scroll again afterwards', folded());
+  pageY = 0;
+
+  /* ---- haptics go through the bridge ---- */
+  haptics.length = 0;
+  doc.querySelector('.nav-btn[data-go="#/study-home"]').click(); await sleep(250);
+  check('a tab change calls AllenNative.haptic("tick")', haptics.join() === 'tick', haptics);
+  doc.querySelector('.nav-btn[data-go="#/study-home"]').click(); await sleep(100);
+  check('tapping the tab that is already open does not', haptics.join() === 'tick', haptics);
+  window.StudyApp.haptic('threshold'); window.StudyApp.haptic('confirm');
+  check('threshold and confirm reach the bridge too', haptics.join() === 'tick,threshold,confirm', haptics);
+
+  /* ---- no stretch, no native scrollbar: the shipped sources ---- */
+  const source = (...parts) => fs.readFileSync(path.join(__dirname, '..', ...parts), 'utf8');
+  const shellCss = source('public', 'css', 'shell.css'), accountCss = source('public', 'css', 'account.css'), screensCss = source('public', 'css', 'screens.css'), accountJs = source('public', 'js', 'account.js');
+  check('shell.css: html, body have overscroll-behavior: none', /html, body \{[^}]*overscroll-behavior:none;overscroll-behavior-y:none/.test(shellCss));
+  check('account.css: html, body have overscroll-behavior: none', /html,body[^{]*\{overscroll-behavior:none;overscroll-behavior-y:none\}/.test(accountCss) && !accountCss.includes('overscroll-behavior-y:contain'));
+  check('screens.css: the header is pinned at top:0 and folds as a grid row', /\.home-head \{position:sticky;top:0;z-index:7;background:var\(--canvas\)/.test(screensCss) && /\.news-wrap \{display:grid;grid-template-rows:1fr;[^}]*transition:grid-template-rows 340ms cubic-bezier\(\.22,1,\.36,1\)/.test(screensCss) && /\.home-head\.compact \.news-wrap \{grid-template-rows:0fr/.test(screensCss) && !screensCss.includes('top:-7.5rem'));
+  check('the pill shrinks to .48 from its top centre and fades', /\.home-head\.compact \.whatsnew \{transform:translateY\(-\.8rem\) scale\(\.48\);opacity:0;pointer-events:none\}/.test(screensCss) && /\.news-row \{[^}]*overflow:hidden;min-height:0\}/.test(shellCss) && /\.whatsnew \{[^}]*transform-origin:center top;[^}]*transition:transform 340ms cubic-bezier\(\.22,1,\.36,1\),opacity 240ms ease/.test(shellCss));
+  check('account.css: the pull disc is a solid #1D74E8 42 px circle with a shadow', /\.pull \{[^}]*width:42px;height:42px;[^}]*border-radius:50%;[^}]*background:#1D74E8;[^}]*box-shadow:/.test(accountCss));
+  check('account.js: touchmove is not passive and cancels only a downward pull', /if \(dy > 0 && event\.cancelable\) event\.preventDefault\(\);/.test(accountJs) && /\}, \{ passive: false \}\);/.test(accountJs) && accountJs.includes("haptic?.('threshold')") && accountJs.includes("haptic?.('confirm')"));
+  const javaDir = ['android', 'app', 'src', 'main', 'java', 'com', 'allenc', 'study'], activityJava = source(...javaDir, 'MainActivity.java'), bridgeJava = source(...javaDir, 'Bridge.java');
+  check('MainActivity.java: the WebView never over-scrolls (OVER_SCROLL_NEVER)', activityJava.includes('webView.setOverScrollMode(View.OVER_SCROLL_NEVER);'));
+  check('MainActivity.java: both native scrollbars are off', activityJava.includes('webView.setVerticalScrollBarEnabled(false);') && activityJava.includes('webView.setHorizontalScrollBarEnabled(false);'));
+  check('Bridge.java: haptic(kind) is a JavascriptInterface that plays on the UI thread', /@JavascriptInterface\s+public void haptic\(String kind\)/.test(bridgeJava) && /runOnUiThread\([\s\S]{0,220}performHapticFeedback\(effect, HapticFeedbackConstants\.FLAG_IGNORE_VIEW_SETTING\)/.test(bridgeJava));
+  check('Bridge.java: each effect has its fallback for older Android', ['GESTURE_THRESHOLD_ACTIVATE', 'CLOCK_TICK', 'HapticFeedbackConstants.CONFIRM', 'VIRTUAL_KEY', 'VERSION_CODES.UPSIDE_DOWN_CAKE', 'VERSION_CODES.R'].every((word) => bridgeJava.includes(word)));
 
   console.log('\nruntime errors: ' + (errors.length ? errors.join(' | ') : 'none'));
   check('no runtime errors', errors.length === 0);
