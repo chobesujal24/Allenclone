@@ -3,11 +3,28 @@
   'use strict';
   const A = window.AllenAdapter, C = window.AllenCatalog;
   const BASE = 'https://api.allen-live.in';
+  const PAGE_HOME = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/home', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/home)' };
+  const PAGE_ASYNC = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/async-home-1', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/async-home-1)' };
   const ENDPOINTS = {
-    tests: ['/api/v1/tests/', '/api/v1/custom-test/practice/v2'],
-    schedule: ['/api/v1/cal/', '/api/v1/meetings/', '/v1/sessions/', '/api/v1/pages/getPage'],
-    notices: ['/inbox/v2/getMessages'],
-    chapters: ['/api/v1/active-learning/home', '/api/v1/active-learning/library', '/lmm-bff/api/v1/self-study/subject-tabs'],
+    tests: [
+      { method: 'GET', path: '/api/v1/tests/student-tests:byCompletionStatus' },
+      { method: 'GET', path: '/api/v1/custom-test/practice/v2' },
+      PAGE_HOME,
+    ],
+    schedule: [
+      PAGE_HOME,
+      PAGE_ASYNC,
+    ],
+    notices: [
+      { method: 'GET', path: '/api/v1/user/profile' },
+      PAGE_HOME,
+    ],
+    chapters: [
+      { method: 'GET', path: '/api/v1/active-learning/home?page_no=1' },
+      { method: 'GET', path: '/api/v1/active-learning/library' },
+      { method: 'GET', path: '/v1/study-plan/subject/listing' },
+      { method: 'POST', path: '/lmm-bff/api/v1/self-study/subject-tabs', body: {} },
+    ],
   };
   let host = {}, sequence = 0;
   const requests = new Map(), runs = new Map(), generations = new Map();
@@ -134,7 +151,7 @@
   async function connectManually(input) {
     const ctx = context(), token = String(input.token || '').trim();
     if (!token) return { error: 'Paste an access token.' };
-    const res = await call('GET', ENDPOINTS.tests[0], { auth: false, headers: { Authorization: `Bearer ${token}`, 'x-access-token': token, 'x-device-id': input.device || deviceId() } }); guard(ctx);
+    const res = await call('GET', '/api/v1/user/profile', { auth: false, headers: { Authorization: `Bearer ${token}`, 'x-access-token': token, 'x-device-id': input.device || deviceId() } }); guard(ctx);
     if (res.error || res.status < 200 || res.status >= 300) return { error: failure(res) };
     saveTokens({ token, refresh: input.refresh, sessionId: input.session, deviceId: input.device, mode: 'manual', who: 'Token connection' }, ctx);
     log('Connected with a verified manual token.', ctx); return { ok: true };
@@ -151,27 +168,45 @@
     toggles: toggles(), log: get('log', []), coverage: get('coverage', []),
   });
 
-  async function collect(group, ctx) {
+  const normalizeSpec = item => typeof item === 'string' ? { method: 'GET', path: item } : { method: (item.method || 'GET').toUpperCase(), path: item.path, body: item.body, label: item.label };
+  const specKey = s => `${s.method} ${s.path} ${s.body !== undefined ? JSON.stringify(s.body) : ''}`;
+  async function collect(group, ctx, cache = new Map()) {
     const result = [], coverage = [];
-    const queue = [...ENDPOINTS[group]], visited = new Set();
+    const queue = ENDPOINTS[group].map(normalizeSpec), visited = new Set();
+    let discovered = 0;
     for (let at = 0; at < queue.length && at < 30; at++) {
-      const path = queue[at];
-      if (visited.has(path)) continue;
-      visited.add(path);
+      const spec = queue[at], sk = specKey(spec);
+      if (visited.has(sk)) continue;
+      visited.add(sk);
       guard(ctx);
-      const res = await authorized('GET', path); guard(ctx);
+      let res = cache.get(sk);
+      if (!res) {
+        res = await authorized(spec.method, spec.path, spec.body !== undefined ? { body: spec.body } : {}); guard(ctx);
+        cache.set(sk, res);
+      }
       const body = bodyOf(res), ok = !res.error && res.status >= 200 && res.status < 300;
       const rows = ok ? A.rows(body, group) : [];
       const mapped = group === 'tests' ? rows.map(A.test).filter(Boolean).length : group === 'schedule' ? rows.map(A.lecture).filter(Boolean).length : rows.length;
-      coverage.push({ path, group, status: res.status || 0, ok, count: rows.length, mapped, at: stamp(), message: ok ? rows.length ? mapped ? 'Response received' : 'Fields not recognized; inspect response' : 'Empty or unrecognized response; inspect mapping' : failure(res) });
+      const label = spec.label || (spec.method === 'GET' ? spec.path : `${spec.method} ${spec.path}`);
+      coverage.push({ path: label, group, status: res.status || 0, ok, count: rows.length, mapped, at: stamp(), message: ok ? rows.length ? mapped ? 'Response received' : 'Fields not recognized; inspect response' : 'Empty or unrecognized response; inspect mapping' : failure(res) });
       if (ok) {
         result.push(...rows);
+        if (spec.path === '/api/v1/pages/getPage' && discovered < 5 && typeof A.discoverPageUrls === 'function') {
+          for (const pageUrl of A.discoverPageUrls(body)) {
+            if (discovered >= 5) break;
+            if (group === 'tests' && !/test|exam|result/i.test(pageUrl)) continue;
+            if (group === 'schedule' && !/sched|plan|cal|class/i.test(pageUrl)) continue;
+            if (group === 'notices' && !/notice|announc|notif/i.test(pageUrl)) continue;
+            const child = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: pageUrl, page_number: 1 }, label: `POST /api/v1/pages/getPage (${pageUrl})` };
+            if (!visited.has(specKey(child))) { queue.push(child); discovered++; }
+          }
+        }
         // Follow pagination only when the response provides the actual URL. Never invent
         // private endpoint names or cursor query parameters and call that full coverage.
         const next = body?.links?.next || body?.pagination?.nextUrl || body?.data?.pagination?.nextUrl || body?.nextUrl;
         if (typeof next === 'string' && next) {
-          const url = new URL(next, /^https:/.test(path) ? path : BASE + path).href;
-          if (isAllowedUrl(url)) queue.push(url);
+          const url = new URL(next, /^https:/.test(spec.path) ? spec.path : BASE + spec.path).href;
+          if (isAllowedUrl(url)) queue.push({ method: 'GET', path: url });
           else coverage.push({ path: next, group, status: 400, ok: false, count: 0, at: stamp(), message: 'Pagination target is outside the allowlist.' });
         }
       }
@@ -189,10 +224,10 @@
     const task = (async () => {
       put('lastAttempt', Date.now());
       const report = { ok: true, added: 0, updated: 0, skipped: 0, problems: [], coverage: [] };
-      const groups = {}, want = { ...toggles(), ...only };
+      const groups = {}, want = { ...toggles(), ...only }, runCache = new Map();
       for (const name of Object.keys(ENDPOINTS)) {
         if (!want[name]) continue;
-        const got = await collect(name, ctx); guard(ctx);
+        const got = await collect(name, ctx, runCache); guard(ctx);
         groups[name] = got.result;
         report.coverage.push(...got.coverage);
       }
@@ -277,7 +312,13 @@
   }
   async function inspect(path, opts = {}) {
     if (/\/auth\//i.test(path)) return { status: 400, error: 'Authentication responses are private. Use the sign-in form instead.' };
-    const res = await authorized(opts.method || 'GET', path, opts);
+    const method = String(opts.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
+    const callOpts = {};
+    if (method === 'POST' && opts.body !== undefined && opts.body !== '') {
+      if (typeof opts.body === 'string') { try { callOpts.body = JSON.parse(opts.body); } catch { return { status: 400, error: 'POST body must be valid JSON.' }; } }
+      else callOpts.body = opts.body;
+    }
+    const res = await authorized(method, path, callOpts);
     const body = bodyOf(res);
     return { ...res, headers: A.redact(res.headers), body: body ? JSON.stringify(A.redact(body), null, 2) : String(res.body || '').slice(0, 8000) };
   }

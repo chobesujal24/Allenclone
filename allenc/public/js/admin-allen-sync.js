@@ -1,7 +1,15 @@
 /* Optional import setup. No ALLEN status is ever rendered on student screens. */
 (function () {
   'use strict';
-  const ui = { mode: 'otp', transactionId: '', phone: '', country: '+91', busy: false, error: '', response: '', endpoint: '/api/v1/tests/' };
+  const PRESETS = [
+    { label: 'POST getPage (/home)', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/home","page_number":1}' },
+    { label: 'GET tests list', method: 'GET', path: '/api/v1/tests/student-tests:byCompletionStatus', body: '' },
+    { label: 'GET practice v2', method: 'GET', path: '/api/v1/custom-test/practice/v2', body: '' },
+    { label: 'GET active home', method: 'GET', path: '/api/v1/active-learning/home?page_no=1', body: '' },
+    { label: 'GET study subjects', method: 'GET', path: '/v1/study-plan/subject/listing', body: '' },
+    { label: 'GET profile', method: 'GET', path: '/api/v1/user/profile', body: '' },
+  ];
+  const ui = { mode: 'otp', transactionId: '', phone: '', country: '+91', busy: false, error: '', response: '', endpoint: '/api/v1/pages/getPage', method: 'POST', inspectBody: '{"page_url":"/home","page_number":1}' };
   const when = value => value ? new Date(value).toLocaleString('en-GB') : 'Not yet';
   window.AdminAllenSync = function (content, kit) {
     const { esc, api } = kit, sync = window.AllenSync;
@@ -32,7 +40,12 @@
         <details class="connection-details" ${coverage.length ? 'open' : ''}><summary>API coverage <span>${coverage.filter(r => r.ok).length} / ${coverage.length || 10} responded</span></summary><p>These are runtime results for your account, not a claim that every private ALLEN API is supported.</p><ul class="connection-coverage">${coverage.map(row => `<li><span class="connection-http ${row.ok ? 'ok' : 'bad'}">${row.status || 'Offline'}</span><div><code>${esc(row.path)}</code><small>${esc(row.message)} · ${row.count} rows received${row.mapped !== undefined ? ` · ${row.mapped} parsed` : ''}</small></div></li>`).join('') || '<li>Connect, then import to verify each endpoint.</li>'}</ul></details>
         <details class="connection-details"><summary>Import history</summary><ul class="connection-history">${s.log.map(row => `<li><time>${esc(when(row.at))}</time><span>${esc(row.text)}</span></li>`).join('') || '<li>No imports yet.</li>'}</ul></details>
         <details class="connection-details"><summary>Advanced & diagnostics</summary><div class="form-stack">
-          <form id="allen-inspect" class="form-stack"><div class="field"><label for="allen-endpoint">Inspect a read-only endpoint</label><input class="input mono" id="allen-endpoint" value="${esc(ui.endpoint)}"></div><button class="btn btn-ghost" type="submit">Inspect response</button></form>
+          <form id="allen-inspect" class="form-stack">
+            <div class="field"><label>Quick presets</label><div class="toolbar flush">${PRESETS.map((p, i) => `<button type="button" class="btn btn-ghost btn-sm" data-preset="${i}">${esc(p.label)}</button>`).join('')}</div></div>
+            <div class="connection-phone"><div class="field"><label for="allen-method">Method</label><select class="select" id="allen-method">${['GET', 'POST'].map(m => `<option ${ui.method === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div><div class="field"><label for="allen-endpoint">Endpoint path</label><input class="input mono" id="allen-endpoint" value="${esc(ui.endpoint)}"></div></div>
+            ${ui.method === 'POST' ? `<div class="field"><label for="allen-body">JSON body</label><textarea class="input mono" id="allen-body" rows="2">${esc(ui.inspectBody)}</textarea></div>` : ''}
+            <div class="toolbar flush"><button class="btn btn-ghost" type="submit">Inspect response</button>${ui.response ? '<button type="button" class="btn btn-ghost btn-sm" data-connect="copy-response">Copy response</button>' : ''}</div>
+          </form>
           ${ui.response ? `<pre class="connection-response">${esc(ui.response)}</pre>` : ''}
           <details><summary>Paste token manually</summary><form id="allen-manual" class="form-stack"><p>Fallback for changes to the sign-in API. Only paste tokens from your own ALLEN account.</p>${[['access', 'x-access-token'], ['refresh', 'x-refresh-token'], ['device', 'x-device-id'], ['session', 'sessionId']].map(([id, title]) => `<div class="field"><label for="allen-${id}">${title}</label><input class="input mono" type="password" id="allen-${id}" ${id === 'access' ? 'required' : ''} autocomplete="off"></div>`).join('')}<button class="btn btn-ghost" type="submit">Verify token & connect</button></form></details>
         </div></details>
@@ -46,15 +59,18 @@
       finally { ui.busy = false; draw(); }
     };
     content.onclick = async e => {
+      const presetBtn = e.target.closest('[data-preset]');
+      if (presetBtn) { const p = PRESETS[Number(presetBtn.dataset.preset)]; if (p) { ui.method = p.method; ui.endpoint = p.path; ui.inspectBody = p.body; draw(); } return; }
       const act = e.target.closest('[data-connect]')?.dataset.connect;
       if (!act) return;
       if (['otp', 'form'].includes(act)) { ui.mode = act; ui.transactionId = ''; ui.error = ''; draw(); }
       if (act === 'change-number') { ui.transactionId = ''; draw(); }
       if (act === 'disconnect' && confirm('Disconnect ALLEN? Imported data and your protected edits are kept.')) { sync.disconnect(); draw(); }
       if (act === 'cloud') await run(async () => { await window.AllenCloud?.sync(); });
+      if (act === 'copy-response' && ui.response) { try { await navigator.clipboard.writeText(ui.response); kit.toast?.('Response copied'); } catch { kit.toast?.('Select and copy the box below'); } return; }
       if (act === 'run') await run(async () => { const res = await sync.run(); if (res.added || res.updated) await kit.reload(); if (!res.ok) ui.error = res.summary || res.reason; });
     };
-    content.onchange = e => { if (e.target.dataset.group) sync.setToggles({ [e.target.dataset.group]: e.target.checked }); };
+    content.onchange = e => { if (e.target.dataset.group) sync.setToggles({ [e.target.dataset.group]: e.target.checked }); if (e.target.id === 'allen-method') { ui.method = e.target.value; draw(); } };
     content.onsubmit = async e => {
       e.preventDefault();
       const form = e.target;
@@ -76,7 +92,9 @@
       }
       if (form.id === 'allen-inspect') {
         ui.endpoint = value('#allen-endpoint');
-        await run(async () => { const res = await sync.inspect(ui.endpoint); ui.response = `HTTP ${res.status || 0}\n${res.error || res.body || ''}`; return res; });
+        ui.method = value('#allen-method') || 'GET';
+        ui.inspectBody = value('#allen-body');
+        await run(async () => { const res = await sync.inspect(ui.endpoint, { method: ui.method, body: ui.method === 'POST' ? ui.inspectBody : undefined }); ui.response = `HTTP ${res.status || 0}\n${res.error || res.body || ''}`; return res; });
       }
     };
     draw();

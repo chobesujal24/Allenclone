@@ -33,7 +33,7 @@ const freePort=()=>new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.
     let status=200,body={data:[]},headers={};
     if(endpoint.endsWith('sendOtp')){if(data.country_code==='91'&&data.persona_type==='STUDENT'&&data.otp_type==='SHARED_DEFAULT')body={data:{transaction_id:'browser-transaction'}};else{status=400;body={message:'Bad sendOtp payload'}}}
     if(endpoint.endsWith('verifyOtp')){if(data.transaction_id!=='browser-transaction'||data.otp!==123456||data.otp_type!=='SHARED_DEFAULT'){status=401;body={message:'Wrong OTP'}}else{headers={'x-access-token':'browser-access','x-refresh-token':'browser-refresh'};body={data:{session_id:'browser-session'}}}}
-    if(endpoint==='/api/v1/tests/')body={data:{tests:[{testId:'BROWSER-T1',title:'Browser API Test',date:'2027-03-05',status:'completed',score:40,maxMarks:100,rank:4,totalStudents:5,percentile:40,scoreDistribution:{total:5,complete:true,includesSelf:true,originalScore:40,buckets:[100,80,60,40,20].map(score=>({score,count:1}))}}]}};
+    if(endpoint==='/api/v1/tests/student-tests:byCompletionStatus')body={data:{tests:[{testId:'BROWSER-T1',title:'Browser API Test',date:'2027-03-05',status:'completed',score:40,maxMarks:100,rank:4,totalStudents:5,percentile:40,scoreDistribution:{total:5,complete:true,includesSelf:true,originalScore:40,buckets:[100,80,60,40,20].map(score=>({score,count:1}))}}]}};
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({status,headers,body:JSON.stringify(body)})});
    });
    await page.goto(site);await page.waitForSelector('#account-form');await page.waitForTimeout(450);
@@ -53,7 +53,7 @@ const freePort=()=>new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.
    check(T('password and OTP never enter browser persistence'),await page.evaluate(()=>!Object.keys(localStorage).filter(k=>k.startsWith('allen.auth.')).some(k=>/123456|account-password/.test(localStorage[k]))));
    for(const group of ['schedule','notices','chapters'])await page.locator(`[data-group=${group}]`).uncheck();
    await page.click('[data-connect=run]');await page.waitForTimeout(900);
-   check(T('API coverage shows both attempted test endpoints'),await page.locator('.connection-coverage code').count()===2);
+   check(T('API coverage shows attempted test endpoints'),await page.locator('.connection-coverage code').count()>=2);
    await shot('connection');
    await page.click('.side-btn[data-tab=tests]');await page.waitForTimeout(150);
    const row=page.locator('.test-row').filter({hasText:'Browser API Test'});await row.locator('[data-do=open]').click();await page.waitForTimeout(100);
