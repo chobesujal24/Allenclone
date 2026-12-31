@@ -283,6 +283,31 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   check('schedule array of day containers descends into cards and unwraps {text}/{value} fields', objTextLec.length === 1 && objTextLec[0].title === 'OFFLINE PHYSICS CLASS' && objTextLec[0].subject === 'Physics');
   const pageSummary = A.summarizePage(calendarHome);
   check('summarizePage extracts widget_types and schedule_widgets at top of inspect response', pageSummary && pageSummary.widget_count === 1 && pageSummary.widget_types[0].type === 'SCHEDULE_CALENDAR' && pageSummary.schedule_widgets.length === 1);
+  const liveScheduleTab = {
+    status: 200,
+    data: {
+      page_content: {
+        widgets: [{
+          type: 'SCHEDULE_TAB',
+          data: {
+            cta: { action: { data: { uri: '/calendar' }, type: 'NAVIGATION' } },
+            list: [{
+              title: 'Day after tomorrow',
+              cards: [
+                { cta: { action: { data: { query: { meeting_id: '427740f1-6dcb-4083-b1ab-a3563aa17283' }, uri: '/preclassdetail' } } }, state: 'OFFLINE_SCHEDULED', status: 'In classroom', sub_text: { text_1: 'Starts', text_2: '8:00 AM, 2 Jan' }, subtitle: '', title: 'OFFLINE MATH CLASS', topic: { name: 'MATHS' } },
+                { cta: { action: { data: { query: { meeting_id: 'ce40bfa1-477e-41cd-a4b7-3938ee1b0bfe' }, uri: '/preclassdetail' } } }, state: 'OFFLINE_SCHEDULED', status: 'In classroom', sub_text: { text_1: 'Starts', text_2: '9:45 AM, 2 Jan' }, subtitle: '', title: 'OFFLINE CHEMISTRY CLASS', topic: { name: 'CHEMISTRY' } },
+                { cta: { action: { data: { query: { meeting_id: '7dcdb624-ac67-4bab-be29-4695c95dac46' }, uri: '/preclassdetail' } } }, state: 'OFFLINE_SCHEDULED', status: 'In classroom', sub_text: { text_1: 'Starts', text_2: '11:30 AM, 2 Jan' }, subtitle: '', title: 'OFFLINE PHYSICS CLASS', topic: { name: 'PHYSICS' } },
+              ],
+            }],
+          },
+        }],
+      },
+    },
+  };
+  const liveLecs = inTimeZone('Asia/Kolkata', () => withClock(Date.UTC(2026, 11, 31, 19, 47, 0), () => A.rows(liveScheduleTab, 'schedule').map(A.lecture).filter(Boolean)));
+  const liveUrls = A.discoverPageUrls(liveScheduleTab);
+  check('live SCHEDULE_TAB parses all 3 offline classes with exact UUIDs, 2 Jan dates, subjects and clean faculty', liveLecs.length === 3 && liveLecs[0].sourceId === '427740f1-6dcb-4083-b1ab-a3563aa17283' && liveLecs[0].subject === 'Maths' && new Date(liveLecs[0].scheduledAt).toISOString() === '2027-01-02T02:30:00.000Z' && liveLecs[0].faculty === '' && liveLecs[1].subject === 'Chemistry' && liveLecs[2].subject === 'Physics', liveLecs);
+  check('discoverPageUrls finds /calendar via uri and skips /preclassdetail', liveUrls.includes('/calendar') && !liveUrls.includes('/preclassdetail'), liveUrls);
   const dead = ['/api/v1/tests/', '/api/v1/cal/', '/api/v1/meetings/', '/v1/sessions/', '/inbox/v2/getMessages', '/v1/study-plan/subject/listing', '/lmm-bff/api/v1/self-study/subject-tabs'];
   const configured = Object.values(sync.ENDPOINTS).flat().map(e => typeof e === 'string' ? e : e.path);
   check('default sync never calls the dead 404/405/504/400 endpoints', configured.every(p => !dead.some(d => p === d || p.split('?')[0] === d || p.startsWith(d.replace(/\/$/, '') + '?'))) && !configured.some(p => /inbox|study-plan|self-study|\/meetings|\/cal\/?$|^\/v1\/sessions/.test(p)));

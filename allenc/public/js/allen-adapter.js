@@ -15,13 +15,35 @@
     }
     return undefined;
   }
-  const scalar = (obj, names) => {
-    const v = pick(obj, names);
+  function textOf(v) {
     if (typeof v === 'string' || typeof v === 'number') return String(v).trim();
-    if (plain(v)) {
-      for (const k of ['text', 'value', 'title', 'label', 'name']) {
-        if (typeof v[k] === 'string' || typeof v[k] === 'number') return String(v[k]).trim();
+    if (!plain(v)) return '';
+    // ALLEN SDUI sub_text / widget_title blocks carry { text_1: "Starts", text_2: "8:00 AM, 2 Jan" }.
+    const parts = ['text_1', 'text_2', 'text_3', 'text1', 'text2', 'text3']
+      .map(k => (typeof v[k] === 'string' || typeof v[k] === 'number') ? String(v[k]).trim() : '')
+      .filter(Boolean);
+    if (parts.length) return parts.join(' ');
+    for (const k of ['text', 'value', 'title', 'label', 'name']) {
+      if (typeof v[k] === 'string' || typeof v[k] === 'number') {
+        const s = String(v[k]).trim();
+        if (s) return s;
       }
+    }
+    return '';
+  }
+  const scalar = (obj, names) => {
+    for (const name of names) {
+      const s = textOf(pick(obj, [name]));
+      if (s) return s;
+    }
+    return '';
+  };
+  const ctaMeetingId = obj => {
+    if (!plain(obj)) return '';
+    for (const holder of [obj.cta, obj.primary_cta, obj.primaryCta, obj]) {
+      const q = holder?.action?.data?.query || holder?.data?.query;
+      const id = textOf(q?.meeting_id ?? q?.meetingId);
+      if (id) return id;
     }
     return '';
   };
@@ -87,11 +109,12 @@
       return Boolean(scalar(obj, ['testId', 'examId', 'assessmentId'])) || /testoption|resultavailable|notattempted|evaluationpending|inprogresstest|studenttest/.test(type.replace(/[_\s-]/g, ''));
     }
     if (kind === 'schedule') {
-      const sub = scalar(obj, ['subtitle', 'subText', 'time']);
+      const sub = scalar(obj, ['subText', 'subtitle', 'time']);
       const hasTimeText = /\b(?:starts?\s+)?\d{1,2}:\d{2}\s*(?:am|pm)?\b/i.test(sub);
-      return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId']))
+      const st = scalar(obj, ['state']).toLowerCase();
+      return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId']) || ctaMeetingId(obj))
         || /offlinebatch|onlinebatch|liveclass|scheduledclass|activityscheduleitem|scheduleddata/.test(type.replace(/[_\s-]/g, ''))
-        || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(hasTimeText || pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName', 'scheduleStatus', 'cardState']) || plain(obj.slot)));
+        || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(hasTimeText || /scheduled|live_class|offline_class|online_class/.test(st) || pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName', 'scheduleStatus', 'cardState']) || plain(obj.slot)));
     }
     if (kind === 'notices') {
       return /notice|announcement|banner_notice|alert/.test(type) && Boolean(scalar(obj, ['title', 'subject']));
@@ -168,12 +191,12 @@
       if (depth > 20 || !obj) return;
       if (Array.isArray(obj)) { obj.forEach(x => walk(x, depth + 1)); return; }
       if (!plain(obj)) return;
-      for (const k of ['page_url', 'pageUrl', 'url', 'route', 'deeplink', 'deep_link', 'path', 'target', 'link']) {
+      for (const k of ['page_url', 'pageUrl', 'url', 'uri', 'route', 'deeplink', 'deep_link', 'path', 'target', 'link']) {
         const v = obj[k];
         if (typeof v !== 'string') continue;
         const cleaned = v.trim().replace(/^allen:\/\/[^/]*/i, '').replace(/^https?:\/\/allen\.in/i, '').split('?')[0];
         if (/^\/[a-z0-9_/-]{2,80}$/i.test(cleaned)) {
-          if (/test|sched|plan|study|cal|class|notice|learn|home|timetable|explore/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui)/i.test(cleaned)) urls.add(cleaned);
+          if (/test|sched|plan|study|cal|class|notice|learn|home|timetable|explore/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui|preclass|multi-course|profile|refer)/i.test(cleaned)) urls.add(cleaned);
         }
       }
       for (const [k, v] of Object.entries(obj)) { if (k !== 'page_layout' && k !== 'onscroll_actions' && (plain(v) || Array.isArray(v))) walk(v, depth + 1); }
@@ -261,13 +284,14 @@
     if (!out.ranks.length) { out.rankStatus = 'calculating'; out.rankMessage = 'Rank not published yet'; }
     return out;
   }
-  function parseTimeDate(start, slotText) {
+  function parseTimeDate(start, slotText, parentDate = '') {
     if (typeof start === 'number') { const d = new Date(start < 1e12 ? start * 1000 : start); return Number.isFinite(d.getTime()) ? d : null; }
     if (typeof start === 'string') {
       const direct = new Date(start);
       if (Number.isFinite(direct.getTime()) && /\d{4}|T\d{2}:/.test(start)) return direct;
     }
-    const isoDay = day(start, true) || day(slotText, true);
+    // Prefer an explicit date on the card itself ("8:00 AM, 2 Jan") over a cached parent tab title ("Day after tomorrow").
+    const isoDay = day(start, true) || day(slotText, true) || day(parentDate, true);
     if (!isoDay) return null;
     const tm = `${start || ''} ${slotText || ''}`.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
     let hh = 9, mm = 0;
@@ -281,9 +305,9 @@
   const SUBJECTS = [['Physics', /\b(physics|phys|phy)\b/i], ['Chemistry', /\b(chemistry|chem|organic|inorganic|physical chemistry)\b/i], ['Maths', /\b(maths?|mathematics)\b/i], ['Biology', /\b(biology|bio|botany|zoology)\b/i]];
   const canonicalSubject = text => (SUBJECTS.find(([, re]) => re.test(String(text || ''))) || [''])[0];
   function inferSubject(raw, title) {
-    const direct = scalar(raw, ['subjectName', 'subject', 'label']);
+    const direct = scalar(raw, ['subjectName', 'subject', 'label', 'topic']);
     // "Mathematics", "Phy" or "Chem" map onto the library's own subject names and artwork.
-    const named = canonicalSubject(direct) || canonicalSubject(`${title} ${scalar(raw, ['subtitle', 'subText'])}`);
+    const named = canonicalSubject(direct) || canonicalSubject(`${title} ${scalar(raw, ['subText', 'subtitle'])}`);
     if (named) return named;
     return direct && !/^(today|tomorrow|day after|live|offline|online|upcoming|scheduled|completed|ongoing|starts?)/i.test(direct) ? direct : '';
   }
@@ -296,18 +320,18 @@
   function lecture(input) {
     const raw = unwrapCard(input);
     const title = scalar(raw, ['title', 'topic', 'meetingTitle', 'lectureName', 'name']);
-    const start = firstValue(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']) || raw._parentDate;
-    const slotText = plain(raw.slot) ? scalar(raw.slot, ['text', 'title']) : scalar(raw, ['slot', 'time', 'subText', 'subtitle']);
-    const d = parseTimeDate(start, slotText);
-    const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || (title && d ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
+    const explicitStart = firstValue(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']);
+    const slotText = plain(raw.slot) ? textOf(raw.slot) : scalar(raw, ['slot', 'time', 'subText', 'subtitle']);
+    const d = parseTimeDate(explicitStart, slotText, raw._parentDate);
+    const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || ctaMeetingId(raw) || (title && d ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
     if (!sourceId || !title || !d) return null;
-    const modeText = ['mode', 'type', 'widgetType', 'state', 'venue', 'label', 'scheduleStatus', 'cardState'].map(k => scalar(raw, [k])).concat(title).join(' ').toLowerCase();
+    const modeText = ['mode', 'type', 'widgetType', 'state', 'status', 'venue', 'label', 'scheduleStatus', 'cardState'].map(k => scalar(raw, [k])).concat(title).join(' ').toLowerCase();
     const subject = inferSubject(raw, title);
     const artBySubject = { Physics: '/assets/art/physics-track.webp', Maths: '/assets/art/maths-graph.webp', Chemistry: '/assets/art/chemistry-atom.webp' };
     const facRaw = scalar(raw, ['faculty', 'facultyName', 'teacherName']);
     const subFallback = scalar(raw, ['subtitle', 'subText']);
     const faculty = facRaw || (/^starts?\s+\d/i.test(subFallback) ? '' : subFallback);
-    return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || 90, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
+    return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || 90, classType: /live|online/.test(modeText) && !/offline|classroom/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
   }
   // Layout stubs, survey bottomsheets, tracking and styles hide real page_content.widgets in Inspector.
   const COMPACT_SKIP = new Set(['page_layout', 'onscroll_actions', 'onload_actions', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'selected_tab_icon', 'default_tab_icon', 'style']);
