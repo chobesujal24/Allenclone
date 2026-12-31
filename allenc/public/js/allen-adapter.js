@@ -76,28 +76,41 @@
     }[kind] || [];
     const wanted = new Set(names.map(key));
     const out = [], seen = new Set();
-    const push = item => { if (plain(item) && !seen.has(item)) { seen.add(item); out.push(item); } };
-    function walk(obj, depth = 0) {
+    const push = (item, dayHint = '') => {
+      if (!plain(item) || seen.has(item)) return;
+      seen.add(item);
+      out.push(kind === 'schedule' && dayHint && !pick(item, ['scheduledAt', 'startTime', 'startDateTime', 'date']) ? { ...item, _parentDate: dayHint } : item);
+    };
+    const dayHintOf = obj => {
+      if (!plain(obj)) return '';
+      for (const k of ['date', 'day', 'title', 'subtitle', 'label']) {
+        const v = obj[k];
+        if (typeof v === 'string' && day(v, true)) return v.trim();
+      }
+      return '';
+    };
+    function walk(obj, depth = 0, dayHint = '') {
       if (depth > 11 || !obj) return;
       if (Array.isArray(obj)) {
         for (const item of obj) {
-          if (looksLike(item, kind)) { push(item); continue; }
-          if (plain(item) || Array.isArray(item)) walk(item, depth + 1);
+          if (looksLike(item, kind)) { push(item, dayHint); continue; }
+          if (plain(item) || Array.isArray(item)) walk(item, depth + 1, dayHint);
         }
         return;
       }
       if (!plain(obj)) return;
-      if (looksLike(obj, kind)) { push(obj); return; }
+      const nextHint = (kind === 'schedule' && (Array.isArray(obj.cards) || Array.isArray(obj.slots) || Array.isArray(obj.classes)) ? dayHintOf(obj) : '') || dayHint;
+      if (looksLike(obj, kind)) { push(obj, nextHint); return; }
       const consumed = new Set();
       for (const [k, v] of Object.entries(obj)) {
         if (Array.isArray(v) && wanted.has(key(k))) {
           consumed.add(k);
-          for (const item of v) { if (plain(item)) push(item); }
+          for (const item of v) { if (plain(item)) push(item, nextHint); }
         }
       }
       for (const [k, v] of Object.entries(obj)) {
         if (consumed.has(k)) continue;
-        if (plain(v) || Array.isArray(v)) walk(v, depth + 1);
+        if (plain(v) || Array.isArray(v)) walk(v, depth + 1, nextHint);
       }
     }
     walk(body);
@@ -109,11 +122,12 @@
       if (depth > 11 || !obj) return;
       if (Array.isArray(obj)) { obj.forEach(x => walk(x, depth + 1)); return; }
       if (!plain(obj)) return;
-      for (const k of ['page_url', 'pageUrl', 'url', 'route']) {
+      for (const k of ['page_url', 'pageUrl', 'url', 'route', 'deeplink', 'deep_link', 'path']) {
         const v = obj[k];
-        if (typeof v === 'string' && /^\/[a-z0-9_/-]{2,80}$/i.test(v.trim())) {
-          const p = v.trim();
-          if (/test|sched|plan|study|cal|class|notice|learn|home/i.test(p) && !/^\/(api|v1|assets|doubts|download)/i.test(p)) urls.add(p);
+        if (typeof v !== 'string') continue;
+        const cleaned = v.trim().replace(/^allen:\/\/[^/]*/i, '').replace(/^https?:\/\/allen\.in/i, '').split('?')[0];
+        if (/^\/[a-z0-9_/-]{2,80}$/i.test(cleaned)) {
+          if (/test|sched|plan|study|cal|class|notice|learn|home|timetable/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui)/i.test(cleaned)) urls.add(cleaned);
         }
       }
       for (const v of Object.values(obj)) { if (plain(v) || Array.isArray(v)) walk(v, depth + 1); }
@@ -163,9 +177,19 @@
     const state = scalar(raw, ['status', 'state', 'testStatus', 'testState']).toLowerCase();
     const resultFlag = pick(raw, ['resultsOut', 'resultPublished']);
     const published = resultFlag === true || /publish|declared|result_out|result_available/i.test(scalar(raw, ['resultStatus', 'testState', 'status']));
-    const status = /missed|absent/.test(state) ? 'missed' : (/upcoming|scheduled|future|not_attempted/.test(state) || (resultFlag === false && !/complete|attempt|done|submitted|result/.test(state))) && !published ? 'upcoming' : score !== null || published || /complete|attempt|done|submitted/.test(state) ? 'attempted' : 'upcoming';
-    const labelDate = labelsText.map(t => day(t, status === 'upcoming')).find(Boolean) || '';
-    const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), status === 'upcoming') || labelDate;
+    const explicitUpcoming = /upcoming|scheduled|future|live|active/.test(state);
+    const labelDate = labelsText.map(t => day(t, explicitUpcoming)).find(Boolean) || '';
+    const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), explicitUpcoming) || labelDate;
+    const today = ymd(new Date());
+    const isPastDate = Boolean(date && date < today);
+    let status;
+    if (/missed|absent|expired/.test(state)) status = 'missed';
+    else if (score !== null || published || /complete|attempt|done|submitted|eval|result/.test(state)) status = 'attempted';
+    else if (/not_attempted/.test(state) && isPastDate) status = 'missed';
+    else if (explicitUpcoming && !isPastDate) status = 'upcoming';
+    else if (isPastDate) status = 'attempted';
+    else if (resultFlag === false) status = 'upcoming';
+    else status = 'upcoming';
     const durMatch = labelsText.join(' ').match(/(\d+)\s*min/i);
     const out = {
       sourceId, title, date, status, resultsOut: status === 'attempted' && resultFlag !== false && (score !== null || published),
@@ -204,15 +228,25 @@
     const built = new Date(`${isoDay}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`);
     return Number.isFinite(built.getTime()) ? built : null;
   }
+  function inferSubject(raw, title) {
+    const direct = scalar(raw, ['subjectName', 'subject', 'label']);
+    if (direct && !/^(today|tomorrow|day after|live|offline|online|upcoming|scheduled|completed)/i.test(direct)) return direct;
+    const hay = `${direct} ${title} ${scalar(raw, ['subtitle', 'subText'])}`;
+    if (/\b(physics|phy)\b/i.test(hay)) return 'Physics';
+    if (/\b(chemistry|chem|organic|inorganic)\b/i.test(hay)) return 'Chemistry';
+    if (/\b(maths?|mathematics)\b/i.test(hay)) return 'Maths';
+    if (/\b(biology|bio|botany|zoology)\b/i.test(hay)) return 'Biology';
+    return direct;
+  }
   function lecture(raw) {
     const title = scalar(raw, ['title', 'topic', 'meetingTitle', 'lectureName', 'name']);
-    const start = pick(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']);
-    const slotText = plain(raw.slot) ? scalar(raw.slot, ['text', 'title']) : scalar(raw, ['slot', 'time', 'subText']);
+    const start = pick(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']) || raw._parentDate;
+    const slotText = plain(raw.slot) ? scalar(raw.slot, ['text', 'title']) : scalar(raw, ['slot', 'time', 'subText', 'subtitle']);
     const d = parseTimeDate(start, slotText);
     const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || (title && d ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
     if (!sourceId || !title || !d) return null;
     const modeText = scalar(raw, ['mode', 'type', 'widgetType', 'state', 'venue']).toLowerCase();
-    return { sourceId, title, scheduledAt: d.toISOString(), faculty: scalar(raw, ['faculty', 'facultyName', 'teacherName', 'subtitle', 'subText']), durationMin: num(raw, ['durationMin', 'duration']) || 60, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject: scalar(raw, ['subjectName', 'subject', 'label']) };
+    return { sourceId, title, scheduledAt: d.toISOString(), faculty: scalar(raw, ['faculty', 'facultyName', 'teacherName', 'subtitle', 'subText']), durationMin: num(raw, ['durationMin', 'duration']) || 60, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject: inferSubject(raw, title) };
   }
   function redact(value, depth = 0) {
     if (depth > 12) return '[truncated]';

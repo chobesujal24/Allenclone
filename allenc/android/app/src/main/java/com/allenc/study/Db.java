@@ -246,7 +246,8 @@ final class Db extends SQLiteOpenHelper {
                     String key = rows.getJSONObject(i).optString("key", "");
                     if (!key.startsWith("client.allenc.cloud.") && !key.startsWith("cloud.") && !key.startsWith("library.")
                             && !key.startsWith("pin.") && !key.startsWith("files.")
-                            && !key.startsWith("allen.auth.") && !key.startsWith("client.allen.auth.")) kept.put(rows.get(i));
+                            && !key.startsWith("allen.auth.") && !key.startsWith("client.allen.auth.")
+                            && !key.startsWith("allenc.allen-session.") && !key.startsWith("client.allenc.allen-session.")) kept.put(rows.get(i));
                 }
                 dump.put(table, kept);
             }
