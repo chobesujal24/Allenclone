@@ -139,6 +139,8 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   check('OTP and password are not persisted', ![...Array(w.localStorage.length)].map((_, i) => w.localStorage.getItem(w.localStorage.key(i))).some(v => /123456|good-password/.test(v)));
   const pastTest = A.test({ testId: 'PAST-1', title: 'Minor Test', labels: [{ text: '26 Dec' }], status: '' });
   check('past-dated test without inline score is not misclassified as upcoming', pastTest && pastTest.status === 'attempted');
+  const octTest = A.test({ testId: 'PAST-OCT', title: 'MINOR TEST', labels: [{ text: '31 Oct' }], status: 'ACTIVE' });
+  check('31 Oct test on Dec 31 does not roll forward to next year upcoming', octTest && octTest.status === 'attempted' && octTest.date.endsWith('-10-31'));
   const daySched = A.rows({ list: [{ title: 'Tomorrow', cards: [{ title: 'Laws of Motion', label: 'Physics', slot: { text: '09:00 AM - 10:30 AM' }, schedule_status: 'UPCOMING' }] }] }, 'schedule');
   const parsedLec = daySched.map(A.lecture).filter(Boolean);
   check('schedule cards inherit parent day header and parse slot time', parsedLec.length === 1 && parsedLec[0].subject === 'Physics');
@@ -158,6 +160,32 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   };
   const carouselLecs = A.rows(carouselPayload, 'schedule').map(A.lecture).filter(Boolean);
   check('SCHEDULE_CARD_CAROUSEL_V2 descends into cards and parses offline batch classes', carouselLecs.length === 2 && carouselLecs[0].subject === 'Maths' && carouselLecs[1].subject === 'Chemistry');
+  const deepHomePayload = {
+    status: 200,
+    data: {
+      tab_data: [{
+        name: 'Home',
+        tab_info: {
+          url: '/explore',
+          page_data: {
+            page_content: {
+              widgets: [{
+                type: 'SCHEDULE_CALENDAR',
+                data: {
+                  list: [{
+                    title: 'Day after tomorrow',
+                    cards: [{ type: 'OFFLINE_BATCH', data: { title: 'OFFLINE MATH CLASS', subtitle: 'Starts 8:00 AM, 2 Jan' } }],
+                  }],
+                },
+              }],
+            },
+          },
+        },
+      }],
+    },
+  };
+  const deepLecs = A.rows(deepHomePayload, 'schedule').map(A.lecture).filter(Boolean);
+  check('deep tab_data -> page_data -> page_content -> widgets -> list -> cards (>11 depth) parses schedule', deepLecs.length === 1 && deepLecs[0].subject === 'Maths');
   w.localStorage.setItem('allenc.allen-session.account_cloud', JSON.stringify({ token: 'cloud-tok', refresh: 'cloud-ref', who: '+91 9999999999', mode: 'otp', updatedAt: Date.now() + 5000 }));
   w.AllenCloud.user.id = 'account_cloud';
   check('fresh device restores ALLEN tokens from Supabase-synced slot', sync.status().connected && JSON.parse(w.localStorage.getItem('allen.auth.account_cloud.token')) === 'cloud-tok');
