@@ -22,3 +22,7 @@ __pycache__/
 *.jks
 *.keystore
 .env*
+
+# Android local build state
+.gradle/
+local.properties

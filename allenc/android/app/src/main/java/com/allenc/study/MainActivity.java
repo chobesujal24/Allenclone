@@ -60,9 +60,21 @@ public class MainActivity extends Activity {
     private String pickerKind = "any";
     private volatile boolean closing;
     private final java.util.concurrent.atomic.AtomicLong chromeSeq = new java.util.concurrent.atomic.AtomicLong();
-    private volatile boolean chromeLight;
-    private volatile boolean chromeSurface;
-    private volatile Integer chromeTopColor;
+    private final java.util.concurrent.atomic.AtomicLong chromeCommitted = new java.util.concurrent.atomic.AtomicLong();
+    /** Immutable snapshot of the native chrome, swapped atomically so a commit never sees a
+     *  half-applied update (e.g. the new theme but the previous page's status-bar colour). */
+    private static final class ChromeState {
+        final boolean light;
+        final boolean surface;
+        final Integer top;
+        ChromeState(boolean light, boolean surface, Integer top) {
+            this.light = light;
+            this.surface = surface;
+            this.top = top;
+        }
+    }
+    private final java.util.concurrent.atomic.AtomicReference<ChromeState> chromeState =
+            new java.util.concurrent.atomic.AtomicReference<>(new ChromeState(false, false, null));
     private java.io.File pendingDocument;
     private long lastBackPress = 0L;
 
@@ -127,7 +139,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setGeolocationEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.6");
+        settings.setUserAgentString(settings.getUserAgentString() + " ALLEN/1.7.6");
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
@@ -281,10 +293,11 @@ public class MainActivity extends Activity {
     }
 
     private void commitChrome() {
-        if (webView == null || isDestroyed() || root == null) return;
-        boolean light = chromeLight;
-        boolean surface = chromeSurface;
-        Integer top = chromeTopColor;
+        if (webView == null || isFinishing() || isDestroyed() || root == null) return;
+        ChromeState state = chromeState.get();
+        boolean light = state.light;
+        boolean surface = state.surface;
+        Integer top = state.top;
         int page = light ? (surface ? Color.WHITE : Color.rgb(246, 247, 249))
                 : (surface ? Color.rgb(33, 33, 33) : Color.rgb(15, 15, 15));
         webView.setBackgroundColor(page);
@@ -311,40 +324,61 @@ public class MainActivity extends Activity {
     private void scheduleChromePaint() {
         final long seq = chromeSeq.incrementAndGet();
         runOnUiThread(() -> {
-            if (webView == null || isDestroyed() || root == null) return;
+            if (webView == null || isFinishing() || isDestroyed() || root == null) return;
             if (Build.VERSION.SDK_INT >= 23) {
                 // Wait for Chromium to commit the newly rendered screen so the native status-bar
-                // strip never flashes blue ahead of Allie's screen.
+                // strip never flashes blue ahead of Allie's screen. Only the newest request paints.
                 webView.postVisualStateCallback(seq, new WebView.VisualStateCallback() {
                     @Override
                     public void onComplete(long requestId) {
-                        if (requestId != chromeSeq.get() || webView == null || isDestroyed() || root == null) return;
-                        commitChrome();
+                        commitChromeFor(requestId);
                     }
                 });
+                // Safety net: a hidden or detached WebView never reports the frame, and the bars
+                // must not keep a stale colour once it is shown again.
+                root.postDelayed(() -> commitChromeFor(seq), 400);
             } else {
-                commitChrome();
+                commitChromeFor(seq);
             }
         });
     }
 
+    /** Applies the coalesced chrome state once, and only for the newest request. */
+    private void commitChromeFor(long seq) {
+        if (seq != chromeSeq.get() || webView == null || isFinishing() || isDestroyed() || root == null) return;
+        if (chromeCommitted.getAndSet(seq) == seq) return;
+        commitChrome();
+    }
+
+    /** Theme, surface and status-bar colour in one atomic update with a single paint request. */
+    void applyChromeState(boolean light, boolean surface, String topHex) {
+        chromeState.set(new ChromeState(light, surface, parseColor(topHex)));
+        scheduleChromePaint();
+    }
+
     void applyChrome(boolean light, boolean surface) {
-        chromeLight = light;
-        chromeSurface = surface;
-        chromeTopColor = null;
+        chromeState.set(new ChromeState(light, surface, null));
         scheduleChromePaint();
     }
 
     /** Tints the strip behind the status bar; the strip behind the navigation bar keeps the page colour. */
     void applyTopColor(String hex) {
-        final int top;
-        try {
-            top = Color.parseColor(hex);
-        } catch (IllegalArgumentException | NullPointerException | StringIndexOutOfBoundsException err) {
-            return;
-        }
-        chromeTopColor = top;
+        final Integer top = parseColor(hex);
+        if (top == null) return;
+        ChromeState current;
+        do {
+            current = chromeState.get();
+        } while (!chromeState.compareAndSet(current, new ChromeState(current.light, current.surface, top)));
         scheduleChromePaint();
+    }
+
+    private static Integer parseColor(String hex) {
+        if (hex == null || hex.isEmpty()) return null;
+        try {
+            return Color.parseColor(hex);
+        } catch (IllegalArgumentException | StringIndexOutOfBoundsException err) {
+            return null;
+        }
     }
 
     private boolean handleUrl(String url) {

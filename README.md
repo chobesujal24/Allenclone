@@ -11,10 +11,10 @@ This repository uses a **single-codebase Web/PWA + zero-dependency Android WebVi
 * **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the Admin Panel (`/admin` and `/admin.html`).
 * **Android APK (`allenc/android/`):** Pure Java Android `WebView` + local loopback server (`LocalServer.java`) + on-device SQLite (`Db.java`) + native file/permission bridge (`Bridge.java`, `MainActivity.java`).
   * `allenc/android/app/build.gradle` automatically copies `allenc/public/` → `assets/www` and `allenc/lib/schema.sql` → `assets/schema.sql` via the `syncWebApp` task.
-  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.7.0"`, `versionCode 9`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
+  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.7.6"`, `versionCode 15`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
   * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.7-debug.apk` and `ALLEN-1.7-preview.apk`.
 * **Accounts and cloud sync (Supabase):** everyone signs in and owns one private library. SQLite stays the instant, offline copy on each device; `public/js/cloud.js` syncs it with Supabase using plain `fetch` (Auth, PostgREST, Storage) and the publishable key only. `supabase/schema.sql` holds the tables, Row Level Security and the private bucket. With an empty `public/js/supabase-config.js` (or `SUPABASE_URL=`) the app runs on its local library, exactly as in 1.5. Setup steps: `allenc/README.md` → *Supabase Setup Guide*.
-* **Sandbox preview (not deployed):** The React host in `src/` runs the shipped student/admin HTML and JavaScript with a browser-local SQLite preview. It is an interactive app, not recorded screenshots. Production remains `allenc/server.js` and the Java Android shell.
+* **Sandbox preview (not deployed, never committed):** A Next.js host in `src/` starts `allenc/server.js` from `src/instrumentation.ts` and passes every route except `/api/health` to it through a fallback rewrite, so the preview is the real Node app (runtime data in the OS temp folder). Production remains `allenc/server.js` and the Java Android shell.
 
 ---
 
@@ -122,7 +122,6 @@ Allenclone/
 * **Haptics:** `app.haptic(kind)` calls `AllenNative.haptic` (`Bridge.java`: `GESTURE_THRESHOLD_ACTIVATE` or `CLOCK_TICK` for `threshold` and `tick`, `CONFIRM` or `VIRTUAL_KEY` for `confirm`), or `navigator.vibrate(10)` in a phone browser. Used by the pull, its release and a tab change.
 * **Allie's tab:** her nav art is fetched ahead and plays with the tap. Her page no longer fades and lifts as a whole on a tab switch: the sky holds still and only the content rises, which removes the line that flashed across the top.
 * **Check it:** `node tools/verify-whats-new.js` (Chromium, 390×844, dark and light, every motion sampled frame by frame). A desktop browser cannot show the Android stretch or the vibration motor: those need a phone.
-* **Open:** the two Java changes were written without a JDK or Android SDK at hand. Confirm them on the next `assembleDebug` (CI does it), then delete this line. The optional adaptive launcher icon from the prompt was not added, for the same reason: it could not be built or seen on a launcher, and a wrong resource reference breaks the APK build. It should be made from foreground art sized for the adaptive safe zone, not by shrinking the current full icon.
 
 ---
 
@@ -136,6 +135,17 @@ Allenclone/
 * **Live sandbox:** `src/preview.ts` hosts the shipped UI through the same `native.js` SQL interface using SQLite WASM. Its opt-in demo persists locally and explicitly does not simulate Supabase or ALLEN. The default sign-in uses the configured Supabase service. This sandbox host is not included in the APK or Node app.
 * **Version:** Android and `allenc/package.json` 1.7.0, Android versionCode 9; existing 120 Hz display-mode request retained. Android compilation still requires an external SDK/JDK.
 * **Verification:** `npm test` includes result math, mocked HTTP contracts, native repeated-edit UI tests, and a real two-device mocked-Supabase conflict scenario. `tools/verify-result-flow.js` tests the full browser flow. Commands and limitations are recorded in `allenc/VERIFICATION.md`.
+
+---
+
+### v1.7.6 — ALLEN APK parity, instant Allie, private session backup (versionCode 15, DONE)
+* **Source of truth:** `Allenclone-v1.7.6-ready-to-build.zip` was extracted over the repo and audited. Its only difference from `main` was an older `allenc/package-lock.json` (version 1.7.0), which was not kept. Every `.zip` archive is out of git (history keeps them).
+* **SDUI schedule (`allen-adapter.js`):** walker depth 24; `page_layout`, `layout_params`, `tracking_params`, `seo_data` and tab icons are skipped, and collapsed in the inspector; `SCHEDULE_CARD_CAROUSEL(_V2)` and `SCHEDULE_CALENDAR` always descend into `cards`/`list`; the day of a `ScheduleDayContent` (on itself or its `section`) becomes `_parentDate`; card types match with or without underscores (`OFFLINE_BATCH`, `OfflineBatchScheduleCardData`, `LiveClassCard`, `ScheduledData`); an empty `date` never hides `startTime`; Mathematics/Phy/Chem/Bio map to Maths/Physics/Chemistry/Biology and the local art.
+* **Tests:** yearless labels take the nearest date (±180 days); text without a year ("180 Min", "Class 11") is never parsed as a date; epoch dates use the device's calendar day; `NOT_ATTEMPTED` is missed when past and upcoming when ahead (it used to fall into "attempted"); `InProgressTestOption`/`NotAttemptedTestOption` labels inside `data` are read; `RESULT_NOT_PUBLISHED` never publishes; ranks ALLEN publishes later replace "Rank not published yet" on unedited tests; `publish()` and the sync heal past or +1-year rolled unedited synced tests (date, printed date and status).
+* **Allie:** `applyTheme` runs after the DOM write, slide, nav, bind and scroll (double rAF to/from `#/doubts`), and a render sequence stops a stale frame after fast taps. `MainActivity` coalesces `applyChrome`/`applyTopColor` and paints only the newest request via `postVisualStateCallback`, with a 400 ms safety net for a hidden WebView. User agent `ALLEN/1.7.6`.
+* **Session backup and privacy:** `allen-session` syncs through the RLS `user_progress` table (no schema change). Delete Account also removes that account's ALLEN keys in the browser and on Android (`client.allen.auth.<id>.*`). The Node proxy returns only `x-*`, `sessionid`, `session_id`, `authorization` and `content-type`, like `Bridge.java`.
+* **Tooling:** `verify-admin.js` starts its own `server.js` unless `PREVIEW_BASE` is set; `verify-flows.js` pins `SUPABASE_URL=` for the access-code path; `node tests/owner-tools.js` and `node tests/partial-put.js` run on their own; date-relative tests freeze "now", so they pass on any day.
+* **Verified (31 Dec 2026):** see `allenc/VERIFICATION.md` → *v1.7.6 run*. Both APKs compiled (JDK 17, Gradle 8.7, SDK 34) and passed `tools/verify-apk.js`. Live ALLEN credentials were not available, so private API coverage is verified against the APK contracts and mocks only.
 
 ---
 
@@ -169,6 +179,10 @@ node tests/cloud-sync.js     # accounts and sync only
 node tools/verify-cloud.js   # the same in Chromium at 390×844 (needs playwright)
 node tools/verify-whats-new.js  # Home header, drawer, pull to refresh, haptics, Allie's tab (needs playwright)
 node tools/verify-allen-ui.js  # v1.7 login flow, clean student UI, Admin ALLEN Sync wizard (needs playwright)
+node tools/verify-result-flow.js  # ALLEN connect, edit lock, Supabase session restore, compact cards, Home Schedule, Allie paint
+node tools/verify-flows.js        # access-code library, playback, offline notes, admin, six widths
+node tools/verify-admin.js        # owner panel edits reach students (starts its own server.js)
+node tools/verify-apk.js android/app/build/outputs/apk/debug/app-debug.apk  # packaged APK UI + SQL
 
 # Build Android APKs (JDK 17 + Gradle 8.7 + Android SDK 34)
 gradle -p allenc/android assembleDebug                    # com.allenc.study

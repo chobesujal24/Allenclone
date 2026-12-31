@@ -59,6 +59,25 @@ All **56 baseline asset/resource files** in the integrity manifest matched their
 ## Not Verified
 
 - **Live private ALLEN authentication or full API coverage.** No real credentials or OTP were supplied. The unauthenticated tests endpoint returned HTTP 403 from CloudFront. See [API-COMPATIBILITY.md](API-COMPATIBILITY.md).
-- **Android compilation and hardware behavior.** `java`, `javac`, and `gradle` are unavailable; `ANDROID_HOME` and `ANDROID_SDK_ROOT` are unset. No `assembleDebug` success is claimed. All four Java files passed a Java syntax parser, and static security/resource checks passed; this is not an SDK build.
+- **Android hardware behavior.** Since v1.7.6, `assembleDebug` (normal and `-PsideBySide=true`) compiles with JDK 17 + SDK 34 and both APKs pass `tools/verify-apk.js` (see below). Status-bar frame sync, haptics, insets and 120 Hz still need a physical device.
 - **Physical 120 Hz rendering, haptics, and native file-system export behavior.** These require an Android device. The display-mode request and native backup filtering are implemented, but hardware results are not claimed.
 - **An official reissued rank after changing marks.** The app computes a clearly labeled cohort what-if position only from complete relevant data. It does not invent an ALLEN/NTA rank from marks alone.
+
+## v1.7.6 run (31 Dec 2026)
+
+Environment: Node 22.23, Chromium 161 (Playwright), OpenJDK 17, Gradle 8.7, Android SDK 34 (build-tools 34.0.0).
+
+| Check | Result |
+|---|---|
+| `npm test` | allen-sync 92, native-backend 223, native-ui 110, native-admin 58 (0 failed) |
+| `tests/cloud-sync.js` | 102 passed |
+| `tests/owner-tools.js`, `tests/partial-put.js` (standalone) | 23 and 30 passed |
+| `tools/verify-result-flow.js` (dark + light, 390×844) | 68 passed |
+| `tools/verify-cloud.js` | 105 passed, no console errors or 404s |
+| `tools/verify-whats-new.js` | 82 passed, no browser errors |
+| `tools/verify-flows.js` | all 7 stages, six widths 320–1366 |
+| `tools/verify-admin.js` | 32 passed |
+| `gradle -p allenc/android assembleDebug` / `-PsideBySide=true` | `com.allenc.study` and `com.allenc.study.preview`, versionName 1.7.6, versionCode 15 |
+| `tools/verify-apk.js` on both APKs | screens, permission bridge and both admin routes pass |
+
+`tests/phone.js` is the phone factory used by `cloud-sync.js` and has no checks of its own. The 53 binary assets (34 art, 4 fonts, 5 icon PNGs, 5 lesson files, 5 launcher PNGs) and the adaptive icon XMLs are byte-identical to `main`; the three lesson MP4s are H.264 (`avc1`).

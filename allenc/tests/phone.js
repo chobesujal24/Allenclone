@@ -67,3 +67,40 @@ module.exports = function makePhone(config) {
   phone.destroy = () => { phone.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); };
   return phone;
 };
+
+/* Standalone: `node tests/phone.js` boots the shipped student app on one isolated phone (local
+   library, no Supabase) and checks the native SQLite contract the other suites rely on. */
+if (require.main === module) {
+  (async () => {
+    let passed = 0; const failures = [];
+    const check = (name, ok, info) => { if (ok) { passed++; console.log('  PASS  ' + name); } else { failures.push(name); console.error('  FAIL  ' + name, info ?? ''); } };
+    const phone = module.exports({ url: '', key: '' });
+    try {
+      const tables = phone.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
+      check('the phone database is created from lib/schema.sql', ['settings', 'lectures', 'subjects', 'admin'].every((t) => tables.includes(t)), tables);
+      const w = await phone.open();
+      await phone.until(() => w.document.querySelector('#view')?.innerHTML.trim(), 'the student app to render', 8000);
+      check('the shipped student app boots on the phone', Boolean(w.document.querySelector('#view')?.innerHTML.trim()));
+      check('the page talks to the native bridge, not a web server', w.ALLEN_NATIVE === true || Boolean(w.AllenNative?.isNative?.()));
+      let refused = null;
+      try { await phone.call(w, '/api/content'); } catch (error) { refused = error; }
+      check('before sign-in the library is locked (gate shown, content refused)', Boolean(w.document.querySelector('#gate-form')) && refused && /locked/i.test(refused.message || ''), refused?.message);
+      const form = w.document.querySelector('#gate-form');
+      form.querySelector('[name=name]').value = 'Phone Self Test';
+      const code = form.querySelector('[name=code]'); if (code) code.value = 'ALNC-2026';
+      form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+      await phone.until(() => !w.document.querySelector('#gate-form') && w.document.querySelector('.page'), 'the gate to open', 8000);
+      const content = await phone.call(w, '/api/content');
+      check('after the gate the library is served from on-device SQLite', Array.isArray(content.subjects) && content.subjects.length > 0 && Array.isArray(content.lectures), Object.keys(content || {}));
+      phone.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('phone.selftest', 'ok')").run();
+      check('SQLite writes persist on the phone', phone.db.prepare("SELECT value FROM settings WHERE key = 'phone.selftest'").get()?.value === 'ok');
+      check('no runtime errors on the phone', phone.errors.length === 0, phone.errors);
+    } catch (error) {
+      check('phone self-test completed without crashing', false, error.stack || error.message);
+    } finally {
+      phone.destroy();
+    }
+    console.log(`\n${passed} passed, ${failures.length} failed`);
+    if (failures.length || !passed) process.exitCode = 1;
+  })();
+}

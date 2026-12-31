@@ -213,6 +213,12 @@
     backupSessionToCloud(true, uid);
     log('Disconnected. Imported data and your protected edits were kept.');
   }
+  /** Removes every ALLEN key of one account from this device (used when the account is deleted). */
+  function forget(uid = scope()) {
+    generations.set(uid, (generations.get(uid) || 0) + 1);
+    for (const name of ['token', 'refresh', 'sessionId', 'deviceId', 'who', 'mode', 'since', 'problem', 'toggles', 'log', 'coverage', 'lastSync', 'lastAttempt', 'lastPull', 'pauseUntil', 'sessionAt']) put(name, null, uid);
+    writeSlot(cloudSlot(uid), null);
+  }
   const status = () => {
     hydrateFromCloud();
     return {
@@ -303,7 +309,9 @@
         for (let incoming of uniq(groups.tests.map(A.test))) {
           const hit = list.find(t => t.sourceId === incoming.sourceId || (A.norm(t.title) === A.norm(incoming.title) && incoming.date && t.date === incoming.date));
           if (hit?.localEdited) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
-          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
+          // A settled, unedited result stays as it is unless ALLEN has since published its ranks.
+          const newlyRanked = hit?.rankStatus === 'calculating' && incoming.ranks.length > 0;
+          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false && !newlyRanked) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
           if (incoming.status === 'attempted' && incoming.score === undefined && incoming.sourceId && insightsTried < 10) {
             insightsTried++;
             const det = await authorized('GET', `/api/v1/tests/${encodeURIComponent(incoming.sourceId)}/result-insights?attempt=0`); guard(ctx);
@@ -326,6 +334,7 @@
           if (Number.isFinite(parsedMs) && parsedMs > farFutureMs) {
             const yr = Number(t.date.slice(0, 4)) - 1;
             t.date = `${yr}${t.date.slice(4)}`;
+            if (C.dates) { t.dateLabel = C.dates.label(t.date); t.fullDate = C.dates.full(t.date); }
             t.status = 'attempted';
             report.updated++;
           } else if (t.date < todayIso) {
@@ -342,7 +351,9 @@
         for (const row of uniq(groups.schedule.map(A.lecture))) {
           const data = await api('/api/admin/data'), doc = C.read(data.settings.workspace), marks = doc.allenMarks || { lectures: {} };
           const hit = data.lectures.find(l => marks.lectures[l.id]?.sourceId === row.sourceId || (A.norm(l.title) === A.norm(row.title) && l.scheduledAt === row.scheduledAt));
-          if (hit && marks.lectures[hit.id]?.localEdited) { report.skipped++; continue; }
+          // Edit-lock: a lecture the owner edited, or created without ALLEN, is never replaced.
+          const hitMark = hit ? marks.lectures[hit.id] : null;
+          if (hit && (!hitMark || hitMark.localEdited || !hitMark.sourceId)) { report.skipped++; continue; }
           const canonical = v => {
             const n = A.norm(v);
             if (!n) return '';
@@ -422,5 +433,5 @@
     const body = bodyOf(res);
     return { ...res, headers: A.redact(res.headers), body: body ? JSON.stringify(A.redact(body, 0, true), null, 2) : String(res.body || '').slice(0, 8000) };
   }
-  window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; hydrateFromCloud(); return window.AllenSync; }, hydrateFromCloud, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, run, auto, inspect };
+  window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; hydrateFromCloud(); return window.AllenSync; }, hydrateFromCloud, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, forget, run, auto, inspect };
 })();

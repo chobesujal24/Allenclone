@@ -204,7 +204,7 @@
   function back(fallback='#/home') {
     if (history.state?.inApp && history.length>1) history.back(); else go(fallback,true);
   }
-  let last='';
+  let last='', renderSeq=0;
   function render(restore=false) {
     if (!state.content) return;
     app.disposePlayer();
@@ -256,9 +256,12 @@
     window.scrollTo(0,same && page!=='round' ? y : restore ? history.state?.scroll || 0 : 0);
     // Apply native chrome/status-bar tint after bind/layout/scroll. On Allie switches, wait for
     // the painted WebView frame so the status-bar blue strip never flashes ahead of the screen.
-    if (prevPage && prevPage !== page && (page === 'doubts' || prevPage === 'doubts')) {
-      const targetPage = page;
-      requestAnimationFrame(() => requestAnimationFrame(() => { if (state.page === targetPage) app.applyTheme(state.theme); }));
+    // Entering Allie: wait two frames so the blue strip only follows Allie's painted sky.
+    // Leaving Allie: apply at once; Android's postVisualStateCallback then clears the strip on
+    // the very frame Chromium commits the next screen, so blue never lingers over Home.
+    const seq = ++renderSeq; // after fast taps only the newest render may tint the bars
+    if (prevPage && prevPage !== page && page === 'doubts') {
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (seq === renderSeq && state.page === page) app.applyTheme(state.theme); }));
     } else {
       app.applyTheme(state.theme);
     }

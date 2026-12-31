@@ -437,6 +437,12 @@ final class Bridge {
         activity.applyChrome(light, surface);
     }
 
+    /** Theme, page surface and status-bar colour together ("" = no tint), applied atomically. */
+    @JavascriptInterface
+    public void setChromeState(boolean light, boolean surface, String topHex) {
+        activity.applyChromeState(light, surface, topHex);
+    }
+
     /** Colour behind the status bar only. setChrome() resets it. */
     @JavascriptInterface
     public void setTopColor(String hex) {

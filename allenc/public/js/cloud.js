@@ -214,8 +214,9 @@
     }
     await rest('rpc/delete_my_account', 'POST', {});
     const id = uid();
-    await local('/api/cloud/forget', 'POST', {}).catch(() => {});
-    if (!native) try { Object.keys(localStorage).filter(k => k.startsWith('allenc.') && k.endsWith(`.${id}`)).forEach(k => localStorage.removeItem(k)); } catch { /* storage blocked */ }
+    try { window.AllenSync?.forget?.(id); } catch { /* ALLEN Sync is optional */ }
+    await local('/api/cloud/forget', 'POST', {}).catch(() => {}); // last: it also wipes the phone's key-value rows
+    if (!native) try { Object.keys(localStorage).filter(k => (k.startsWith('allenc.') && k.endsWith(`.${id}`)) || k.startsWith(`allen.auth.${id}.`)).forEach(k => localStorage.removeItem(k)); } catch { /* storage blocked */ }
     forget(); show('out');
   }
   /** The confirmation email returns here with the new session in the address. */

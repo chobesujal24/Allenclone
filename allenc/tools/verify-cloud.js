@@ -29,7 +29,7 @@ const freePort = () => new Promise((done) => { const s = net.createServer(); s.l
   const cloudUrl = real || mock.url, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allen-verify-')), port = await freePort(), site = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: APP, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ALLENC_DB: path.join(dir, 'a.db'), SESSION_SECRET: 'verify', SUPABASE_URL: cloudUrl, SUPABASE_PUBLISHABLE_KEY: process.env.VERIFY_SUPABASE_KEY || mock.key, ALLENC_OWNER_EMAIL: '' } });
   for (let i = 0; i < 80; i += 1) { if (await fetch(`${site}/api/health`).then((r) => r.ok, () => false)) break; await new Promise((r) => { setTimeout(r, 100); }); }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.CHANNEL || undefined });
   const problems = [];
   /** A device of its own: separate storage, cookies and cache. */
   async function device(theme, name) {

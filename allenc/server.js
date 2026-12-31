@@ -306,6 +306,18 @@ function chapterFields(body, db, existing = {}) {
   };
 }
 
+/* Same rule as Bridge.java: only token/session headers and content-type from ALLEN reach the
+   app. Cookies, caching and every other upstream header are dropped. */
+function allenResponseHeaders(headers) {
+  const forwarded = {};
+  const entries = headers && typeof headers.entries === 'function' ? headers.entries() : Object.entries(headers || {});
+  for (const [name, value] of entries) {
+    const lower = String(name).toLowerCase();
+    if (lower.startsWith('x-') || lower === 'sessionid' || lower === 'session_id' || lower === 'authorization' || lower === 'content-type') forwarded[lower] = String(value);
+  }
+  return forwarded;
+}
+
 const SOURCE_TYPES = new Set(['none', 'youtube', 'mp4', 'hls', 'link', 'pdf']);
 
 function recordLectureChange(db, id, body) {
@@ -785,7 +797,10 @@ async function dispatch(req, store) {
     if (!lecture) return reject(404, 'Lecture not found.');
     if (req.method === 'PUT' || req.method === 'PATCH') {
       const body = await req.read();
-      if (body.importSource === 'allen' && catalog.read(db.settings.workspace).allenMarks.lectures[lecture.id]?.localEdited) return reply(200, { ok: true, skipped: true, lecture });
+      // ALLEN may only refresh a lecture it created itself and the owner never edited. Lectures
+      // created by hand (or shipped with the library) have no sync mark and are never overwritten.
+      const allenMark = catalog.read(db.settings.workspace).allenMarks.lectures[lecture.id];
+      if (body.importSource === 'allen' && (!allenMark || allenMark.localEdited || !allenMark.sourceId)) return reply(200, { ok: true, skipped: true, lecture });
       Object.assign(lecture, lectureFields(body, db, lecture), { updatedAt: store.now() });
       recordLectureChange(db, lecture.id, body);
       store.saveNow();
@@ -879,7 +894,7 @@ async function dispatch(req, store) {
       }
       return reply(200, {
         status: answer.status,
-        headers: Object.fromEntries(answer.headers),
+        headers: allenResponseHeaders(answer.headers),
         body: Buffer.concat(chunks).toString('utf8'),
       });
     } catch (problem) {
@@ -1635,7 +1650,7 @@ async function allieAnswer(db, doubt, opts) {
   }
 }
 
-module.exports = { dispatch, MIME };
+module.exports = { dispatch, MIME, allenResponseHeaders };
 
 if (require.main === module) {
   const server = http.createServer((req, res) => {

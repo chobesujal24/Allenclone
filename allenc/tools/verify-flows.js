@@ -26,7 +26,7 @@ const ready=async()=>{
   const port=probe.address().port;probe.close();await once(probe,'close');
   base=`http://127.0.0.1:${port}`;
   child=spawn(process.execPath,['--disable-warning=ExperimentalWarning','server.js'],{
-    cwd:root,env:{...process.env,ALLENC_ADMIN_PASSWORD:password,ALLENC_DB:dbFile,HOST:'127.0.0.1',PORT:String(port),SESSION_SECRET:crypto.randomBytes(32).toString('hex')},stdio:['ignore','ignore','inherit']});
+    cwd:root,env:{...process.env,ALLENC_ADMIN_PASSWORD:password,ALLENC_DB:dbFile,HOST:'127.0.0.1',PORT:String(port),SESSION_SECRET:crypto.randomBytes(32).toString('hex'),SUPABASE_URL:'',SUPABASE_PUBLISHABLE_KEY:''},stdio:['ignore','ignore','inherit']});
   for(let i=0;i<80;i++) {
     if(await fetch(`${base}/api/health`).then(r=>r.ok).catch(()=>false))return;
     await new Promise(r=>setTimeout(r,100));

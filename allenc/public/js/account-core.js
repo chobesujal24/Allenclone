@@ -155,7 +155,22 @@
     const merged = deep(plain(base) ? base : {}, local, remote);
     // Fast unchanged-branch returns above may bypass individual rows. Re-enforce overrides
     // after merging so even a stale client's full-workspace write cannot clear protection.
-    const protect = (out, l, r) => {
+    // Lecture edit-locks live in allenMarks.lectures: once either side marks a lecture as edited,
+    // the merged document keeps it locked so no device's ALLEN import can overwrite it later.
+    const protectMarks = (out, l, r) => {
+      if (!plain(out)) return out;
+      const sides = [l?.allenMarks?.lectures, r?.allenMarks?.lectures].filter(plain);
+      if (!sides.length) return out;
+      const lectures = { ...(plain(out.allenMarks?.lectures) ? out.allenMarks.lectures : {}) };
+      let changed = false;
+      for (const side of sides) for (const [id, mark] of Object.entries(side)) {
+        if (!plain(mark) || mark.localEdited !== true || lectures[id]?.localEdited === true) continue;
+        lectures[id] = { ...(lectures[id] || {}), ...mark, localEdited: true }; changed = true;
+      }
+      return changed ? { ...out, allenMarks: { ...(plain(out.allenMarks) ? out.allenMarks : {}), lectures } } : out;
+    };
+    const protect = (rawOut, l, r) => {
+      const out = protectMarks(rawOut, l, r);
       if (!plain(out) || !Array.isArray(out.testsCatalog) || !Result) return out;
       const candidates = [...list(l?.testsCatalog), ...list(r?.testsCatalog)].filter(t => t.localEdited);
       return { ...out, testsCatalog: out.testsCatalog.map(t => {
