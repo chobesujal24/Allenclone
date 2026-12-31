@@ -35,7 +35,23 @@
     try { const u = new URL(value); return u.protocol === 'https:' && ['api.allen-live.in', 'allen.in'].includes(u.hostname) && (!u.port || u.port === '443') && !u.username && !u.password; } catch { return false; }
   };
   const bodyOf = answer => { try { return typeof answer.body === 'string' ? JSON.parse(answer.body) : answer.body; } catch { return null; } };
-  const failure = answer => answer.error || A.scalar(bodyOf(answer), ['message', 'error', 'detail']) || `ALLEN returned HTTP ${answer.status || 0}.`;
+  const failure = answer => {
+    if (answer.error) return answer.error;
+    const b = bodyOf(answer);
+    let detail = A.scalar(b, ['message', 'errorMessage', 'errMsg', 'statusMessage', 'detail', 'reason', 'error']);
+    if (!detail && b?.error && typeof b.error === 'object') detail = A.scalar(b.error, ['message', 'detail', 'reason', 'code']);
+    if (!detail && Array.isArray(b?.errors) && b.errors.length) {
+      const first = b.errors[0];
+      detail = typeof first === 'string' ? first.trim() : A.scalar(first, ['message', 'detail', 'error', 'field']);
+    }
+    if (!detail && typeof answer.body === 'string') {
+      const raw = answer.body.replace(/\s+/g, ' ').trim();
+      if (raw && !/^<!doctype|^<html/i.test(raw) && !/access[_-]?token|refresh[_-]?token|authorization/i.test(raw)) detail = raw.slice(0, 160);
+      else if (/^<!doctype|^<html/i.test(raw)) detail = 'Server returned an HTML verification or error page.';
+    }
+    const status = answer.status || 0;
+    return detail ? (status ? `ALLEN returned HTTP ${status}: ${detail}` : detail) : `ALLEN returned HTTP ${status}.`;
+  };
 
   window.__onAllenHttp = (id, raw) => {
     const pending = requests.get(String(id)); if (!pending) return;
@@ -45,7 +61,7 @@
   async function call(method, path, opts = {}) {
     const url = /^https?:/i.test(path) ? path : (opts.base || BASE) + (path.startsWith('/') ? path : `/${path}`);
     if (!isAllowedUrl(url)) return { status: 400, error: 'Only HTTPS api.allen-live.in and allen.in on port 443 are allowed.' };
-    const headers = { 'Content-Type': 'application/json', 'x-client-type': 'android', 'x-device-type': 'android', 'x-device-id': deviceId() };
+    const headers = { 'Content-Type': 'application/json', 'x-client-type': 'android', 'x-device-type': 'android', 'x-device-id': deviceId(), 'x-client-id': '1', 'x-client-app-version-code': '258', 'x-locale': 'en' };
     if (opts.auth !== false && get('token')) { headers.Authorization = `Bearer ${get('token')}`; headers['x-access-token'] = get('token'); }
     Object.assign(headers, opts.headers || {});
     const body = opts.body === undefined ? '' : typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
@@ -65,7 +81,8 @@
   function tokens(answer) {
     const h = Object.fromEntries(Object.entries(answer.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
     const b = bodyOf(answer);
-    return { token: h['x-access-token'] || A.scalar(b, ['accessToken', 'token']), refresh: h['x-refresh-token'] || A.scalar(b, ['refreshToken']), sessionId: h.sessionid || h['x-session-id'] || A.scalar(b, ['sessionId']) };
+    const bearer = typeof h.authorization === 'string' ? h.authorization.replace(/^Bearer\s+/i, '').trim() : '';
+    return { token: h['x-access-token'] || h['x-auth-token'] || bearer || A.scalar(b, ['accessToken', 'token', 'authToken']), refresh: h['x-refresh-token'] || A.scalar(b, ['refreshToken']), sessionId: h.sessionid || h['x-session-id'] || h['session_id'] || A.scalar(b, ['sessionId', 'session_id']) };
   }
   function saveTokens(values, ctx) {
     guard(ctx);
@@ -86,30 +103,32 @@
   let phonePending = null;
   async function sendOtp(phone, country = '+91') {
     const ctx = context(), digits = String(phone || '').replace(/\D/g, '');
-    if (!/^\d{7,15}$/.test(digits) || (country === '+91' && digits.length !== 10)) return { error: 'Enter a valid phone number.' };
-    const answer = await call('POST', '/api/v1/auth/sendOtp', { auth: false, body: { phone_number: digits, country_code: country } }); guard(ctx);
+    const cleanCode = String(country || '91').replace(/\D/g, '') || '91';
+    if (!/^\d{7,15}$/.test(digits) || (cleanCode === '91' && digits.length !== 10)) return { error: 'Enter a valid phone number.' };
+    const answer = await call('POST', '/api/v1/auth/sendOtp', { auth: false, body: { phone_number: digits, country_code: cleanCode, persona_type: 'STUDENT', otp_type: 'SHARED_DEFAULT' } }); guard(ctx);
     if (answer.error || answer.status < 200 || answer.status >= 300) return { error: failure(answer) };
-    const transactionId = A.scalar(bodyOf(answer), ['transactionId']);
+    const transactionId = A.scalar(bodyOf(answer), ['transaction_id', 'transactionId']);
     if (!transactionId) return { error: 'No transaction ID returned. The live API contract may have changed.' };
-    phonePending = { transactionId, who: `${country} ${digits}`, uid: ctx.uid };
+    phonePending = { transactionId, who: `+${cleanCode} ${digits}`, uid: ctx.uid };
     return { transactionId };
   }
   async function verifyOtp(transactionId, otp) {
-    const ctx = context();
-    if (!/^\d{4,8}$/.test(String(otp))) return { error: 'Enter the OTP sent by ALLEN.' };
-    const res = await call('POST', '/api/v1/auth/verifyOtp', { auth: false, body: { transactionId, otp: String(otp) } }); guard(ctx);
+    const ctx = context(), code = String(otp || '').trim();
+    if (!/^\d{4,8}$/.test(code)) return { error: 'Enter the OTP sent by ALLEN.' };
+    const res = await call('POST', '/api/v1/auth/verifyOtp', { auth: false, body: { transaction_id: transactionId, otp: Number(code), otp_type: 'SHARED_DEFAULT' } }); guard(ctx);
     const found = tokens(res);
     if (res.error || res.status < 200 || res.status >= 300 || !found.token) return { error: failure(res) };
     saveTokens({ ...found, mode: 'otp', who: phonePending?.uid === ctx.uid ? phonePending.who : 'Phone account' }, ctx);
     log('Connected using Phone + OTP.', ctx); return { ok: true };
   }
   async function signInForm(formId, password) {
-    const ctx = context();
-    if (!String(formId).trim() || !password) return { error: 'Enter your Form ID and password.' };
-    const res = await call('POST', '/api/v1/auth/username', { auth: false, body: { username: String(formId).trim(), form_id: String(formId).trim(), password } }); guard(ctx);
+    const ctx = context(), cleanId = String(formId || '').trim();
+    if (!cleanId || !password) return { error: 'Enter your Form ID and password.' };
+    const identityType = cleanId.includes('@') ? 'EMAIL' : 'FORM_ID';
+    const res = await call('POST', '/api/v1/auth/username', { auth: false, body: { username: cleanId, password, persona_type: 'STUDENT', identity_type: identityType } }); guard(ctx);
     const found = tokens(res);
     if (res.error || res.status < 200 || res.status >= 300 || !found.token) return { error: failure(res) };
-    saveTokens({ ...found, mode: 'form', who: String(formId).trim() }, ctx);
+    saveTokens({ ...found, mode: 'form', who: cleanId }, ctx);
     log('Connected using Form ID.', ctx); return { ok: true };
   }
   async function connectManually(input) {

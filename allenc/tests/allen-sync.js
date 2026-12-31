@@ -80,8 +80,8 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
     const body = raw ? JSON.parse(raw) : {};
     seen.push({ path: req.url, method: req.method, headers: req.headers, body });
     const send = (status, value, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(value)); };
-    if (req.url.endsWith('/sendOtp')) return send(200, { data: { transactionId: 'tx-1' } });
-    if (req.url.endsWith('/verifyOtp')) return body.otp === '123456' ? send(200, { data: { sessionId: 's1' } }, { 'x-access-token': 'token-1', 'x-refresh-token': 'refresh-1' }) : send(401, { message: 'Wrong code' });
+    if (req.url.endsWith('/sendOtp')) return body.country_code === '91' && body.persona_type === 'STUDENT' && body.otp_type === 'SHARED_DEFAULT' ? send(200, { data: { transaction_id: 'tx-1' } }) : send(400, { error: { message: 'Invalid sendOtp payload' } });
+    if (req.url.endsWith('/verifyOtp')) return body.transaction_id === 'tx-1' && body.otp === 123456 && body.otp_type === 'SHARED_DEFAULT' ? send(200, { data: { session_id: 's1' } }, { 'x-access-token': 'token-1', 'x-refresh-token': 'refresh-1' }) : send(401, { message: 'Wrong code' });
     if (req.url.endsWith('/username')) return body.password === 'good-password' ? send(200, { data: { accessToken: 'token-form', refreshToken: 'refresh-form' } }) : send(401, { message: 'Wrong password' });
     if (req.url.endsWith('/authenticate/refresh')) return req.headers['x-refresh-token'] === 'refresh-1' ? send(200, { data: { accessToken: 'token-2', refreshToken: 'refresh-2' } }) : send(401, {});
     if (req.url === '/needs-refresh') return send(req.headers['x-access-token'] === 'token-2' ? 200 : 401, { data: [] });
@@ -122,9 +122,9 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   };
   sync.bind({ api, cloud: { sync: async () => { librarySyncs++; } } });
   const sent = await sync.sendOtp('9876543210', '+91');
-  check('phone OTP flow sends specified payload', sent.transactionId === 'tx-1' && seen.at(-1).body.phone_number === '9876543210' && seen.at(-1).body.country_code === '+91');
+  check('phone OTP flow sends ALLEN APK DTO payload', sent.transactionId === 'tx-1' && seen.at(-1).body.phone_number === '9876543210' && seen.at(-1).body.country_code === '91' && seen.at(-1).body.persona_type === 'STUDENT' && seen.at(-1).body.otp_type === 'SHARED_DEFAULT');
   const wrong = await sync.verifyOtp(sent.transactionId, '000000');
-  check('invalid OTP cannot connect', wrong.error && !sync.status().connected);
+  check('invalid OTP surfaces server message and cannot connect', /Wrong code/.test(wrong.error || '') && !sync.status().connected);
   await sync.verifyOtp(sent.transactionId, '123456');
   check('OTP verification saves scoped tokens', sync.status().connected && JSON.parse(w.localStorage.getItem('allen.auth.account_one.token')) === 'token-1');
   check('OTP and password are not persisted', ![...Array(w.localStorage.length)].map((_, i) => w.localStorage.getItem(w.localStorage.key(i))).some(v => /123456|good-password/.test(v)));
@@ -137,7 +137,7 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   w.AllenCloud.user.id = 'account_one';
   check('switching back recovers only that account connection', sync.status().connected);
   sync.disconnect(); await sync.signInForm('FORM-1', 'good-password');
-  check('form ID flow uses the username endpoint', sync.status().connected && seen.at(-1).body.username === 'FORM-1');
+  check('form ID flow uses ALLEN username DTO', sync.status().connected && seen.at(-1).body.username === 'FORM-1' && seen.at(-1).body.persona_type === 'STUDENT' && seen.at(-1).body.identity_type === 'FORM_ID');
   const rejected = await sync.connectManually({ token: 'bad' });
   check('invalid manual token does not replace valid credentials', rejected.error && JSON.parse(w.localStorage.getItem('allen.auth.account_one.token')) === 'token-form');
   const beforeProtected = clone(doc.testsCatalog[0]);
@@ -156,7 +156,7 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   check('data inspector returns an inspectable response', inspect.status === 200 && inspect.body.includes('Edited Test'));
   check('inspector forbids credential-returning auth endpoints', (await sync.inspect('/api/v1/auth/verifyOtp')).status === 400);
   for (const url of ['http://api.allen-live.in/x', 'https://api.allen-live.in.evil/x', 'https://allen.in@evil.test/x', 'https://allen.in:444/x', 'file:///etc/passwd']) check('allowlist rejects ' + url, !sync.isAllowedUrl(url));
-  check('required platform headers go to every upstream call', seen.every(s => s.headers['x-client-type'] === 'android' && s.headers['x-device-type'] === 'android' && s.headers['x-device-id']));
+  check('required ALLEN platform headers go to every upstream call', seen.every(s => s.headers['x-client-type'] === 'android' && s.headers['x-device-type'] === 'android' && s.headers['x-device-id'] && s.headers['x-client-id'] === '1' && s.headers['x-client-app-version-code'] === '258' && s.headers['x-locale'] === 'en'));
   const java = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/allenc/study/Db.java'), 'utf8');
   check('Android backups exclude both raw and native client-prefixed ALLEN keys', java.includes('!key.startsWith("allen.auth.")') && java.includes('!key.startsWith("client.allen.auth.")'));
   const bridge = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/allenc/study/Bridge.java'), 'utf8');
