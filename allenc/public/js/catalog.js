@@ -624,8 +624,12 @@
       return copy;
     };
     const noRank = s => ({ ...s, rank: 0, total: 0, percentile: '', ...(s.ranks ? { ranks: [] } : {}) });
+    const nowDate = new Date();
+    const todayIso = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
     doc.testsCatalog = doc.testsCatalog.filter(t => t.visible).map(t => {
       const s = cleanForStudent(t);
+      // Never leave an unedited past-dated synced test stuck under Upcoming.
+      if (t.sourceId && !t.localEdited && s.status === 'upcoming' && s.date && s.date < todayIso) s.status = 'attempted';
       if (s.status !== 'attempted' || s.resultsOut === false) return { ...s, score: 0, classAvg: 0, accuracy: 0, summary: { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 0 }, ranks: [], subjects: [], leaderboard: [] };
       return s.rankStatus === 'published' ? s : { ...s, ranks: s.ranks.map(r => ({ label: r.label, rank: 0, total: 0, percentile: '' })), subjects: s.subjects.map(noRank), leaderboard: [] };
     });

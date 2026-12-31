@@ -245,7 +245,7 @@ const flips = (frames) => frames.reduce((n, f, i) => n + (i && f.compact !== fra
       await shot(`10-allie-switch-${String(at).padStart(3, '0')}ms`, { x: 0, y: 0, width: 390, height: 300 });
       await page.evaluate(() => { for (const a of document.getAnimations()) a.play(); }); await page.waitForTimeout(500);
     }
-    check(T('switching to Allie leaves no line at the top: the sky stays put while the content rises'), sky.every((f) => f.top === 0 && f.opacity === '1' && f.transform === 'none' && f.rising === 'pageTab'), sky);
+    check(T('switching to Allie loads sky and content together with zero top gap'), sky.every((f) => f.top === 0 && f.opacity === '1' && f.transform === 'none'), sky);
     await shot('11-allie-top', { x: 0, y: 0, width: 390, height: 300 });
     await context.close();
   }

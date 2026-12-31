@@ -8,7 +8,7 @@
    page there showed a line of canvas above the sky for a moment (and a seam against the
    phone's status bar), so on her tab the sky holds still and only what stands on it rises in. */
 :root[data-page=doubts] .page.anim-tab {animation:none}
-:root[data-page=doubts] .page.anim-tab > :not(.allie-home),.page.anim-tab .allie-home > * {animation:pageTab .18s ease-out}
+:root[data-page=doubts] .page.anim-tab > :not(.allie-home) {animation:pageTab .18s ease-out}
 @keyframes pagePush {from {transform:translateX(38%);opacity:.3}}
 @keyframes pagePop {from {transform:translateX(-24%);opacity:.3}}
 @keyframes pageTab {from {transform:translateY(.6rem);opacity:0}}

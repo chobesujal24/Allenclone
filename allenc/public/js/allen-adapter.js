@@ -48,15 +48,25 @@
     }
     const d = new Date(s); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
   };
+  function isContainer(obj, type) {
+    if (!plain(obj)) return false;
+    const hasChildList = o => plain(o) && ['cards', 'list', 'widgets', 'items', 'sections', 'tabs', 'rows', 'classes', 'slots'].some(k => Array.isArray(o[k]) && o[k].length > 0);
+    if (hasChildList(obj) || hasChildList(obj.data)) return true;
+    return /carousel|calendar|container|section|widget|list|group/.test(type);
+  }
   function looksLike(obj, kind) {
     if (!plain(obj)) return false;
     const type = String(obj.type || obj.widget_type || obj.widgetType || obj.card_type || '').toLowerCase();
+    if (kind !== 'chapters' && isContainer(obj, type)) return false;
     if (kind === 'tests') {
       return Boolean(scalar(obj, ['testId', 'examId', 'assessmentId'])) || /test_option|result_available|not_attempted|evaluation_pending|student_test/.test(type);
     }
     if (kind === 'schedule') {
-      return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId'])) || /schedule_card|offline_batch_schedule|online_batch_schedule|live_class|activity_schedule|scheduled_data/.test(type)
-        || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName', 'scheduleStatus', 'cardState']) || plain(obj.slot)));
+      const sub = scalar(obj, ['subtitle', 'subText', 'time']);
+      const hasTimeText = /\b(?:starts?\s+)?\d{1,2}:\d{2}\s*(?:am|pm)?\b/i.test(sub);
+      return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId']))
+        || /offline_batch|online_batch|live_class|scheduled_class|activity_schedule_item|scheduled_data/.test(type)
+        || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(hasTimeText || pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName', 'scheduleStatus', 'cardState']) || plain(obj.slot)));
     }
     if (kind === 'notices') {
       return /notice|announcement|banner_notice|alert/.test(type) && Boolean(scalar(obj, ['title', 'subject']));
@@ -99,7 +109,7 @@
         return;
       }
       if (!plain(obj)) return;
-      const nextHint = (kind === 'schedule' && (Array.isArray(obj.cards) || Array.isArray(obj.slots) || Array.isArray(obj.classes)) ? dayHintOf(obj) : '') || dayHint;
+      const nextHint = (kind === 'schedule' && (Array.isArray(obj.cards) || Array.isArray(obj.slots) || Array.isArray(obj.classes) || Array.isArray(obj.data?.cards)) ? (dayHintOf(obj) || dayHintOf(obj.data)) : '') || dayHint;
       if (looksLike(obj, kind)) { push(obj, nextHint); return; }
       const consumed = new Set();
       for (const [k, v] of Object.entries(obj)) {
@@ -122,7 +132,7 @@
       if (depth > 11 || !obj) return;
       if (Array.isArray(obj)) { obj.forEach(x => walk(x, depth + 1)); return; }
       if (!plain(obj)) return;
-      for (const k of ['page_url', 'pageUrl', 'url', 'route', 'deeplink', 'deep_link', 'path']) {
+      for (const k of ['page_url', 'pageUrl', 'url', 'route', 'deeplink', 'deep_link', 'path', 'target', 'link']) {
         const v = obj[k];
         if (typeof v !== 'string') continue;
         const cleaned = v.trim().replace(/^allen:\/\/[^/]*/i, '').replace(/^https?:\/\/allen\.in/i, '').split('?')[0];
@@ -245,8 +255,13 @@
     const d = parseTimeDate(start, slotText);
     const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || (title && d ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
     if (!sourceId || !title || !d) return null;
-    const modeText = scalar(raw, ['mode', 'type', 'widgetType', 'state', 'venue']).toLowerCase();
-    return { sourceId, title, scheduledAt: d.toISOString(), faculty: scalar(raw, ['faculty', 'facultyName', 'teacherName', 'subtitle', 'subText']), durationMin: num(raw, ['durationMin', 'duration']) || 60, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject: inferSubject(raw, title) };
+    const modeText = `${scalar(raw, ['mode', 'type', 'widgetType', 'state', 'venue'])} ${title}`.toLowerCase();
+    const subject = inferSubject(raw, title);
+    const artBySubject = { Physics: '/assets/art/physics-track.webp', Maths: '/assets/art/maths-graph.webp', Chemistry: '/assets/art/chemistry-atom.webp' };
+    const facRaw = scalar(raw, ['faculty', 'facultyName', 'teacherName']);
+    const subFallback = scalar(raw, ['subtitle', 'subText']);
+    const faculty = facRaw || (/^starts?\s+\d/i.test(subFallback) ? '' : subFallback);
+    return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || 90, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
   }
   function redact(value, depth = 0) {
     if (depth > 12) return '[truncated]';

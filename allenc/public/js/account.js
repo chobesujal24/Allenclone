@@ -79,6 +79,7 @@
           if (done.confirm) { form.waiting = form.email.trim(); return gate(); }
         }
         put('allenc.signedOut', '');
+        window.AllenSync?.hydrateFromCloud?.();
         await app.boot();
         if (done.unclaimed) return unclaimed();
         offerSetup();
