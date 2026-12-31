@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {chromium} = require('playwright');
 const root = path.resolve(__dirname,'..');
-const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.6-debug.apk'));
+const apk = path.resolve(process.argv[2] || path.join(root,'apk','ALLEN-1.7-debug.apk'));
 const out = process.env.SCREEN_DIR || path.join(root,'..','screenshots','apk');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'apk-ui-'));
 const db = new DatabaseSync(path.join(temp,'allenc.db'));
@@ -35,7 +35,7 @@ function transact(cmd, args) {
       case 'hasAdminPassword':return password?'1':'0';
       case 'setAdminPassword':password=sql;db.prepare("INSERT OR REPLACE INTO admin (id,salt,hash) VALUES (1,'test','test')").run();break;
       case 'checkAdminPassword':return password && password===sql?'1':'0';
-      case 'appInfo':return JSON.stringify({versionName:'1.6.0',versionCode:8});
+      case 'appInfo':return JSON.stringify({versionName:'1.7.2',versionCode:11});
       case 'dbInfo':return JSON.stringify({file:'allenc.db',sizeBytes:4096});
       case 'exportBackup':return JSON.stringify({ok:true,path:'/storage/emulated/0/Android/data/com.allenc.study/files/allen-backup.json'});
       case 'saveUpload':return JSON.stringify({ok:true,url:'/uploads/apk-test.mp3',size:16});

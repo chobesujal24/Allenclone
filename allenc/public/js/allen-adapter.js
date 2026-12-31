@@ -52,7 +52,7 @@
       tests: ['tests', 'testList', 'studentTests', 'assessments', 'exams', 'results', 'practiceTests', 'testOptions', 'completedTests', 'upcomingTests', 'missedTests'],
       schedule: ['classes', 'lectures', 'meetings', 'sessions', 'events', 'schedule', 'scheduleCards', 'liveClasses', 'slots'],
       notices: ['messages', 'notices', 'announcements', 'inbox', 'notifications'],
-      chapters: ['chapters', 'subjects', 'subjectList', 'subjectTabs', 'tabs', 'library', 'topics', 'playlists', 'courses', 'continueStudying'],
+      chapters: ['chapters', 'subjects', 'subjectEntries', 'subjectList', 'subjectTabs', 'tabs', 'library', 'topics', 'playlists', 'courses', 'continueStudying'],
     }[kind] || [];
     const wanted = new Set(names.map(key));
     const out = [], seen = new Set();
@@ -61,19 +61,22 @@
       if (depth > 11 || !obj) return;
       if (Array.isArray(obj)) {
         for (const item of obj) {
-          if (looksLike(item, kind)) push(item);
+          if (looksLike(item, kind)) { push(item); continue; }
           if (plain(item) || Array.isArray(item)) walk(item, depth + 1);
         }
         return;
       }
       if (!plain(obj)) return;
-      if (looksLike(obj, kind)) push(obj);
+      if (looksLike(obj, kind)) { push(obj); return; }
+      const consumed = new Set();
       for (const [k, v] of Object.entries(obj)) {
         if (Array.isArray(v) && wanted.has(key(k))) {
+          consumed.add(k);
           for (const item of v) { if (plain(item)) push(item); }
         }
       }
       for (const [k, v] of Object.entries(obj)) {
+        if (consumed.has(k)) continue;
         if (plain(v) || Array.isArray(v)) walk(v, depth + 1);
       }
     }

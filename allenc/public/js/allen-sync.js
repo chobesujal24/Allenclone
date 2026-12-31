@@ -16,7 +16,6 @@
       PAGE_ASYNC,
     ],
     notices: [
-      { method: 'GET', path: '/api/v1/user/profile' },
       PAGE_HOME,
     ],
     chapters: [
@@ -199,6 +198,14 @@
             if (group === 'notices' && !/notice|announc|notif/i.test(pageUrl)) continue;
             const child = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: pageUrl, page_number: 1 }, label: `POST /api/v1/pages/getPage (${pageUrl})` };
             if (!visited.has(specKey(child))) { queue.push(child); discovered++; }
+          }
+        }
+        const pg = body?.pagination_data || body?.data?.pagination_data || body?.paginationData;
+        if (spec.path === '/api/v1/pages/getPage' && pg?.has_next_page === true) {
+          const nextPage = (Number(pg.current_page ?? spec.body?.page_number) || 1) + 1;
+          if (nextPage <= 4) {
+            const pageSpec = { method: 'POST', path: spec.path, body: { ...(spec.body || {}), page_number: nextPage }, label: `POST /api/v1/pages/getPage (${spec.body?.page_url || '/home'} #${nextPage})` };
+            if (!visited.has(specKey(pageSpec))) queue.push(pageSpec);
           }
         }
         // Follow pagination only when the response provides the actual URL. Never invent
