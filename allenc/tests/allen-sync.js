@@ -86,13 +86,22 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
     if (req.url.endsWith('/authenticate/refresh')) return req.headers['x-refresh-token'] === 'refresh-1' ? send(200, { data: { accessToken: 'token-2', refreshToken: 'refresh-2' } }) : send(401, {});
     if (req.url === '/needs-refresh') return send(req.headers['x-access-token'] === 'token-2' ? 200 : 401, { data: [] });
     if (req.headers['x-access-token'] === 'bad') return send(401, { message: 'Bad token' });
-    if (req.url === '/api/v1/tests/') return send(200, { data: { tests: [
+    if (req.url === '/api/v1/user/profile') return send(200, { data: { id: 'u1', first_name: 'Student' } });
+    if (req.url === '/api/v1/tests/student-tests:byCompletionStatus') return send(200, { data: { tests: [
       { testId: 'T-1', title: 'Edited Test', date: '2027-01-01', marks: 50, maxMarks: 100, status: 'completed', rank: 4, totalStudents: 6, percentile: 50, scoreDistribution: distribution },
       { testId: 'T-2', title: 'New Test', date: '2027-02-01', marks: 70, maxMarks: 100, status: 'completed', rank: 2, totalStudents: 6, percentile: 83.3 },
     ] } });
-    if (req.url === '/api/v1/cal/') return send(200, { payload: { classes: [{ meetingId: 'M1', title: 'Physics live', subjectName: 'Physics', startTime: '2027-02-01T08:00:00Z', faculty: 'Faculty name' }] }, links: { next: '/api/v1/cal/next' } });
+    if (req.url === '/api/v1/pages/getPage' && req.method === 'POST') return send(200, {
+      page_data: {
+        tabs: [{ url: '/schedule-planner' }],
+        widgets: [
+          { widget_type: 'offline_batch_schedule_card', data: { meetingId: 'M1', title: 'Physics live', subjectName: 'Physics', startTime: '2027-02-01T08:00:00Z', faculty: 'Faculty name' } },
+          { widget_type: 'notice_banner', data: { title: 'Notice', body: 'Read this' } },
+        ],
+      },
+      links: { next: '/api/v1/cal/next' },
+    });
     if (req.url === '/api/v1/active-learning/library') return send(200, { data: { subjects: [{ name: 'Physics', chapters: [{ id: 'c1', title: 'Kinematics' }] }] } });
-    if (req.url === '/inbox/v2/getMessages') return send(200, { messages: [{ title: 'Notice', body: 'Read this' }] });
     return send(200, { data: [] });
   });
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
@@ -148,12 +157,13 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   check('schedule subject mapping is explicit', library.lectures[0]?.subjectId === 'physics');
   check('chapters are really imported, not just inspected', library.chapters[0]?.title === 'Kinematics');
   check('notices import normally', library.announcements[0]?.title === 'Notice');
-  check('runtime coverage contains every configured endpoint', imported.coverage.length >= 10 && imported.coverage.every(c => c.status === 200));
+  check('runtime coverage contains every configured endpoint and uses POST for getPage', imported.coverage.length >= 9 && imported.coverage.every(c => c.status === 200) && seen.some(c => c.path === '/api/v1/pages/getPage' && c.method === 'POST' && c.body.page_url === '/home'));
   check('pagination follows the URL supplied by the API rather than guessing', seen.some(c => c.path === '/api/v1/cal/next'));
   check('successful local changes invoke Supabase synchronization', librarySyncs > 0);
   check('automatic run is throttled after a manual run', (await sync.auto('open')).reason === 'cooldown');
-  const inspect = await sync.inspect('/api/v1/tests/');
-  check('data inspector returns an inspectable response', inspect.status === 200 && inspect.body.includes('Edited Test'));
+  const inspect = await sync.inspect('/api/v1/tests/student-tests:byCompletionStatus');
+  const inspectPost = await sync.inspect('/api/v1/pages/getPage', { method: 'POST', body: '{"page_url":"/home","page_number":1}' });
+  check('data inspector returns inspectable GET and POST responses', inspect.status === 200 && inspect.body.includes('Edited Test') && inspectPost.status === 200 && inspectPost.body.includes('Physics live'));
   check('inspector forbids credential-returning auth endpoints', (await sync.inspect('/api/v1/auth/verifyOtp')).status === 400);
   for (const url of ['http://api.allen-live.in/x', 'https://api.allen-live.in.evil/x', 'https://allen.in@evil.test/x', 'https://allen.in:444/x', 'file:///etc/passwd']) check('allowlist rejects ' + url, !sync.isAllowedUrl(url));
   check('required ALLEN platform headers go to every upstream call', seen.every(s => s.headers['x-client-type'] === 'android' && s.headers['x-device-type'] === 'android' && s.headers['x-device-id'] && s.headers['x-client-id'] === '1' && s.headers['x-client-app-version-code'] === '258' && s.headers['x-locale'] === 'en'));

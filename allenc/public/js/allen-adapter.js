@@ -28,29 +28,78 @@
     if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
     const d = new Date(v); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
   };
+  function looksLike(obj, kind) {
+    if (!plain(obj)) return false;
+    const type = String(obj.type || obj.widget_type || obj.widgetType || obj.card_type || '').toLowerCase();
+    if (kind === 'tests') {
+      return Boolean(scalar(obj, ['testId', 'examId', 'assessmentId'])) || /test_option|result_available|not_attempted|evaluation_pending|student_test/.test(type);
+    }
+    if (kind === 'schedule') {
+      return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId'])) || /schedule_card|offline_batch_schedule|online_batch_schedule|live_class|activity_schedule/.test(type)
+        || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName'])));
+    }
+    if (kind === 'notices') {
+      return /notice|announcement|banner_notice|alert/.test(type) && Boolean(scalar(obj, ['title', 'subject']));
+    }
+    if (kind === 'chapters') {
+      return Boolean(scalar(obj, ['chapterName', 'chapterId'])) || /continue_studying|subject_tab|chapter/.test(type)
+        || (Boolean(scalar(obj, ['subjectName', 'name', 'title'])) && (Array.isArray(obj.chapters) || Array.isArray(obj.topics) || Array.isArray(obj.playlists)));
+    }
+    return false;
+  }
   function rows(body, kind) {
     const names = {
-      tests: ['tests', 'testList', 'assessments', 'exams', 'results', 'practiceTests'],
-      schedule: ['classes', 'lectures', 'meetings', 'sessions', 'events', 'schedule'],
-      notices: ['messages', 'notices', 'announcements', 'inbox'],
-      chapters: ['chapters', 'subjects', 'subjectTabs', 'library', 'topics'],
+      tests: ['tests', 'testList', 'studentTests', 'assessments', 'exams', 'results', 'practiceTests', 'testOptions', 'completedTests', 'upcomingTests', 'missedTests'],
+      schedule: ['classes', 'lectures', 'meetings', 'sessions', 'events', 'schedule', 'scheduleCards', 'liveClasses', 'slots'],
+      notices: ['messages', 'notices', 'announcements', 'inbox', 'notifications'],
+      chapters: ['chapters', 'subjects', 'subjectEntries', 'subjectList', 'subjectTabs', 'tabs', 'library', 'topics', 'playlists', 'courses', 'continueStudying'],
     }[kind] || [];
-    const out = [];
+    const wanted = new Set(names.map(key));
+    const out = [], seen = new Set();
+    const push = item => { if (plain(item) && !seen.has(item)) { seen.add(item); out.push(item); } };
     function walk(obj, depth = 0) {
-      if (depth > 7 || !obj) return;
-      if (Array.isArray(obj)) { out.push(...obj.filter(plain)); return; }
-      if (!plain(obj)) return;
-      let found = false;
-      for (const [k, v] of Object.entries(obj)) {
-        if (names.map(key).includes(key(k)) && Array.isArray(v)) { out.push(...v.filter(plain)); found = true; }
+      if (depth > 11 || !obj) return;
+      if (Array.isArray(obj)) {
+        for (const item of obj) {
+          if (looksLike(item, kind)) { push(item); continue; }
+          if (plain(item) || Array.isArray(item)) walk(item, depth + 1);
+        }
+        return;
       }
-      if (found) return;
+      if (!plain(obj)) return;
+      if (looksLike(obj, kind)) { push(obj); return; }
+      const consumed = new Set();
       for (const [k, v] of Object.entries(obj)) {
-        if (['data', 'payload', 'response', 'content', 'items', 'rows', 'page', 'sections'].includes(k) || plain(v)) walk(v, depth + 1);
+        if (Array.isArray(v) && wanted.has(key(k))) {
+          consumed.add(k);
+          for (const item of v) { if (plain(item)) push(item); }
+        }
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        if (consumed.has(k)) continue;
+        if (plain(v) || Array.isArray(v)) walk(v, depth + 1);
       }
     }
     walk(body);
     return out;
+  }
+  function discoverPageUrls(body) {
+    const urls = new Set();
+    function walk(obj, depth = 0) {
+      if (depth > 11 || !obj) return;
+      if (Array.isArray(obj)) { obj.forEach(x => walk(x, depth + 1)); return; }
+      if (!plain(obj)) return;
+      for (const k of ['page_url', 'pageUrl', 'url', 'route']) {
+        const v = obj[k];
+        if (typeof v === 'string' && /^\/[a-z0-9_/-]{2,80}$/i.test(v.trim())) {
+          const p = v.trim();
+          if (/test|sched|plan|study|cal|class|notice|learn|home/i.test(p) && !/^\/(api|v1|assets|doubts|download)/i.test(p)) urls.add(p);
+        }
+      }
+      for (const v of Object.values(obj)) { if (plain(v) || Array.isArray(v)) walk(v, depth + 1); }
+    }
+    walk(body);
+    return [...urls];
   }
   function ranks(raw) {
     const listed = arr(pick(raw, ['ranks', 'rankCards'])).map((r, i) => ({
@@ -89,9 +138,10 @@
     const sourceId = scalar(raw, ['testId', 'examId', 'assessmentId', 'id', '_id']);
     const title = scalar(raw, ['testName', 'title', 'name', 'examName']);
     if (!title || !sourceId) return null;
-    const score = num(raw, ['score', 'marks', 'obtainedMarks', 'totalScore']);
-    const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime']));
-    const state = scalar(raw, ['status', 'state', 'testStatus']).toLowerCase();
+    const score = num(raw, ['score', 'marks', 'obtainedMarks', 'totalScore', 'proficiencyScore']);
+    const labelDates = Array.isArray(raw.labels) ? raw.labels.map(x => typeof x === 'string' ? x : scalar(x, ['text', 'label', 'title'])).find(Boolean) : '';
+    const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime'])) || day(labelDates);
+    const state = scalar(raw, ['status', 'state', 'testStatus', 'testState']).toLowerCase();
     const resultFlag = pick(raw, ['resultsOut', 'resultPublished']);
     const published = resultFlag === true || /publish|declared|result_out/i.test(scalar(raw, ['resultStatus']));
     const status = /missed|absent/.test(state) ? 'missed' : (/upcoming|scheduled|future/.test(state) || (resultFlag === false && !/complete|attempt|done|submitted/.test(state))) && !published ? 'upcoming' : score !== null || published || /complete|attempt|done|submitted/.test(state) ? 'attempted' : 'upcoming';
@@ -116,12 +166,13 @@
     return out;
   }
   function lecture(raw) {
-    const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']);
     const title = scalar(raw, ['title', 'topic', 'meetingTitle', 'lectureName', 'name']);
     const start = pick(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']);
     const d = new Date(typeof start === 'number' && start < 1e12 ? start * 1000 : start);
+    const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || (title && Number.isFinite(d.getTime()) ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
     if (!sourceId || !title || !start || !Number.isFinite(d.getTime())) return null;
-    return { sourceId, title, scheduledAt: d.toISOString(), faculty: scalar(raw, ['faculty', 'facultyName', 'teacherName']), durationMin: num(raw, ['durationMin', 'duration']) || 60, classType: /live|online/.test(scalar(raw, ['mode', 'type']).toLowerCase()) ? 'live' : 'offline', subject: scalar(raw, ['subjectName', 'subject']) };
+    const modeText = scalar(raw, ['mode', 'type', 'widgetType', 'state', 'venue']).toLowerCase();
+    return { sourceId, title, scheduledAt: d.toISOString(), faculty: scalar(raw, ['faculty', 'facultyName', 'teacherName', 'subtitle', 'subText']), durationMin: num(raw, ['durationMin', 'duration']) || 60, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject: scalar(raw, ['subjectName', 'subject', 'label']) };
   }
   function redact(value, depth = 0) {
     if (depth > 12) return '[truncated]';
@@ -129,5 +180,5 @@
     if (!plain(value)) return value;
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, /token|password|authorization|cookie|otp|secret|session.?id/i.test(k) ? '[redacted]' : redact(v, depth + 1)]));
   }
-  return { pick, scalar, num, rows, ranks, test, lecture, evidence, norm, redact, day };
+  return { pick, scalar, num, rows, discoverPageUrls, ranks, test, lecture, evidence, norm, redact, day };
 });
