@@ -308,10 +308,85 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   const liveUrls = A.discoverPageUrls(liveScheduleTab);
   check('live SCHEDULE_TAB parses all 3 offline classes with exact UUIDs, 2 Jan dates, subjects and clean faculty', liveLecs.length === 3 && liveLecs[0].sourceId === '427740f1-6dcb-4083-b1ab-a3563aa17283' && liveLecs[0].subject === 'Maths' && new Date(liveLecs[0].scheduledAt).toISOString() === '2027-01-02T02:30:00.000Z' && liveLecs[0].faculty === '' && liveLecs[1].subject === 'Chemistry' && liveLecs[2].subject === 'Physics', liveLecs);
   check('discoverPageUrls finds /calendar via uri and skips /preclassdetail', liveUrls.includes('/calendar') && !liveUrls.includes('/preclassdetail'), liveUrls);
+  // Verbatim live student-tests:byCompletionStatus (is_missed_test + CUMULATED + /syllabus FETCH URI).
+  const liveTestList = {
+    status: 200,
+    data: {
+      cards: [
+        { test_id: 'test_TXLI9x0hCYDQ', title: 'MINOR TEST', status: 'FINAL_RESULT_GENERATED', label: 'Results are out', is_missed_test: true, labels: [{ text: '27 Dec' }, { text: '180 Min' }, { text: 'Offline' }], link_cta: { action: { type: 'FETCH', data: { uri: '/tests/test_TXLI9x0hCYDQ/syllabus', method: 'POST' } } } },
+        { test_id: 'test_2fYHlbkoO1PO', title: 'MINOR TEST', status: 'FINAL_RESULT_GENERATED', label: 'Results are out', labels: [{ text: '30 Nov' }, { text: '180 Min' }, { text: 'Offline' }], link_cta: { action: { type: 'FETCH', data: { uri: '/tests/test_2fYHlbkoO1PO/syllabus', method: 'POST' } } } },
+        { test_id: 'test_x8qrA3FvuN0P', title: 'MINOR TEST', status: 'CUMULATED', label: 'Results are out', labels: [{ text: '1 Nov' }, { text: '180 Min' }, { text: 'Offline' }] },
+      ],
+    },
+  };
+  const parsedLiveTests = withClock(DEC31, () => A.rows(liveTestList, 'tests').map(A.test).filter(Boolean));
+  check('is_missed_test overrides FINAL_RESULT_GENERATED, CUMULATED is attempted, and /syllabus URIs are never fed to getPage',
+    parsedLiveTests.length === 3 && parsedLiveTests[0].status === 'missed' && parsedLiveTests[1].status === 'attempted' && parsedLiveTests[2].status === 'attempted' && !A.discoverPageUrls(liveTestList).some(u => /\/syllabus$/i.test(u)),
+    parsedLiveTests.map(t => [t.sourceId, t.status, t.date]));
+  // Verbatim live result-insights payload (marks_info, ranks, class_average, QuestionReport, SubjectReport, TopicReport).
+  const liveInsights = {
+    status: 200,
+    data: {
+      test_mode: 'OFFLINE', test_status: 'FINAL_RESULT_GENERATED',
+      student_result_info: {
+        test_id: 'test_2fYHlbkoO1PO', test_name: 'MINOR TEST', test_date: '30th Nov,2026', test_taking_mode: 'Offline',
+        student_result: {
+          marks_info: { scored: 2, total: 300, difference: 0 },
+          ranks: [
+            { rank_type: 'Test Rank', student_rank: 212, total_student: 219, percentile: '3.65 Percentile' },
+            { rank_type: 'Batch Rank', student_rank: 57, total_student: 60, percentile: '6.67 percentile' },
+          ],
+          class_average: '40',
+        },
+      },
+      tabs: [
+        { title: 'Overview', type: 'LIST', data: [{ type: 'QuestionReport', data: { heading: { title: 'Marks Summary', sub_title: 'You’ve answered 9% questions correctly' }, list: [{ heading: 'Correct', sub_heading: '7', text: '+28' }, { heading: 'Incorrect', sub_heading: '26', text: '-26' }, { heading: 'Unattempted', sub_heading: '42' }] } }] },
+        { title: 'Subjects', type: 'CAROUSEL', data: [{ type: 'SubjectReport', data: [
+          { title: 'MATHS', student_result: { marks_info: { scored: 1, total: 100 }, ranks: [{ rank_type: 'Test Rank', student_rank: 183, total_student: 219, percentile: '16.89 Percentile' }], class_average: '14' }, question_report: { heading: { sub_title: 'You’ve answered 8% questions correctly' }, list: [{ heading: 'Correct', sub_heading: '2', text: '+8.00' }, { heading: 'Incorrect', sub_heading: '7', text: '-7.00' }, { heading: 'Unattempted', sub_heading: '16' }] } },
+          { title: 'CHEMISTRY', student_result: { marks_info: { scored: -8, total: 100 }, ranks: [{ rank_type: 'Test Rank', student_rank: 215, total_student: 219, percentile: '2.28 Percentile' }], class_average: '15' }, question_report: { heading: { sub_title: 'You’ve answered 4% questions correctly' }, list: [{ heading: 'Correct', sub_heading: '1', text: '+4.00' }, { heading: 'Incorrect', sub_heading: '12', text: '-12.00' }, { heading: 'Unattempted', sub_heading: '12' }] } },
+        ] }] },
+        { title: 'Chapters', type: 'CAROUSEL', data: [{ type: 'TopicReport', data: [{ title: 'MATHS', topic_list: { topics: [{ title: 'Permutations And Combinations', topic_info: { total_marks: 28, scored_marks: 2, correct_question: 1, incorrect_question: 2, unattempted_question: 4 }, sub_topics: [{ title: 'Problems On Alike Objects' }] }] } }] }] },
+      ],
+    },
+  };
+  const richTest = A.test(liveInsights);
+  check('live result-insights parses marks, negative subject score, ranks, classAvg, accuracy, summary, chapters & syllabus',
+    richTest && richTest.score === 2 && richTest.maxScore === 300 && richTest.classAvg === 40 && richTest.accuracy === 9 && richTest.summary?.correct === 7 && richTest.summary?.incorrectMarks === -26
+    && richTest.ranks.length === 2 && richTest.ranks[0].rank === 212 && richTest.ranks[0].percentile === '3.65'
+    && richTest.subjects.length === 2 && richTest.subjects[1].score === -8 && richTest.subjects[0].lowTopics?.[0]?.name === 'Permutations And Combinations'
+    && /Permutations And Combinations/.test(richTest.syllabus || ''),
+    richTest);
+  // Verbatim live SCHEDULE_CALENDAR spanning Dec 28, 2026 -> Jan 2, 2027 ("January, 2027", selected="1").
+  const liveCalendar = {
+    status: 200,
+    data: {
+      page_content: {
+        widgets: [{
+          type: 'SCHEDULE_CALENDAR',
+          data: {
+            title: 'January, 2027',
+            list: [
+              { title: '28', subtitle: 'M', selected: false, cards: [{ card_state: 'OFFLINE_SCHEDULED', cta: { action: { data: { query: { meeting_id: 'fdce7432-1a23-4a08-8da5-bef7b3fa4b7a' }, uri: '/preclassdetail' } } }, label: 'Physics Lecture', slot: { text: '08:00 AM - 09:30 AM' }, title: 'OFFLINE PHYSICS CLASS' }] },
+              { title: '29', subtitle: 'T', selected: false, cards: [] },
+              { title: '30', subtitle: 'W', selected: false, cards: [] },
+              { title: '31', subtitle: 'T', selected: false, cards: [] },
+              { title: '1', subtitle: 'F', selected: true, cards: [] },
+              { title: '2', subtitle: 'S', selected: false, cards: [{ card_state: 'OFFLINE_SCHEDULED', cta: { action: { data: { query: { meeting_id: '427740f1-6dcb-4083-b1ab-a3563aa17283' }, uri: '/preclassdetail' } } }, label: 'Maths Lecture', slot: { text: '08:00 AM - 09:30 AM' }, title: 'OFFLINE MATH CLASS' }] },
+            ],
+          },
+        }],
+      },
+    },
+  };
+  const calLecs = inTimeZone('Asia/Kolkata', () => A.rows(liveCalendar, 'schedule').map(A.lecture).filter(Boolean));
+  check('live SCHEDULE_CALENDAR resolves Dec 28 2026 & Jan 2 2027 across year boundary with 90m slot duration',
+    calLecs.length === 2 && calLecs[0].scheduledAt === '2026-12-28T02:30:00.000Z' && calLecs[0].durationMin === 90 && calLecs[0].subject === 'Physics'
+    && calLecs[1].scheduledAt === '2027-01-02T02:30:00.000Z' && calLecs[1].sourceId === '427740f1-6dcb-4083-b1ab-a3563aa17283' && calLecs[1].subject === 'Maths',
+    calLecs);
   const dead = ['/api/v1/tests/', '/api/v1/cal/', '/api/v1/meetings/', '/v1/sessions/', '/inbox/v2/getMessages', '/v1/study-plan/subject/listing', '/lmm-bff/api/v1/self-study/subject-tabs'];
   const configured = Object.values(sync.ENDPOINTS).flat().map(e => typeof e === 'string' ? e : e.path);
   check('default sync never calls the dead 404/405/504/400 endpoints', configured.every(p => !dead.some(d => p === d || p.split('?')[0] === d || p.startsWith(d.replace(/\/$/, '') + '?'))) && !configured.some(p => /inbox|study-plan|self-study|\/meetings|\/cal\/?$|^\/v1\/sessions/.test(p)));
-  check('schedule sync fetches /home, /explore and /async-home-1 via POST getPage', ['/home', '/explore', '/async-home-1'].every(u => sync.ENDPOINTS.schedule.some(e => e.method === 'POST' && e.path === '/api/v1/pages/getPage' && e.body.page_url === u)));
+  check('schedule sync fetches /home, /explore, /calendar and /async-home-1 via POST getPage', ['/home', '/explore', '/calendar', '/async-home-1'].every(u => sync.ENDPOINTS.schedule.some(e => e.method === 'POST' && e.path === '/api/v1/pages/getPage' && e.body.page_url === u)));
   check('attempted tests without inline marks ask /result-insights?attempt=0', seen.some(c => /^\/api\/v1\/tests\/[^/]+\/result-insights$/.test(c.path) && c.query === '?attempt=0') || fs.readFileSync(path.join(ROOT, 'public/js/allen-sync.js'), 'utf8').includes('/result-insights?attempt=0'));
   // 3-way Supabase merge keeps lecture edit-locks (allenMarks) whichever side edited.
   const syncedMark = { allenMarks: { lectures: { L1: { localEdited: false, sourceId: 'S1' } } } }, editedMark = { allenMarks: { lectures: { L1: { localEdited: true, sourceId: 'S1' } } } };

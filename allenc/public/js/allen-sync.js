@@ -5,6 +5,7 @@
   const BASE = 'https://api.allen-live.in';
   const PAGE_HOME = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/home', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/home)' };
   const PAGE_EXPLORE = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/explore', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/explore)' };
+  const PAGE_CALENDAR = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/calendar', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/calendar)' };
   const PAGE_TESTS = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/tests', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/tests)' };
   const PAGE_ASYNC = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/async-home-1', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/async-home-1)' };
   const ENDPOINTS = {
@@ -16,6 +17,7 @@
     schedule: [
       PAGE_HOME,
       PAGE_EXPLORE,
+      PAGE_CALENDAR,
       PAGE_ASYNC,
     ],
     notices: [
@@ -309,15 +311,26 @@
         for (let incoming of uniq(groups.tests.map(A.test))) {
           const hit = list.find(t => t.sourceId === incoming.sourceId || (A.norm(t.title) === A.norm(incoming.title) && incoming.date && t.date === incoming.date));
           if (hit?.localEdited) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
-          // A settled, unedited result stays as it is unless ALLEN has since published its ranks.
+          // Re-fetch unedited tests when ranks just appeared, full marks/subjects are still missing, or missed status changed.
+          const needsDetail = Boolean(hit && hit.status === 'attempted' && !hit.subjects?.length && !hit.ranks?.length);
+          const statusCorrected = Boolean(hit && incoming.status === 'missed' && hit.status !== 'missed');
           const newlyRanked = hit?.rankStatus === 'calculating' && incoming.ranks.length > 0;
-          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false && !newlyRanked) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
-          if (incoming.status === 'attempted' && incoming.score === undefined && incoming.sourceId && insightsTried < 10) {
+          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false && !newlyRanked && !needsDetail && !statusCorrected) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
+          if (incoming.status === 'attempted' && (incoming.score === undefined || !incoming.subjects?.length) && incoming.sourceId && insightsTried < 25) {
             insightsTried++;
             const det = await authorized('GET', `/api/v1/tests/${encodeURIComponent(incoming.sourceId)}/result-insights?attempt=0`); guard(ctx);
             if (!det.error && det.status >= 200 && det.status < 300) {
               const rich = A.test({ ...bodyOf(det), testId: incoming.sourceId, title: incoming.title, date: incoming.date || undefined });
-              if (rich) incoming = { ...incoming, ...rich, date: rich.date || incoming.date, durationMin: rich.durationMin || incoming.durationMin };
+              if (rich) {
+                incoming = {
+                  ...incoming, ...rich,
+                  date: rich.date || incoming.date,
+                  durationMin: incoming.durationMin || rich.durationMin,
+                  mode: rich.mode || incoming.mode,
+                  ranks: rich.ranks?.length ? rich.ranks : incoming.ranks,
+                  subjects: rich.subjects?.length ? rich.subjects : incoming.subjects,
+                };
+              }
             }
           }
           evidence[incoming.sourceId] = incoming.rankEvidence;

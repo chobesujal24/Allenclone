@@ -76,8 +76,8 @@ jobs:
           name: ALLEN-apk
           path: allenc/apk/ALLEN-1.7-*.apk
 
-      - name: Commit the APK to this branch
-        if: github.event_name == 'push'
+      - name: Commit the APK to main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           set -e
           git config user.name "github-actions[bot]"
