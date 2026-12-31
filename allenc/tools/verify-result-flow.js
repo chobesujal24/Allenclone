@@ -31,8 +31,8 @@ const freePort=()=>new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.
    await page.route('**/api/admin/allen/request',async route=>{
     const ask=route.request().postDataJSON();const endpoint=new URL(ask.url).pathname;const data=ask.body?JSON.parse(ask.body):{};calls.push({endpoint,body:data,headers:ask.headers});
     let status=200,body={data:[]},headers={};
-    if(endpoint.endsWith('sendOtp'))body={data:{transactionId:'browser-transaction'}};
-    if(endpoint.endsWith('verifyOtp')){if(data.otp!=='123456'){status=401;body={message:'Wrong OTP'}}else{headers={'x-access-token':'browser-access','x-refresh-token':'browser-refresh'};body={data:{sessionId:'browser-session'}}}}
+    if(endpoint.endsWith('sendOtp')){if(data.country_code==='91'&&data.persona_type==='STUDENT'&&data.otp_type==='SHARED_DEFAULT')body={data:{transaction_id:'browser-transaction'}};else{status=400;body={message:'Bad sendOtp payload'}}}
+    if(endpoint.endsWith('verifyOtp')){if(data.transaction_id!=='browser-transaction'||data.otp!==123456||data.otp_type!=='SHARED_DEFAULT'){status=401;body={message:'Wrong OTP'}}else{headers={'x-access-token':'browser-access','x-refresh-token':'browser-refresh'};body={data:{session_id:'browser-session'}}}}
     if(endpoint==='/api/v1/tests/')body={data:{tests:[{testId:'BROWSER-T1',title:'Browser API Test',date:'2027-03-05',status:'completed',score:40,maxMarks:100,rank:4,totalStudents:5,percentile:40,scoreDistribution:{total:5,complete:true,includesSelf:true,originalScore:40,buckets:[100,80,60,40,20].map(score=>({score,count:1}))}}]}};
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({status,headers,body:JSON.stringify(body)})});
    });
@@ -49,7 +49,7 @@ const freePort=()=>new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.
    await page.fill('#allen-otp','000000');await page.click('#allen-connect [type=submit]');await page.waitForTimeout(200);
    check(T('invalid OTP is shown in Admin without losing the transaction'),/Wrong OTP/.test(await page.innerText('.connection-error'))&&await page.locator('#allen-otp').count()===1);
    await page.fill('#allen-otp','123456');await page.click('#allen-connect [type=submit]');await page.waitForSelector('[data-connect=disconnect]');
-   check(T('valid OTP reaches verify endpoint and connects'),calls.some(c=>c.endpoint.endsWith('verifyOtp')&&c.body.otp==='123456'));
+   check(T('valid OTP reaches verify endpoint and connects'),calls.some(c=>c.endpoint.endsWith('verifyOtp')&&c.body.otp===123456&&c.body.transaction_id==='browser-transaction'&&c.body.otp_type==='SHARED_DEFAULT'));
    check(T('password and OTP never enter browser persistence'),await page.evaluate(()=>!Object.keys(localStorage).filter(k=>k.startsWith('allen.auth.')).some(k=>/123456|account-password/.test(localStorage[k]))));
    for(const group of ['schedule','notices','chapters'])await page.locator(`[data-group=${group}]`).uncheck();
    await page.click('[data-connect=run]');await page.waitForTimeout(900);
@@ -78,7 +78,7 @@ const freePort=()=>new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.
     const text=await page.innerText('#view');
     check(T(label+' has no sync/connection/lock indicators'),!/Synced|Syncing|Saved locally|Edited locally|Reconnect needed|ALLEN Sync|Protected from/i.test(text)&&await page.locator('[data-sync],.sync-row,.sync-chip').count()===0);
     check(T(label+' fits the viewport'),await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
-    if(label==='Result'){check(T('calculated rank is explicitly not an official reissued result'),/not an official/i.test(text));await shot('result')}
+    if(label==='Result'){check(T('student result stays clean with zero internal rank-note text'),!/not an official|cohort/i.test(text)&&await page.locator('.rank-context').count()===0);await shot('result')}
    }
    await page.evaluate(()=>{location.hash='#/home';document.getElementById('toast').textContent='';document.getElementById('toast').classList.remove('show')});await page.waitForTimeout(300);
    const cdp=await context.newCDPSession(page);await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:195,y:320}]});for(let i=1;i<=12;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:195,y:320+i*14}]});await page.waitForTimeout(16)}await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(1000);

@@ -499,8 +499,9 @@ final class Bridge {
                         ? new JSONObject() : new JSONObject(headersJson);
                 java.util.Iterator<String> keys = headers.keys();
                 while (keys.hasNext()) {
-                    String name = keys.next().replace("\r", "").replace("\n", "").trim();
-                    String value = headers.optString(name, "").replace("\r", "").replace("\n", "").trim();
+                    String rawKey = keys.next();
+                    String name = rawKey.replace("\r", "").replace("\n", "").trim();
+                    String value = headers.optString(rawKey, "").replace("\r", "").replace("\n", "").trim();
                     if (!name.isEmpty() && !value.isEmpty()
                             && !name.equalsIgnoreCase("host")
                             && !name.equalsIgnoreCase("content-length")
@@ -530,7 +531,7 @@ final class Bridge {
                     String key = entry.getKey();
                     if (key == null || entry.getValue() == null || entry.getValue().isEmpty()) continue;
                     String lower = key.toLowerCase(Locale.ROOT);
-                    if (lower.startsWith("x-") || lower.equals("sessionid") || lower.equals("content-type")) {
+                    if (lower.startsWith("x-") || lower.equals("sessionid") || lower.equals("session_id") || lower.equals("authorization") || lower.equals("content-type")) {
                         respHeaders.put(key, entry.getValue().get(0));
                     }
                 }
