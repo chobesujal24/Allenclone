@@ -10,7 +10,7 @@
     if (!plain(obj)) return undefined;
     const wanted = names.map(key), found = Object.keys(obj).find(k => wanted.includes(key(k)));
     if (found !== undefined && obj[found] !== null) return obj[found];
-    for (const group of ['test', 'result', 'assessment', 'details', 'report', 'metadata', 'data']) {
+    for (const group of ['test', 'result', 'assessment', 'details', 'report', 'metadata', 'data', 'student_result_info', 'student_result', 'marks_info']) {
       if (plain(obj[group])) { const v = pick(obj[group], names); if (v !== undefined) return v; }
     }
     return undefined;
@@ -47,7 +47,16 @@
     }
     return '';
   };
-  const num = (obj, names) => R.number(pick(obj, names));
+  const parseNum = v => {
+    const direct = R.number(v);
+    if (direct !== null) return direct;
+    if (typeof v !== 'string') return null;
+    const m = v.trim().match(/^([+-]?\d+(?:\.\d+)?)(?:\s*(?:%|percentile|marks?|pts?))?$/i);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isFinite(n) ? n : null;
+  };
+  const num = (obj, names) => parseNum(pick(obj, names));
   const arr = v => Array.isArray(v) ? v : [];
   // First non-empty value among the names, in that order: an empty "date" never hides "startTime".
   const firstValue = (obj, names) => names.map(n => pick(obj, [n])).find(v => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.trim() !== ''));
@@ -151,6 +160,29 @@
       }
       return '';
     };
+    /** Resolves numeric day pills ("28","29","30","31","1","2","3") in SCHEDULE_CALENDAR across month/year wraps. */
+    function resolveCalendarDays(calObj) {
+      if (!plain(calObj) || !Array.isArray(calObj.list) || !calObj.list.length) return null;
+      const header = textOf(calObj.title);
+      const my = header.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,]+(\d{4})\b/i);
+      if (!my) return null;
+      const nums = calObj.list.map(item => plain(item) && /^\d{1,2}$/.test(textOf(item.title)) ? Number(textOf(item.title)) : null);
+      if (!nums.some(n => n !== null)) return null;
+      const anchorM = MONTHS[my[1].slice(0, 3).toLowerCase()], anchorY = Number(my[2]);
+      let selIdx = calObj.list.findIndex((item, i) => plain(item) && item.selected === true && nums[i] !== null);
+      if (selIdx < 0) selIdx = nums.findIndex(n => n !== null);
+      for (const offset of [0, -1, 1]) {
+        const base = new Date(anchorY, anchorM + offset, nums[selIdx]);
+        if (!Number.isFinite(base.getTime()) || base.getDate() !== nums[selIdx]) continue;
+        const resolved = nums.map((n, i) => {
+          if (n === null) return '';
+          const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + (i - selIdx));
+          return d.getDate() === n ? ymd(d) : '';
+        });
+        if (nums.every((n, i) => n === null || Boolean(resolved[i]))) return resolved;
+      }
+      return null;
+    }
     const SKIP_KEYS = new Set(['page_layout', 'onscroll_actions', 'onload_actions', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'layout_params', 'selected_tab_icon', 'default_tab_icon']);
     function walk(obj, depth = 0, dayHint = '') {
       if (depth > 24 || !obj) return;
@@ -162,6 +194,16 @@
         return;
       }
       if (!plain(obj)) return;
+      if (kind === 'schedule' && Array.isArray(obj.list)) {
+        const calDays = resolveCalendarDays(obj);
+        if (calDays) {
+          for (let i = 0; i < obj.list.length; i++) {
+            const entry = obj.list[i];
+            if (plain(entry)) walk(entry, depth + 1, calDays[i] || dayHint);
+          }
+          return;
+        }
+      }
       const nextHint = (kind === 'schedule' && (Array.isArray(obj.cards) || Array.isArray(obj.slots) || Array.isArray(obj.classes) || Array.isArray(obj.data?.cards)) ? (dayHintOf(obj) || dayHintOf(obj.data)) : '') || dayHint;
       if (looksLike(obj, kind)) { push(obj, nextHint); return; }
       const consumed = new Set();
@@ -196,7 +238,7 @@
         if (typeof v !== 'string') continue;
         const cleaned = v.trim().replace(/^allen:\/\/[^/]*/i, '').replace(/^https?:\/\/allen\.in/i, '').split('?')[0];
         if (/^\/[a-z0-9_/-]{2,80}$/i.test(cleaned)) {
-          if (/test|sched|plan|study|cal|class|notice|learn|home|timetable|explore/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui|preclass|multi-course|profile|refer)/i.test(cleaned)) urls.add(cleaned);
+          if (/test|sched|plan|study|cal|class|notice|learn|home|timetable|explore/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui|preclass|multi-course|profile|refer|custom-test)/i.test(cleaned) && !/\/syllabus$/i.test(cleaned)) urls.add(cleaned);
         }
       }
       for (const [k, v] of Object.entries(obj)) { if (k !== 'page_layout' && k !== 'onscroll_actions' && (plain(v) || Array.isArray(v))) walk(v, depth + 1); }
@@ -206,18 +248,118 @@
   }
   function ranks(raw) {
     const listed = arr(pick(raw, ['ranks', 'rankCards'])).map((r, i) => ({
-      label: scalar(r, ['label', 'name', 'type']) || (i ? 'Cohort Rank' : 'Test Rank'),
-      rank: num(r, ['rank', 'position']) || 0,
-      total: num(r, ['total', 'totalStudents', 'totalCandidates', 'participants']) || 0,
+      label: scalar(r, ['rankType', 'label', 'name', 'type']) || (i ? 'Cohort Rank' : 'Test Rank'),
+      rank: num(r, ['studentRank', 'rank', 'position']) || 0,
+      total: num(r, ['totalStudent', 'total', 'totalStudents', 'totalCandidates', 'participants']) || 0,
       percentile: num(r, ['percentile', 'percentileScore']),
     }));
     if (!listed.length) {
-      const rank = num(raw, ['rank', 'testRank', 'overallRank', 'air']);
-      const total = num(raw, ['totalStudents', 'totalCandidates', 'participants', 'rankOutOf']);
+      const rank = num(raw, ['studentRank', 'rank', 'testRank', 'overallRank', 'air']);
+      const total = num(raw, ['totalStudent', 'totalStudents', 'totalCandidates', 'participants', 'rankOutOf']);
       const percentile = num(raw, ['percentile', 'percentileScore']);
       if (rank !== null || percentile !== null) listed.push({ label: 'Test Rank', rank: rank || 0, total: total || 0, percentile });
     }
     return listed.filter(r => r.rank > 0 || r.percentile !== null).map(r => ({ ...r, percentile: r.percentile === null ? '' : String(r.percentile), basis: 'official' }));
+  }
+  function parseQuestionReport(qr) {
+    if (!plain(qr)) return null;
+    const subTitle = textOf(qr.heading?.sub_title ?? qr.heading?.subTitle);
+    const accMatch = subTitle.match(/(\d+(?:\.\d+)?)\s*%/);
+    const items = arr(qr.list);
+    if (!items.length && !accMatch) return null;
+    const summary = { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 0 };
+    for (const row of items) {
+      const h = textOf(row?.heading).toLowerCase();
+      const count = parseNum(row?.sub_heading ?? row?.subHeading ?? row?.count) ?? 0;
+      const marks = parseNum(row?.text ?? row?.marks) ?? 0;
+      if (h === 'correct') { summary.correct = count; summary.correctMarks = marks; }
+      else if (h === 'incorrect') { summary.incorrect = count; summary.incorrectMarks = marks; }
+      else if (h === 'unattempted') { summary.unattempted = count; }
+    }
+    const totalQ = summary.correct + summary.incorrect + summary.unattempted;
+    const accuracy = accMatch ? Math.round(Number(accMatch[1])) : (totalQ > 0 ? Math.round((summary.correct / totalQ) * 100) : 0);
+    return { accuracy, summary };
+  }
+  function findTabBlock(raw, blockType) {
+    const tabs = arr(pick(raw, ['tabs']));
+    for (const tab of tabs) {
+      for (const block of arr(tab?.data)) {
+        if (plain(block) && key(block.type || '') === key(blockType)) return block.data;
+      }
+    }
+    return null;
+  }
+  const subjectTheme = name => /math/i.test(name) ? 'teal' : /chem/i.test(name) ? 'purple' : /bio/i.test(name) ? 'green' : 'indigo';
+  const prettySubject = name => {
+    const c = canonicalSubject(name);
+    if (c) return c;
+    const s = String(name || '').trim();
+    return s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : '';
+  };
+  function parseTopicMap(raw) {
+    const blocks = arr(findTabBlock(raw, 'TopicReport'));
+    const bySubject = new Map(), syllabusParts = [];
+    for (const b of blocks) {
+      const subj = prettySubject(textOf(b?.title));
+      if (!subj) continue;
+      const topics = arr(b?.topic_list?.topics || b?.topics).map(t => {
+        const info = plain(t?.topic_info) ? t.topic_info : t;
+        return {
+          name: textOf(t?.title || info?.card_title),
+          scored: parseNum(info?.scored_marks ?? info?.scored) ?? 0,
+          max: parseNum(info?.total_marks ?? info?.max) ?? 0,
+          correct: parseNum(info?.correct_question ?? info?.correct) ?? 0,
+          incorrect: parseNum(info?.incorrect_question ?? info?.incorrect) ?? 0,
+          unattempted: parseNum(info?.unattempted_question ?? info?.unattempted) ?? 0,
+          subtopics: arr(t?.sub_topics || t?.subtopics).map(st => textOf(st?.title ?? st)).filter(Boolean),
+        };
+      }).filter(t => t.name);
+      if (!topics.length) continue;
+      const lowTopics = topics.filter(t => t.incorrect > 0 || (t.max > 0 && t.scored < t.max * 0.5));
+      const remainingTopics = topics.filter(t => !lowTopics.includes(t));
+      bySubject.set(norm(subj), { lowTopics, remainingTopics });
+      syllabusParts.push(`${subj}: ${topics.map(t => t.name).join(', ')}`);
+    }
+    return { bySubject, syllabus: syllabusParts.join(' • ') };
+  }
+  function parseSubjects(raw, topicMap) {
+    const reportRows = arr(findTabBlock(raw, 'SubjectReport'));
+    if (reportRows.length) {
+      return reportRows.map((s, i) => {
+        const rawName = textOf(s?.title || s?.name || s?.subjectName);
+        const label = prettySubject(rawName) || `Subject ${i + 1}`;
+        const name = (rawName || label).toUpperCase();
+        const sr = plain(s?.student_result) ? s.student_result : s;
+        const mi = plain(sr?.marks_info) ? sr.marks_info : sr;
+        const sRanks = ranks(sr);
+        const top = sRanks[0] || { rank: 0, total: 0, percentile: '' };
+        const qr = parseQuestionReport(s?.question_report || s?.questionReport);
+        const tData = topicMap?.bySubject?.get(norm(label)) || { lowTopics: [], remainingTopics: [] };
+        return {
+          id: label.toLowerCase().replace(/[^a-z0-9]+/g, '-') || `subject_${i}`,
+          name, label, theme: subjectTheme(label),
+          score: parseNum(mi?.scored ?? mi?.score ?? mi?.marks) ?? 0,
+          maxScore: parseNum(mi?.total ?? mi?.maxScore ?? mi?.maxMarks) ?? 100,
+          classAvg: parseNum(sr?.class_average ?? sr?.classAverage) ?? 0,
+          rank: top.rank || 0, total: top.total || 0, percentile: top.percentile || '',
+          ranks: sRanks,
+          accuracy: qr?.accuracy ?? 0,
+          correct: qr?.summary?.correct ?? 0, correctMarks: qr?.summary?.correctMarks ?? 0,
+          incorrect: qr?.summary?.incorrect ?? 0, incorrectMarks: qr?.summary?.incorrectMarks ?? 0,
+          unattempted: qr?.summary?.unattempted ?? 0,
+          lowTopics: tData.lowTopics, remainingTopics: tData.remainingTopics,
+        };
+      });
+    }
+    return arr(pick(raw, ['subjects', 'subjectReports'])).map((s, i) => {
+      const label = prettySubject(scalar(s, ['name', 'subjectName'])) || scalar(s, ['name', 'subjectName']);
+      return {
+        id: scalar(s, ['subjectId', 'id']) || `subject_${i}`, name: scalar(s, ['name', 'subjectName']).toUpperCase(),
+        label, theme: subjectTheme(label), score: num(s, ['score', 'marks', 'scored']) || 0,
+        maxScore: num(s, ['maxScore', 'maxMarks', 'total']) || 100, rank: num(s, ['rank', 'studentRank']) || 0,
+        total: num(s, ['total', 'totalStudents', 'totalStudent']) || 0, percentile: String(num(s, ['percentile']) ?? ''),
+      };
+    });
   }
   function evidence(raw, testId, originalScore) {
     const items = arr(pick(raw, ['cohorts', 'rankEvidence'])).slice();
@@ -241,47 +383,52 @@
     const sourceId = scalar(raw, ['testId', 'examId', 'assessmentId', 'id', '_id']);
     const title = scalar(raw, ['testName', 'title', 'name', 'examName']);
     if (!title || !sourceId) return null;
-    const score = num(raw, ['score', 'marks', 'obtainedMarks', 'marksObtained', 'marksScored', 'totalScore', 'studentScore', 'proficiencyScore']);
+    const score = num(raw, ['scored', 'score', 'marks', 'obtainedMarks', 'marksObtained', 'marksScored', 'totalScore', 'studentScore', 'proficiencyScore']);
     // Test cards carry labels ([31 Oct] [180 Min] [Offline]) on themselves or inside `data`.
     const labelsText = Array.isArray(raw.labels) || Array.isArray(pick(raw, ['labels'])) ? (Array.isArray(raw.labels) ? raw.labels : pick(raw, ['labels'])).map(x => typeof x === 'string' ? x : scalar(x, ['text', 'label', 'title'])).filter(Boolean) : [];
-    const state = scalar(raw, ['status', 'state', 'testStatus', 'testState']).toLowerCase();
+    const rawState = scalar(raw, ['testStatus', 'testState', 'state', 'status']).toLowerCase();
+    const state = /^\d{3}$/.test(rawState) ? '' : rawState;
+    const missedFlag = pick(raw, ['isMissedTest', 'is_missed_test']) === true;
     const resultFlag = pick(raw, ['resultsOut', 'resultPublished']);
-    const resultText = scalar(raw, ['resultStatus', 'testState', 'status']);
-    const published = resultFlag === true || (/publish|declared|result_out|result_available/i.test(resultText) && !/(?:not|un)[_\s-]?publish/i.test(resultText));
+    const resultText = `${scalar(raw, ['resultStatus', 'testState', 'testStatus', 'status'])} ${scalar(raw, ['label'])}`;
+    const published = resultFlag === true || (/publish|declared|result_out|result_available|final_result_generated|cumulated|results?\s+(?:are\s+)?out/i.test(resultText) && !/(?:not|un)[_\s-]?publish/i.test(resultText));
     const explicitUpcoming = /upcoming|scheduled|future|live/.test(state);
     const labelDate = labelsText.map(t => day(t, explicitUpcoming)).find(Boolean) || '';
-    const date = day(firstValue(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), explicitUpcoming) || labelDate;
+    const date = day(firstValue(raw, ['testDate', 'examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), explicitUpcoming) || labelDate;
     const today = ymd(new Date());
     const isPastDate = Boolean(date && date < today);
     let status;
+    // is_missed_test takes precedence over FINAL_RESULT_GENERATED / CUMULATED on missed offline tests.
     // NOT_ATTEMPTED contains "attempt", so it is decided before the generic attempted states.
-    // ACTIVE is not an upcoming signal: only the date decides then.
-    if (/missed|absent|expired/.test(state)) status = 'missed';
+    if (missedFlag || /missed|absent|expired/.test(state)) status = 'missed';
     else if (score !== null || published) status = 'attempted';
     else if (/not[_\s-]?attempted|unattempted/.test(state)) status = isPastDate ? 'missed' : 'upcoming';
-    else if (/complete|attempt|done|submitted|eval|result|in[_\s-]?progress/.test(state)) status = 'attempted';
+    else if (/complete|attempt|done|submitted|eval|result|cumulated|in[_\s-]?progress/.test(state)) status = 'attempted';
     else if (explicitUpcoming && !isPastDate) status = 'upcoming';
     else if (isPastDate) status = 'attempted';
     else status = 'upcoming';
     const durMatch = labelsText.join(' ').match(/(\d+)\s*min/i);
+    const topicMap = parseTopicMap(raw);
+    const overviewQR = parseQuestionReport(findTabBlock(raw, 'QuestionReport'));
+    const classAvg = num(raw, ['classAverage', 'classAvg']);
     const out = {
       sourceId, title, date, status, resultsOut: status === 'attempted' && resultFlag !== false && (score !== null || published),
       durationMin: num(raw, ['durationMin', 'duration']) || (durMatch ? Number(durMatch[1]) : 180),
-      mode: /offline|centre|center/i.test(scalar(raw, ['mode']) + ' ' + labelsText.join(' ')) ? 'Offline' : 'Online',
+      mode: /offline|centre|center/i.test(`${scalar(raw, ['testTakingMode', 'testMode', 'mode'])} ${labelsText.join(' ')}`) ? 'Offline' : 'Online',
       ranks: ranks(raw),
-      subjects: arr(pick(raw, ['subjects', 'subjectReports'])).map((s, i) => ({
-        id: scalar(s, ['subjectId', 'id']) || `subject_${i}`, name: scalar(s, ['name', 'subjectName']).toUpperCase(),
-        label: scalar(s, ['name', 'subjectName']), score: num(s, ['score', 'marks']) || 0,
-        maxScore: num(s, ['maxScore', 'maxMarks']) || 100, rank: num(s, ['rank']) || 0,
-        total: num(s, ['total', 'totalStudents']) || 0, percentile: String(num(s, ['percentile']) ?? ''),
-      })),
+      subjects: parseSubjects(raw, topicMap),
       leaderboard: arr(pick(raw, ['leaderboard'])).slice(0, 50).map(r => ({ name: scalar(r, ['name']) || 'Student', score: num(r, ['score', 'marks']) || 0, rank: num(r, ['rank']) || 0, isYou: r.isYou === true || r.isSelf === true })),
       rankingMode: 'official', localEdited: false,
     };
     if (score !== null) out.score = score;
-    const max = num(raw, ['maxScore', 'maxMarks', 'totalMarks']); if (max !== null) out.maxScore = max;
+    const max = num(raw, ['maxScore', 'maxMarks', 'totalMarks', 'total']); if (max !== null && max > 0) out.maxScore = max;
+    if (classAvg !== null) out.classAvg = classAvg;
+    if (overviewQR) { out.accuracy = overviewQR.accuracy; out.summary = overviewQR.summary; }
+    const directSyllabus = scalar(raw, ['syllabus']);
+    if (directSyllabus || topicMap.syllabus) out.syllabus = directSyllabus || topicMap.syllabus;
     out.rankEvidence = evidence(raw, sourceId, score);
     if (!out.ranks.length) { out.rankStatus = 'calculating'; out.rankMessage = 'Rank not published yet'; }
+    else { out.rankStatus = 'published'; }
     return out;
   }
   function parseTimeDate(start, slotText, parentDate = '') {
@@ -331,7 +478,14 @@
     const facRaw = scalar(raw, ['faculty', 'facultyName', 'teacherName']);
     const subFallback = scalar(raw, ['subtitle', 'subText']);
     const faculty = facRaw || (/^starts?\s+\d/i.test(subFallback) ? '' : subFallback);
-    return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || 90, classType: /live|online/.test(modeText) && !/offline|classroom/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
+    let slotDur = 0;
+    const rangeM = String(slotText || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?\s*[-–]\s*(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    if (rangeM) {
+      const toMin = (h, m, ap) => { let hh = Number(h); if (ap) { const u = ap.toUpperCase(); if (u === 'PM' && hh < 12) hh += 12; if (u === 'AM' && hh === 12) hh = 0; } return hh * 60 + Number(m); };
+      const diff = toMin(rangeM[4], rangeM[5], rangeM[6] || rangeM[3]) - toMin(rangeM[1], rangeM[2], rangeM[3]);
+      if (diff >= 15 && diff <= 360) slotDur = diff;
+    }
+    return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || slotDur || 90, classType: /live|online/.test(modeText) && !/offline|classroom/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
   }
   // Layout stubs, survey bottomsheets, tracking and styles hide real page_content.widgets in Inspector.
   const COMPACT_SKIP = new Set(['page_layout', 'onscroll_actions', 'onload_actions', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'selected_tab_icon', 'default_tab_icon', 'style']);
