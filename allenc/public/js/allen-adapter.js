@@ -22,11 +22,31 @@
   const num = (obj, names) => R.number(pick(obj, names));
   const arr = v => Array.isArray(v) ? v : [];
   const norm = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  const day = v => {
+  const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const day = (v, preferFuture = false) => {
     if (typeof v === 'number') { const d = new Date(v < 1e12 ? v * 1000 : v); if (!Number.isFinite(d.getTime())) return ''; v = d.toISOString(); }
     if (typeof v !== 'string') return '';
-    if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
-    const d = new Date(v); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
+    const s = v.trim(); if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const now = new Date();
+    if (/\btoday\b/i.test(s)) return ymd(now);
+    if (/\bday after tomorrow\b/i.test(s)) { const d = new Date(now); d.setDate(d.getDate() + 2); return ymd(d); }
+    if (/\btomorrow\b/i.test(s)) { const d = new Date(now); d.setDate(d.getDate() + 1); return ymd(d); }
+    if (/\byesterday\b/i.test(s)) { const d = new Date(now); d.setDate(d.getDate() - 1); return ymd(d); }
+    const dm = s.match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:[\s,]+(\d{4}))?\b/i);
+    if (dm) {
+      const dd = Number(dm[1]), mm = MONTHS[dm[2].slice(0, 3).toLowerCase()];
+      let yy = dm[3] ? Number(dm[3]) : now.getFullYear();
+      const cand = new Date(yy, mm, dd);
+      if (!dm[3]) {
+        const diffDays = (cand - now) / 86400000;
+        if (preferFuture && diffDays < -45) cand.setFullYear(yy + 1);
+        else if (!preferFuture && diffDays > 45) cand.setFullYear(yy - 1);
+      }
+      if (Number.isFinite(cand.getTime())) return ymd(cand);
+    }
+    const d = new Date(s); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
   };
   function looksLike(obj, kind) {
     if (!plain(obj)) return false;
@@ -35,8 +55,8 @@
       return Boolean(scalar(obj, ['testId', 'examId', 'assessmentId'])) || /test_option|result_available|not_attempted|evaluation_pending|student_test/.test(type);
     }
     if (kind === 'schedule') {
-      return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId'])) || /schedule_card|offline_batch_schedule|online_batch_schedule|live_class|activity_schedule/.test(type)
-        || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName'])));
+      return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId'])) || /schedule_card|offline_batch_schedule|online_batch_schedule|live_class|activity_schedule|scheduled_data/.test(type)
+        || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName', 'scheduleStatus', 'cardState']) || plain(obj.slot)));
     }
     if (kind === 'notices') {
       return /notice|announcement|banner_notice|alert/.test(type) && Boolean(scalar(obj, ['title', 'subject']));
@@ -138,17 +158,19 @@
     const sourceId = scalar(raw, ['testId', 'examId', 'assessmentId', 'id', '_id']);
     const title = scalar(raw, ['testName', 'title', 'name', 'examName']);
     if (!title || !sourceId) return null;
-    const score = num(raw, ['score', 'marks', 'obtainedMarks', 'totalScore', 'proficiencyScore']);
-    const labelDates = Array.isArray(raw.labels) ? raw.labels.map(x => typeof x === 'string' ? x : scalar(x, ['text', 'label', 'title'])).find(Boolean) : '';
-    const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime'])) || day(labelDates);
+    const score = num(raw, ['score', 'marks', 'obtainedMarks', 'marksObtained', 'marksScored', 'totalScore', 'studentScore', 'proficiencyScore']);
+    const labelsText = Array.isArray(raw.labels) ? raw.labels.map(x => typeof x === 'string' ? x : scalar(x, ['text', 'label', 'title'])).filter(Boolean) : [];
     const state = scalar(raw, ['status', 'state', 'testStatus', 'testState']).toLowerCase();
     const resultFlag = pick(raw, ['resultsOut', 'resultPublished']);
-    const published = resultFlag === true || /publish|declared|result_out/i.test(scalar(raw, ['resultStatus']));
-    const status = /missed|absent/.test(state) ? 'missed' : (/upcoming|scheduled|future/.test(state) || (resultFlag === false && !/complete|attempt|done|submitted/.test(state))) && !published ? 'upcoming' : score !== null || published || /complete|attempt|done|submitted/.test(state) ? 'attempted' : 'upcoming';
+    const published = resultFlag === true || /publish|declared|result_out|result_available/i.test(scalar(raw, ['resultStatus', 'testState', 'status']));
+    const status = /missed|absent/.test(state) ? 'missed' : (/upcoming|scheduled|future|not_attempted/.test(state) || (resultFlag === false && !/complete|attempt|done|submitted|result/.test(state))) && !published ? 'upcoming' : score !== null || published || /complete|attempt|done|submitted/.test(state) ? 'attempted' : 'upcoming';
+    const labelDate = labelsText.map(t => day(t, status === 'upcoming')).find(Boolean) || '';
+    const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), status === 'upcoming') || labelDate;
+    const durMatch = labelsText.join(' ').match(/(\d+)\s*min/i);
     const out = {
       sourceId, title, date, status, resultsOut: status === 'attempted' && resultFlag !== false && (score !== null || published),
-      durationMin: num(raw, ['durationMin', 'duration']) || 180,
-      mode: /offline|centre|center/.test(scalar(raw, ['mode']).toLowerCase()) ? 'Offline' : 'Online',
+      durationMin: num(raw, ['durationMin', 'duration']) || (durMatch ? Number(durMatch[1]) : 180),
+      mode: /offline|centre|center/i.test(scalar(raw, ['mode']) + ' ' + labelsText.join(' ')) ? 'Offline' : 'Online',
       ranks: ranks(raw),
       subjects: arr(pick(raw, ['subjects', 'subjectReports'])).map((s, i) => ({
         id: scalar(s, ['subjectId', 'id']) || `subject_${i}`, name: scalar(s, ['name', 'subjectName']).toUpperCase(),
@@ -165,12 +187,30 @@
     if (!out.ranks.length) { out.rankStatus = 'calculating'; out.rankMessage = 'Rank not published yet'; }
     return out;
   }
+  function parseTimeDate(start, slotText) {
+    if (typeof start === 'number') { const d = new Date(start < 1e12 ? start * 1000 : start); return Number.isFinite(d.getTime()) ? d : null; }
+    if (typeof start === 'string') {
+      const direct = new Date(start);
+      if (Number.isFinite(direct.getTime()) && /\d{4}|T\d{2}:/.test(start)) return direct;
+    }
+    const isoDay = day(start, true) || day(slotText, true);
+    if (!isoDay) return null;
+    const tm = `${start || ''} ${slotText || ''}`.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    let hh = 9, mm = 0;
+    if (tm) {
+      hh = Number(tm[1]); mm = Number(tm[2]);
+      if (tm[3]) { const ap = tm[3].toUpperCase(); if (ap === 'PM' && hh < 12) hh += 12; if (ap === 'AM' && hh === 12) hh = 0; }
+    }
+    const built = new Date(`${isoDay}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`);
+    return Number.isFinite(built.getTime()) ? built : null;
+  }
   function lecture(raw) {
     const title = scalar(raw, ['title', 'topic', 'meetingTitle', 'lectureName', 'name']);
     const start = pick(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']);
-    const d = new Date(typeof start === 'number' && start < 1e12 ? start * 1000 : start);
-    const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || (title && Number.isFinite(d.getTime()) ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
-    if (!sourceId || !title || !start || !Number.isFinite(d.getTime())) return null;
+    const slotText = plain(raw.slot) ? scalar(raw.slot, ['text', 'title']) : scalar(raw, ['slot', 'time', 'subText']);
+    const d = parseTimeDate(start, slotText);
+    const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || (title && d ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
+    if (!sourceId || !title || !d) return null;
     const modeText = scalar(raw, ['mode', 'type', 'widgetType', 'state', 'venue']).toLowerCase();
     return { sourceId, title, scheduledAt: d.toISOString(), faculty: scalar(raw, ['faculty', 'facultyName', 'teacherName', 'subtitle', 'subText']), durationMin: num(raw, ['durationMin', 'duration']) || 60, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject: scalar(raw, ['subjectName', 'subject', 'label']) };
   }
