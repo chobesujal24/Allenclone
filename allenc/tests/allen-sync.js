@@ -137,6 +137,15 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   await sync.verifyOtp(sent.transactionId, '123456');
   check('OTP verification saves scoped tokens', sync.status().connected && JSON.parse(w.localStorage.getItem('allen.auth.account_one.token')) === 'token-1');
   check('OTP and password are not persisted', ![...Array(w.localStorage.length)].map((_, i) => w.localStorage.getItem(w.localStorage.key(i))).some(v => /123456|good-password/.test(v)));
+  const pastTest = A.test({ testId: 'PAST-1', title: 'Minor Test', labels: [{ text: '26 Dec' }], status: '' });
+  check('past-dated test without inline score is not misclassified as upcoming', pastTest && pastTest.status === 'attempted');
+  const daySched = A.rows({ list: [{ title: 'Tomorrow', cards: [{ title: 'Laws of Motion', label: 'Physics', slot: { text: '09:00 AM - 10:30 AM' }, schedule_status: 'UPCOMING' }] }] }, 'schedule');
+  const parsedLec = daySched.map(A.lecture).filter(Boolean);
+  check('schedule cards inherit parent day header and parse slot time', parsedLec.length === 1 && parsedLec[0].subject === 'Physics');
+  w.localStorage.setItem('allenc.allen-session.account_cloud', JSON.stringify({ token: 'cloud-tok', refresh: 'cloud-ref', who: '+91 9999999999', mode: 'otp', updatedAt: Date.now() + 5000 }));
+  w.AllenCloud.user.id = 'account_cloud';
+  check('fresh device restores ALLEN tokens from Supabase-synced slot', sync.status().connected && JSON.parse(w.localStorage.getItem('allen.auth.account_cloud.token')) === 'cloud-tok');
+  w.AllenCloud.user.id = 'account_one';
   const refreshed = await sync.authorized('GET', '/needs-refresh');
   check('401 refresh retries with renewed access token', refreshed.status === 200 && JSON.parse(w.localStorage.getItem('allen.auth.account_one.token')) === 'token-2');
   check('refresh request carries refresh header', seen.some(s => s.path.endsWith('/authenticate/refresh') && s.headers['x-refresh-token'] === 'refresh-1'));
@@ -168,7 +177,7 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   for (const url of ['http://api.allen-live.in/x', 'https://api.allen-live.in.evil/x', 'https://allen.in@evil.test/x', 'https://allen.in:444/x', 'file:///etc/passwd']) check('allowlist rejects ' + url, !sync.isAllowedUrl(url));
   check('required ALLEN platform headers go to every upstream call', seen.every(s => s.headers['x-client-type'] === 'android' && s.headers['x-device-type'] === 'android' && s.headers['x-device-id'] && s.headers['x-client-id'] === '1' && s.headers['x-client-app-version-code'] === '258' && s.headers['x-locale'] === 'en'));
   const java = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/allenc/study/Db.java'), 'utf8');
-  check('Android backups exclude both raw and native client-prefixed ALLEN keys', java.includes('!key.startsWith("allen.auth.")') && java.includes('!key.startsWith("client.allen.auth.")'));
+  check('Android backups exclude raw, native client-prefixed, and cloud-session ALLEN keys', java.includes('!key.startsWith("allen.auth.")') && java.includes('!key.startsWith("client.allen.auth.")') && java.includes('!key.startsWith("client.allenc.allen-session.")'));
   const bridge = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/allenc/study/Bridge.java'), 'utf8');
   check('Android HTTP bridge restricts host, protocol, userinfo, port and redirects', ['host.equals("api.allen-live.in")', 'host.equals("allen.in")', 'getPort() == 443', 'getUserInfo() == null', 'setInstanceFollowRedirects(false)'].every(x => bridge.includes(x)));
 

@@ -59,6 +59,10 @@ public class MainActivity extends Activity {
     private String pendingPermKind = "";
     private String pickerKind = "any";
     private volatile boolean closing;
+    private final java.util.concurrent.atomic.AtomicLong chromeSeq = new java.util.concurrent.atomic.AtomicLong();
+    private volatile boolean chromeLight;
+    private volatile boolean chromeSurface;
+    private volatile Integer chromeTopColor;
     private java.io.File pendingDocument;
     private long lastBackPress = 0L;
 
@@ -276,25 +280,59 @@ public class MainActivity extends Activity {
         if (cb != null) cb.onCustomViewHidden();
     }
 
-    void applyChrome(boolean light, boolean surface) {
+    private void commitChrome() {
+        if (webView == null || isDestroyed() || root == null) return;
+        boolean light = chromeLight;
+        boolean surface = chromeSurface;
+        Integer top = chromeTopColor;
+        int page = light ? (surface ? Color.WHITE : Color.rgb(246, 247, 249))
+                : (surface ? Color.rgb(33, 33, 33) : Color.rgb(15, 15, 15));
+        webView.setBackgroundColor(page);
+        if (top != null) {
+            // Only the two ends show around the WebView: solid at the top, page colour below.
+            root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] {top, top, top, page, page}));
+        } else {
+            root.setBackgroundColor(page);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (controller != null) controller.setSystemBarsAppearance(light ? mask : 0, mask);
+        } else {
+            View decor = getWindow().getDecorView();
+            int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) mask |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~mask) | (light ? mask : 0));
+        }
+    }
+
+    private void scheduleChromePaint() {
+        final long seq = chromeSeq.incrementAndGet();
         runOnUiThread(() -> {
             if (webView == null || isDestroyed() || root == null) return;
-            int color = light ? (surface ? Color.WHITE : Color.rgb(246, 247, 249))
-                    : (surface ? Color.rgb(33, 33, 33) : Color.rgb(15, 15, 15));
-            root.setBackgroundColor(color);
-            webView.setBackgroundColor(color);
-            if (Build.VERSION.SDK_INT >= 30) {
-                WindowInsetsController controller = getWindow().getInsetsController();
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                if (controller != null) controller.setSystemBarsAppearance(light ? mask : 0, mask);
+            if (Build.VERSION.SDK_INT >= 23) {
+                // Wait for Chromium to commit the newly rendered screen so the native status-bar
+                // strip never flashes blue ahead of Allie's screen.
+                webView.postVisualStateCallback(seq, new WebView.VisualStateCallback() {
+                    @Override
+                    public void onComplete(long requestId) {
+                        if (requestId != chromeSeq.get() || webView == null || isDestroyed() || root == null) return;
+                        commitChrome();
+                    }
+                });
             } else {
-                View decor = getWindow().getDecorView();
-                int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                if (Build.VERSION.SDK_INT >= 26) mask |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~mask) | (light ? mask : 0));
+                commitChrome();
             }
         });
+    }
+
+    void applyChrome(boolean light, boolean surface) {
+        chromeLight = light;
+        chromeSurface = surface;
+        chromeTopColor = null;
+        scheduleChromePaint();
     }
 
     /** Tints the strip behind the status bar; the strip behind the navigation bar keeps the page colour. */
@@ -305,14 +343,8 @@ public class MainActivity extends Activity {
         } catch (IllegalArgumentException | NullPointerException | StringIndexOutOfBoundsException err) {
             return;
         }
-        runOnUiThread(() -> {
-            if (webView == null || isDestroyed() || root == null) return;
-            if (!(root.getBackground() instanceof ColorDrawable)) return;
-            int page = ((ColorDrawable) root.getBackground()).getColor();
-            // Only the two ends show around the WebView: solid at the top, page colour below.
-            root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {top, top, top, page, page}));
-        });
+        chromeTopColor = top;
+        scheduleChromePaint();
     }
 
     private boolean handleUrl(String url) {

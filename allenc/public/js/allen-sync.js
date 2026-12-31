@@ -39,13 +39,59 @@
       else localStorage.setItem(key(name, uid), JSON.stringify(value));
     } catch { /* Never toast from background work. */ }
   };
+  const cloudSlot = (uid = scope()) => `allenc.allen-session.${uid}`;
+  const readSlot = (slot) => {
+    try { return JSON.parse((native() ? window.__nativeKV.get(slot) : localStorage.getItem(slot)) || 'null'); } catch { return null; }
+  };
+  const writeSlot = (slot, value) => {
+    try {
+      if (native()) window.__nativeKV.set(slot, value == null ? '' : JSON.stringify(value));
+      else if (value == null) localStorage.removeItem(slot);
+      else localStorage.setItem(slot, JSON.stringify(value));
+    } catch { /* ignore */ }
+  };
+  function backupSessionToCloud(disconnected = false, uid = scope()) {
+    const cloud = host.cloud || window.AllenCloud;
+    if (!uid || uid === 'local' || !cloud?.enabled) return;
+    const at = Date.now();
+    put('sessionAt', at, uid);
+    const payload = disconnected
+      ? { disconnected: true, updatedAt: at }
+      : {
+          token: get('token', '', uid), refresh: get('refresh', '', uid), sessionId: get('sessionId', '', uid),
+          deviceId: get('deviceId', '', uid), who: get('who', '', uid), mode: get('mode', '', uid),
+          since: get('since', '', uid), toggles: toggles(), disconnected: false, updatedAt: at,
+        };
+    writeSlot(cloudSlot(uid), payload);
+    try { cloud.touch?.('allen-session'); cloud.sync?.({ quiet: true }); } catch { /* ignore */ }
+  }
+  function hydrateFromCloud(uid = scope()) {
+    if (!uid || uid === 'local') return false;
+    const saved = readSlot(cloudSlot(uid));
+    if (!saved || typeof saved !== 'object') return false;
+    const remoteAt = Number(saved.updatedAt) || 0, localAt = Number(get('sessionAt', 0, uid)) || 0;
+    if (localAt && remoteAt <= localAt) return false;
+    if (saved.disconnected) {
+      for (const name of ['token', 'refresh', 'sessionId', 'who', 'mode', 'since', 'problem']) put(name, null, uid);
+      put('sessionAt', remoteAt || Date.now(), uid);
+      return true;
+    }
+    if (!saved.token) return false;
+    for (const [k, v] of Object.entries({ token: saved.token, refresh: saved.refresh, sessionId: saved.sessionId, deviceId: saved.deviceId, who: saved.who, mode: saved.mode, since: saved.since })) {
+      if (v) put(k, v, uid);
+    }
+    if (saved.toggles && typeof saved.toggles === 'object') put('toggles', { ...toggles(), ...saved.toggles }, uid);
+    put('problem', null, uid);
+    put('sessionAt', remoteAt || Date.now(), uid);
+    return true;
+  }
   const stamp = () => new Date().toISOString();
   const context = () => ({ uid: scope(), generation: generations.get(scope()) || 0 });
   const guard = ctx => { if (ctx.uid !== scope() || ctx.generation !== (generations.get(ctx.uid) || 0)) throw new Error('Account changed; request cancelled.'); };
   const log = (message, ctx) => { if (ctx) guard(ctx); put('log', [{ at: stamp(), text: String(message).slice(0, 400) }, ...get('log', [])].slice(0, 40)); };
   const deviceId = () => { let id = get('deviceId'); if (!id) { id = window.crypto.randomUUID?.() || Array.from(window.crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); put('deviceId', id); } return id; };
   const toggles = () => ({ tests: true, schedule: true, notices: false, chapters: false, ...get('toggles', {}) });
-  const setToggles = patch => { put('toggles', { ...toggles(), ...patch }); return toggles(); };
+  const setToggles = patch => { put('toggles', { ...toggles(), ...patch }); if (get('token')) backupSessionToCloud(false); return toggles(); };
   const isAllowedUrl = value => {
     try { const u = new URL(value); return u.protocol === 'https:' && ['api.allen-live.in', 'allen.in'].includes(u.hostname) && (!u.port || u.port === '443') && !u.username && !u.password; } catch { return false; }
   };
@@ -103,6 +149,7 @@
     guard(ctx);
     for (const [k, v] of Object.entries(values)) if (v) put(k, v);
     put('problem', null); put('since', stamp());
+    backupSessionToCloud(false, ctx.uid);
   }
   async function authorized(method, path, options = {}) {
     const ctx = context();
@@ -157,14 +204,18 @@
   function disconnect() {
     const uid = scope(); generations.set(uid, (generations.get(uid) || 0) + 1);
     for (const name of ['token', 'refresh', 'sessionId', 'who', 'mode', 'since', 'problem']) put(name, null);
+    backupSessionToCloud(true, uid);
     log('Disconnected. Imported data and your protected edits were kept.');
   }
-  const status = () => ({
-    connected: Boolean(get('token')), who: get('who', ''), mode: get('mode', ''), device: deviceId(),
-    lastSync: get('lastSync', 0), lastAttempt: get('lastAttempt', 0),
-    needsReconnect: Boolean(get('problem')), lastError: get('problem')?.message || '', problem: get('problem')?.at || '',
-    toggles: toggles(), log: get('log', []), coverage: get('coverage', []),
-  });
+  const status = () => {
+    hydrateFromCloud();
+    return {
+      connected: Boolean(get('token')), who: get('who', ''), mode: get('mode', ''), device: deviceId(),
+      lastSync: get('lastSync', 0), lastAttempt: get('lastAttempt', 0),
+      needsReconnect: Boolean(get('problem')), lastError: get('problem')?.message || '', problem: get('problem')?.at || '',
+      toggles: toggles(), log: get('log', []), coverage: get('coverage', []),
+    };
+  };
 
   const normalizeSpec = item => typeof item === 'string' ? { method: 'GET', path: item } : { method: (item.method || 'GET').toUpperCase(), path: item.path, body: item.body, label: item.label };
   const specKey = s => `${s.method} ${s.path} ${s.body !== undefined ? JSON.stringify(s.body) : ''}`;
@@ -270,7 +321,18 @@
           const data = await api('/api/admin/data'), doc = C.read(data.settings.workspace), marks = doc.allenMarks || { lectures: {} };
           const hit = data.lectures.find(l => marks.lectures[l.id]?.sourceId === row.sourceId || (A.norm(l.title) === A.norm(row.title) && l.scheduledAt === row.scheduledAt));
           if (hit && marks.lectures[hit.id]?.localEdited) { report.skipped++; continue; }
-          const subject = data.subjects.find(s => A.norm(s.name) === A.norm(row.subject));
+          const canonical = v => {
+            const n = A.norm(v);
+            if (!n) return '';
+            if (/\b(math|maths|mathematics)\b/.test(n)) return 'maths';
+            if (/\b(phy|physics)\b/.test(n)) return 'physics';
+            if (/\b(chem|chemistry|organic|inorganic)\b/.test(n)) return 'chemistry';
+            if (/\b(bio|biology|botany|zoology)\b/.test(n)) return 'biology';
+            return n;
+          };
+          const wantedSubj = canonical(row.subject) || canonical(row.title);
+          const subject = data.subjects.find(s => A.norm(s.name) === A.norm(row.subject))
+            || (wantedSubj ? data.subjects.find(s => canonical(s.name) === wantedSubj || A.norm(s.name).includes(wantedSubj) || wantedSubj.includes(A.norm(s.name))) : null);
           if (!hit && !subject) { report.problems.push(`Class "${row.title}": subject mapping missing; not assigned to a random subject.`); continue; }
           const body = { ...row, importSource: 'allen', subjectId: hit?.subjectId || subject.id }; delete body.subject;
           const saved = await api(hit ? `/api/admin/lectures/${hit.id}` : '/api/admin/lectures', { method: hit ? 'PUT' : 'POST', body: JSON.stringify(body) });
@@ -316,6 +378,7 @@
   }
   async function auto(trigger) {
     try {
+      hydrateFromCloud();
       if (!get('token') || get('problem')) return { ok: false, reason: 'not-connected' };
       const last = Math.max(get('lastAttempt', 0), get('lastPull', 0));
       if (Date.now() - last < (trigger === 'pull' ? 60000 : 900000) || Date.now() < get('pauseUntil', 0)) return { ok: false, reason: 'cooldown' };
@@ -337,5 +400,5 @@
     const body = bodyOf(res);
     return { ...res, headers: A.redact(res.headers), body: body ? JSON.stringify(A.redact(body), null, 2) : String(res.body || '').slice(0, 8000) };
   }
-  window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; return window.AllenSync; }, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, run, auto, inspect };
+  window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; hydrateFromCloud(); return window.AllenSync; }, hydrateFromCloud, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, run, auto, inspect };
 })();

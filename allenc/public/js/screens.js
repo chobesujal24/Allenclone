@@ -108,7 +108,7 @@
     const none = L({ upcoming: 'tests.noneUpcoming', past: 'tests.nonePast', missed: 'tests.noneMissed' }[tab]);
     return `<section class="your-tests ${plain ? 'first' : ''}">${heading(esc(L('tests.title')), link(esc(L('tests.all')), 'data-go="#/your-tests"'), 'big')}
       <div class="seg tabs" role="tablist">${['upcoming', 'past', 'missed'].map(id => `<button class="seg-btn ${tab === id ? 'active' : ''}" role="tab" aria-selected="${tab === id}" data-action="home-test-tab" data-tab="${id}">${esc(L('tests.' + id))}</button>`).join('')}</div>
-      ${rows.length ? `<div class="hscroll test-scroll">${rows.map(t => `<article class="test-card">${strip(t)}<div class="test-in"><h3>${esc(t.title)}</h3>${meta(t)}<div class="grow"></div>${syllabus(t)}${buttons(t)}</div></article>`).join('')}</div>`
+      ${rows.length ? `<div class="hscroll test-scroll">${rows.map(t => `<article class="test-card${t.status === 'upcoming' ? ' upcoming' : ''}">${strip(t)}<div class="test-in"><h3>${esc(t.title)}</h3>${meta(t)}<div class="grow"></div>${syllabus(t)}${buttons(t)}</div></article>`).join('')}</div>`
       : `<div class="no-tests">${art('no-tests')}<b>${esc(none)}</b><p>${esc(L('tests.noneNote'))}</p></div>`}</section>`;
   }
   const HOW_ART = { homework: 1, practice: 1, improvement: 1, flashcards: 1, doubts: 1 };

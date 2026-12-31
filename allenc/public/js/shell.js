@@ -216,7 +216,6 @@
     const prevPage=state.page;
     state.page=page;
     document.documentElement.dataset.page=page;
-    app.applyTheme(state.theme);
     const navbar=navPages.includes(page);
     view.classList.toggle('has-nav',navbar);
     let html;
@@ -233,6 +232,9 @@
     const slide=app.leave(motion);
     view.innerHTML=`<div class="page ${motion || (prevPage===page ? 'same' : '')}">${html}</div>${navbar?nav():''}`;
     slide();
+    // Apply native chrome/status-bar tint after the new screen is in the DOM so Allie's blue
+    // top bar paints in lockstep with Chromium's frame instead of flashing over the prior tab.
+    app.applyTheme(state.theme);
     if (had && navbar) view.querySelector('.nav').classList.add('still');
     if (navbar && prevPage && prevPage!==page) view.querySelector('.nav').classList.add('moved');
     app.playNav?.(navbar ? view.querySelector('.nav') : null, !!prevPage && prevPage!==page);

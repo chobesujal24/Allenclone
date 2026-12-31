@@ -289,7 +289,7 @@
   const upsert = (table, keys, list) => rest(`${table}?on_conflict=${keys}`, 'POST', list, 'resolution=merge-duplicates,return=minimal');
 
   /* Practice lists live in this device's key-value store under allenc.<name>.<account id>. */
-  const LISTS = ['attempts', 'mistakes', 'scores', 'saved', 'leaves', 'boards', 'wellbeing-log', 'personal-override', 'course'];
+  const LISTS = ['attempts', 'mistakes', 'scores', 'saved', 'leaves', 'boards', 'wellbeing-log', 'personal-override', 'course', 'allen-session'];
   async function syncProgress() {
     const rows = await restAll(`user_progress?owner_id=eq.${uid()}&select=kind,item_id,data,deleted,client_updated_at,updated_at&order=updated_at.asc${since('progress')}`);
     const here = new Map((await local('/api/cloud/progress')).progress.map(r => [r.lectureId, r])), times = read(mine('times'), {}), removedHere = gone();

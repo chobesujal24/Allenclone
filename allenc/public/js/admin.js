@@ -191,6 +191,7 @@ window.AllenCloud?.on?.((type, detail) => {
   if (type === 'status') document.querySelectorAll('[data-sync]').forEach((el) => { el.dataset.state = detail.state; el.querySelector('span').textContent = syncLabel(detail); });
   if (type === 'notice') toast(detail.message, 'error');
   if (type === 'signedout') renderAccountLogin('account', detail.message);
+  if (type === 'change') window.AllenSync?.hydrateFromCloud?.();
   if (type === 'change' && state.data) {
     const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (state.unsaved.size || typing || modalHost.firstElementChild) toast('Updated on another device. Save or close this first to see it.');

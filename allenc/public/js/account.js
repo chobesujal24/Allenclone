@@ -159,7 +159,7 @@
   app.leaveAccount = async () => { await cloud.signOut(); await leave(); };
 
   cloud.on((type, detail) => {
-    if (type === 'change') app.refresh(detail).catch(() => {});
+    if (type === 'change') { window.AllenSync?.hydrateFromCloud?.(); app.refresh(detail).catch(() => {}); }
     if (type === 'signedout') leave().then(() => { const error = view.querySelector('.error'); if (error) error.textContent = detail.message; });
   });
 

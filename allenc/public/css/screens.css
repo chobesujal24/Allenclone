@@ -168,8 +168,11 @@ h2.t span {position:relative;display:inline-block}
 .tabs .seg-btn {font-weight:500}
 .seg-btn.active {background:#fff;color:#101010;font-weight:600}
 [data-theme=light] .seg-btn.active {background:#1c232a;color:#fff}
-.test-scroll {gap:1.6rem}
+.test-scroll {gap:1.6rem;align-items:flex-start}
 .test-card {width:33rem;height:24rem;border-radius:1.8rem;background:var(--card);overflow:hidden;display:flex;flex-direction:column}
+.test-card.upcoming {height:auto;min-height:12.6rem}
+.test-card.upcoming .test-in {padding:1.6rem;gap:1.4rem}
+.test-card.upcoming .grow {display:none}
 .strip {background:#075436;color:#2fe08d;font-size:1.25rem;font-weight:600;line-height:2.75rem;text-align:center}
 .test-in {flex:1;display:flex;flex-direction:column;padding:1.35rem 1.6rem 1.6rem}
 .test-in h3 {font-size:1.6rem;line-height:2rem;font-weight:600}
