@@ -68,7 +68,11 @@
   function hydrateFromCloud(uid = scope()) {
     if (!uid || uid === 'local') return false;
     const saved = readSlot(cloudSlot(uid));
-    if (!saved || typeof saved !== 'object') return false;
+    if (!saved || typeof saved !== 'object') {
+      // Back up pre-existing on-device ALLEN tokens to Supabase automatically on upgrade.
+      if (get('token', '', uid)) backupSessionToCloud(false, uid);
+      return false;
+    }
     const remoteAt = Number(saved.updatedAt) || 0, localAt = Number(get('sessionAt', 0, uid)) || 0;
     if (localAt && remoteAt <= localAt) return false;
     if (saved.disconnected) {
@@ -310,6 +314,14 @@
           const snapshot = { ...incoming }; delete snapshot.rankEvidence;
           if (hit) { Object.assign(hit, incoming, { id: hit.id, allenSnapshot: snapshot }); report.updated++; }
           else { list.push({ ...incoming, id: `allen_${incoming.sourceId.replace(/[^\w-]/g, '').slice(0, 38)}`, visible: true, allenSnapshot: snapshot }); report.added++; }
+        }
+        // Also heal any older unedited synced tests whose exam date has already passed.
+        const nowD = new Date(), todayIso = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+        for (const t of list) {
+          if (t.sourceId && !t.localEdited && t.status === 'upcoming' && t.date && t.date < todayIso) {
+            t.status = 'attempted';
+            report.updated++;
+          }
         }
         // Re-read immediately before saving: a manual edit made while the API was loading wins.
         const latest = await api('/api/admin/data'), current = C.read(latest.settings.workspace);

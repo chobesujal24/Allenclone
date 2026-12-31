@@ -142,6 +142,22 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   const daySched = A.rows({ list: [{ title: 'Tomorrow', cards: [{ title: 'Laws of Motion', label: 'Physics', slot: { text: '09:00 AM - 10:30 AM' }, schedule_status: 'UPCOMING' }] }] }, 'schedule');
   const parsedLec = daySched.map(A.lecture).filter(Boolean);
   check('schedule cards inherit parent day header and parse slot time', parsedLec.length === 1 && parsedLec[0].subject === 'Physics');
+  const carouselPayload = {
+    page_data: {
+      widgets: [{
+        type: 'SCHEDULE_CARD_CAROUSEL_V2',
+        data: {
+          title: 'Schedule',
+          cards: [
+            { type: 'OFFLINE_BATCH', data: { title: 'OFFLINE MATH CLASS', subtitle: 'Starts 8:00 AM, 2 Jan' } },
+            { type: 'OFFLINE_BATCH', data: { title: 'OFFLINE CHEMISTRY CLASS', subtitle: 'Starts 9:45 AM, 2 Jan' } },
+          ],
+        },
+      }],
+    },
+  };
+  const carouselLecs = A.rows(carouselPayload, 'schedule').map(A.lecture).filter(Boolean);
+  check('SCHEDULE_CARD_CAROUSEL_V2 descends into cards and parses offline batch classes', carouselLecs.length === 2 && carouselLecs[0].subject === 'Maths' && carouselLecs[1].subject === 'Chemistry');
   w.localStorage.setItem('allenc.allen-session.account_cloud', JSON.stringify({ token: 'cloud-tok', refresh: 'cloud-ref', who: '+91 9999999999', mode: 'otp', updatedAt: Date.now() + 5000 }));
   w.AllenCloud.user.id = 'account_cloud';
   check('fresh device restores ALLEN tokens from Supabase-synced slot', sync.status().connected && JSON.parse(w.localStorage.getItem('allen.auth.account_cloud.token')) === 'cloud-tok');

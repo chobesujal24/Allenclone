@@ -56,10 +56,13 @@
     return scheduled(new Date()).some(l=>when(l).getTime()+60000*(l.durationMin||60)>now) ? 0 : 1;
   }
   function schedule() {
-    const from = firstDay();
-    if (state.tab<from || state.tab>from+1) state.tab=from;
-    const list = scheduled(shift(new Date(), state.tab)), names=['Today','Tomorrow','Day after tomorrow'];
-    return `<div class="seg" aria-label="Day">${[from,from+1].map(i=>`<button data-action="tab-day" data-day="${i}" class="hit seg-btn${state.tab===i?' active':''}" aria-pressed="${state.tab===i}">${names[i]}</button>`).join('')}</div>
+    const from = firstDay(), names = ['Today', 'Tomorrow', 'Day after tomorrow'];
+    const candidates = from === 0 ? [0, 1, 2] : [1, 2];
+    const activeDays = candidates.filter(i => scheduled(shift(new Date(), i)).length > 0).slice(0, 2);
+    const days = activeDays.length ? activeDays : [from, Math.min(2, from + 1)].filter((v, idx, a) => a.indexOf(v) === idx);
+    if (!days.includes(state.tab)) state.tab = days[0];
+    const list = scheduled(shift(new Date(), state.tab));
+    return `<div class="seg" aria-label="Day">${days.map(i=>`<button data-action="tab-day" data-day="${i}" class="hit seg-btn${state.tab===i?' active':''}" aria-pressed="${state.tab===i}">${names[i]}</button>`).join('')}</div>
       ${list.length ? `<div class="sched-scroll">${list.map(scheduleCard).join('')}</div>` : empty(`No classes scheduled ${names[state.tab].toLowerCase()}.`)}`;
   }
   function home() {
@@ -232,9 +235,6 @@
     const slide=app.leave(motion);
     view.innerHTML=`<div class="page ${motion || (prevPage===page ? 'same' : '')}">${html}</div>${navbar?nav():''}`;
     slide();
-    // Apply native chrome/status-bar tint after the new screen is in the DOM so Allie's blue
-    // top bar paints in lockstep with Chromium's frame instead of flashing over the prior tab.
-    app.applyTheme(state.theme);
     if (had && navbar) view.querySelector('.nav').classList.add('still');
     if (navbar && prevPage && prevPage!==page) view.querySelector('.nav').classList.add('moved');
     app.playNav?.(navbar ? view.querySelector('.nav') : null, !!prevPage && prevPage!==page);
@@ -254,6 +254,14 @@
     app.tools.bind();
     if (restore && history.state?.carousel && view.querySelector('.sched-scroll')) view.querySelector('.sched-scroll').scrollLeft=history.state.carousel;
     window.scrollTo(0,same && page!=='round' ? y : restore ? history.state?.scroll || 0 : 0);
+    // Apply native chrome/status-bar tint after bind/layout/scroll. On Allie switches, wait for
+    // the painted WebView frame so the status-bar blue strip never flashes ahead of the screen.
+    if (prevPage && prevPage !== page && (page === 'doubts' || prevPage === 'doubts')) {
+      const targetPage = page;
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (state.page === targetPage) app.applyTheme(state.theme); }));
+    } else {
+      app.applyTheme(state.theme);
+    }
     last=location.hash;
     resetHead();
   }
