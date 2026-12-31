@@ -12,6 +12,15 @@ const ROOT = path.join(__dirname, '..');
 let passed = 0; const failures = [];
 function check(name, ok, info) { if (ok) { passed++; console.log('  PASS  ' + name); } else { failures.push(name); console.error('  FAIL  ' + name, info ?? ''); } }
 const clone = v => JSON.parse(JSON.stringify(v));
+/* Date-sensitive checks run on a fixed clock (31 Dec 2026, IST noon) so they mean the same on every day. */
+function withClock(iso, fn) {
+  const Real = Date, fixed = new Real(iso).getTime();
+  class Fixed extends Real { constructor(...a) { if (a.length) super(...a); else super(fixed); } static now() { return fixed; } }
+  globalThis.Date = Fixed;
+  try { return fn(); } finally { globalThis.Date = Real; }
+}
+function inTimeZone(tz, fn) { const before = process.env.TZ; process.env.TZ = tz; try { return fn(); } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; } }
+const DEC31 = '2026-12-31T12:00:00+05:30';
 const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: true, includesSelf: true, originalScore: 50, source: 'allen', buckets: [{ score: 100, count: 1 }, { score: 80, count: 2 }, { score: 50, count: 1 }, { score: 20, count: 1 }, { score: 0, count: 1 }] };
 
 (async () => {
@@ -139,7 +148,7 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   check('OTP and password are not persisted', ![...Array(w.localStorage.length)].map((_, i) => w.localStorage.getItem(w.localStorage.key(i))).some(v => /123456|good-password/.test(v)));
   const pastTest = A.test({ testId: 'PAST-1', title: 'Minor Test', labels: [{ text: '26 Dec' }], status: '' });
   check('past-dated test without inline score is not misclassified as upcoming', pastTest && pastTest.status === 'attempted');
-  const octTest = A.test({ testId: 'PAST-OCT', title: 'MINOR TEST', labels: [{ text: '31 Oct' }], status: 'ACTIVE' });
+  const octTest = withClock(DEC31, () => A.test({ testId: 'PAST-OCT', title: 'MINOR TEST', labels: [{ text: '31 Oct' }], status: 'ACTIVE' }));
   check('31 Oct test on Dec 31 does not roll forward to next year upcoming', octTest && octTest.status === 'attempted' && octTest.date.endsWith('-10-31'));
   const daySched = A.rows({ list: [{ title: 'Tomorrow', cards: [{ title: 'Laws of Motion', label: 'Physics', slot: { text: '09:00 AM - 10:30 AM' }, schedule_status: 'UPCOMING' }] }] }, 'schedule');
   const parsedLec = daySched.map(A.lecture).filter(Boolean);
@@ -225,6 +234,84 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   const bridge = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/allenc/study/Bridge.java'), 'utf8');
   check('Android HTTP bridge restricts host, protocol, userinfo, port and redirects', ['host.equals("api.allen-live.in")', 'host.equals("allen.in")', 'getPort() == 443', 'getUserInfo() == null', 'setInstanceFollowRedirects(false)'].every(x => bridge.includes(x)));
 
+  console.log('\nv1.7.6 audit: dates, classification, SDUI cards, edit-locks and session backup');
+  withClock(DEC31, () => {
+    check('on 31 Dec, "2 Jan" rolls into next year while "31 Oct" and "10 Oct" stay in this year', A.day('2 Jan') === '2027-01-02' && A.day('31 Oct') === '2026-10-31' && A.day('10 Oct') === '2026-10-10');
+    check('"Starts 8:00 AM, 2 Jan" and relative day headers resolve to calendar days', A.day('Starts 8:00 AM, 2 Jan') === '2027-01-02' && A.day('Tomorrow') === '2027-01-01' && A.day('Day after tomorrow') === '2027-01-02' && A.day('Today') === '2026-12-31');
+    check('V8 lenient Date parsing never turns titles or labels into fake dates', ['Batch 1', 'Test 12', 'OFFLINE MATH CLASS 2', 'Schedule 2026', '180 Min', 'Offline'].every(t => A.day(t) === ''));
+    const ordered = A.test({ testId: 'LBL', title: 'Major Test', status: 'ACTIVE', labels: [{ text: '180 Min' }, { text: '20 Jan' }, { text: 'Offline' }] });
+    check('test list card labels give date, duration and mode regardless of label order', ordered.date === '2027-01-20' && ordered.durationMin === 180 && ordered.mode === 'Offline' && ordered.status === 'upcoming');
+    check('status ACTIVE alone is not upcoming: a past ACTIVE test is attempted', A.test({ testId: 'ACT', title: 'Minor', status: 'ACTIVE', labels: [{ text: '10 Oct' }] }).status === 'attempted');
+    check('future NotAttemptedTestOption stays upcoming (NOT_ATTEMPTED is not "attempted")', A.test({ test_id: 'NA1', title: 'Mock', test_state: 'NOT_ATTEMPTED', labels: [{ text: '20 Jan' }] }).status === 'upcoming');
+    check('past NotAttemptedTestOption is missed, EvaluationPending is attempted', A.test({ test_id: 'NA2', title: 'Mock', test_state: 'NOT_ATTEMPTED', labels: [{ text: '31 Oct' }] }).status === 'missed' && A.test({ test_id: 'EP', title: 'Mock', test_state: 'EVALUATION_PENDING', labels: [{ text: '31 Oct' }] }).status === 'attempted');
+    const heal = JSON.parse(C.publish(C.read({ testsCatalog: [
+      { id: 'old-roll', sourceId: 'S-ROLL', title: 'Rolled', date: '2027-10-31', status: 'upcoming', visible: true },
+      { id: 'old-past', sourceId: 'S-PAST', title: 'Past', date: '2026-12-01', status: 'upcoming', visible: true },
+      { id: 'mine', sourceId: 'S-MINE', localEdited: true, title: 'Edited', date: '2027-10-31', status: 'upcoming', visible: true },
+      { id: 'real-up', sourceId: 'S-UP', title: 'Soon', date: '2027-01-20', status: 'upcoming', visible: true },
+    ] }))).testsCatalog;
+    const by = id => heal.find(t => t.id === id);
+    check('publish heals an old +1 year rollover (2027-10-31 -> 2026-10-31, attempted & printed date)', by('old-roll').date === '2026-10-31' && by('old-roll').fullDate === '31st Oct,2026' && by('old-roll').status === 'attempted');
+    check('RESULT_NOT_PUBLISHED never publishes a placeholder result', A.test({ testId: 'UNPUB', title: 'Awaiting', date: '2026-12-01', status: 'RESULT_NOT_PUBLISHED' })?.resultsOut === false);
+    const sduiTests = A.rows({ data: { widgets: [{ type: 'PRACTICE_TEST_OPTIONS', data: { test_options: [
+      { type: 'InProgressTestOption', test_id: 'IP-1', title: 'Live Practice', test_state: 'IN_PROGRESS' },
+      { type: 'NotAttemptedTestOption', test_id: 'NA-F', title: 'Next Mock', test_state: 'NOT_ATTEMPTED', test_time: '2027-01-15' },
+    ] } }] } }, 'tests').map(A.test).filter(Boolean);
+    check('APK test option DTOs (InProgressTestOption, NotAttemptedTestOption) parse with right status', sduiTests.length === 2 && sduiTests[0].status === 'attempted' && sduiTests[1].status === 'upcoming');
+    const secLecs = A.rows({ list: [{ section: { title: 'Tomorrow' }, cards: [{ title: 'Wave Optics', date: '', subtitle: 'Starts 10:15 AM', subject: 'Phy' }] }] }, 'schedule').map(A.lecture).filter(Boolean);
+    check('ScheduleDayContent.section day and empty date fields parse cleanly', secLecs.length === 1 && secLecs[0].subject === 'Physics');
+    check('publish moves a past unedited synced test out of Upcoming, keeps real upcoming and edited tests', by('old-past').status === 'attempted' && by('real-up').status === 'upcoming' && by('mine').date === '2027-10-31' && by('mine').status === 'upcoming');
+  });
+  const istDay = inTimeZone('Asia/Kolkata', () => A.day(new Date('2026-10-31T01:00:00+05:30').getTime()));
+  check('epoch timestamps use the local (IST) calendar day, not the UTC day', istDay === '2026-10-31');
+  const wrapped = inTimeZone('Asia/Kolkata', () => withClock(DEC31, () => A.lecture({ type: 'SCHEDULED_DATA', _parentDate: 'Tomorrow', data: { title: 'Electrostatics', label: 'LIVE', slot: { text: '4:30 PM - 6:00 PM' }, card_state: 'UPCOMING' } })));
+  check('wrapped ScheduledData card keeps its slot time and LIVE label, and never guesses a subject', wrapped && new Date(wrapped.scheduledAt).toISOString() === '2027-01-01T11:00:00.000Z' && wrapped.classType === 'live' && wrapped.subject === '');
+  const maths = A.lecture({ subject: 'Mathematics', title: 'Sequences', scheduledAt: '2027-01-02T08:00:00+05:30' });
+  check('canonical subjects: Mathematics -> Maths, Phy -> Physics, Chem -> Chemistry, Bio -> Biology', maths.subject === 'Maths' && maths.thumbnail === '/assets/art/maths-graph.webp' && A.canonicalSubject('Phy') === 'Physics' && A.canonicalSubject('Chem') === 'Chemistry' && A.canonicalSubject('Bio') === 'Biology');
+  const calendarHome = { data: { page_info: { name: 'App Home page', layout_params: { page_layout: Array.from({ length: 120 }, (_, i) => ({ id: i, ratio: 1, type: 'widget', data: { widgetId: 'w' + i, title: 'Batch ' + i } })) } }, page_content: { widgets: [] }, tab_data: [{ name: 'Home', tab_info: { url: '/explore', page_data: { page_info: { name: 'Offline app home page' }, page_content: { widgets: [
+    { type: 'SCHEDULE_CALENDAR', data: { title: 'Schedule', left_cta: {}, right_cta: {}, list: [
+      { title: 'Tomorrow', selected: true, cards: [] },
+      { title: 'Day after tomorrow', selected: false, cards: [{ type: 'OFFLINE_BATCH', data: { state: 'UPCOMING', title: 'OFFLINE CHEMISTRY CLASS', subtitle: 'Starts 8:00 AM', venue: 'Kota', image_data: {} } }] },
+    ] } },
+  ] } } } }] } };
+  const calRows = withClock(DEC31, () => A.rows(calendarHome, 'schedule').map(A.lecture).filter(Boolean));
+  check('SCHEDULE_CALENDAR: empty "Tomorrow" is skipped and "Day after tomorrow" cards inherit the parent day', calRows.length === 1 && calRows[0].subject === 'Chemistry' && calRows[0].thumbnail === '/assets/art/chemistry-atom.webp' && new Date(calRows[0].scheduledAt).getTime() === new Date('2027-01-02T08:00:00' + (process.env.TZ === 'Asia/Kolkata' ? '' : '')).getTime());
+  check('page_layout stubs are never walked as content', !A.rows(calendarHome, 'schedule').some(r => r.widgetId || String(r.title || '').startsWith('Batch ')));
+  const compact = A.redact({ page_info: { layout_params: { page_layout: [{ id: 1 }, { id: 2 }] }, tracking_params: { a: 1 }, seo_data: {}, selected_tab_icon: { url: 'x' }, default_tab_icon: { url: 'y' } }, widgets: [{ title: 'kept' }] }, 0, true);
+  check('Diagnostics Inspector collapses page_layout and drops tracking/seo/tab-icon noise', compact.page_info.layout_params.page_layout === '[2 layout entries omitted]' && !('tracking_params' in compact.page_info) && !('seo_data' in compact.page_info) && !('selected_tab_icon' in compact.page_info) && !('default_tab_icon' in compact.page_info) && compact.widgets[0].title === 'kept');
+  const dead = ['/api/v1/tests/', '/api/v1/cal/', '/api/v1/meetings/', '/v1/sessions/', '/inbox/v2/getMessages', '/v1/study-plan/subject/listing', '/lmm-bff/api/v1/self-study/subject-tabs'];
+  const configured = Object.values(sync.ENDPOINTS).flat().map(e => typeof e === 'string' ? e : e.path);
+  check('default sync never calls the dead 404/405/504/400 endpoints', configured.every(p => !dead.some(d => p === d || p.split('?')[0] === d || p.startsWith(d.replace(/\/$/, '') + '?'))) && !configured.some(p => /inbox|study-plan|self-study|\/meetings|\/cal\/?$|^\/v1\/sessions/.test(p)));
+  check('schedule sync fetches /home, /explore and /async-home-1 via POST getPage', ['/home', '/explore', '/async-home-1'].every(u => sync.ENDPOINTS.schedule.some(e => e.method === 'POST' && e.path === '/api/v1/pages/getPage' && e.body.page_url === u)));
+  check('attempted tests without inline marks ask /result-insights?attempt=0', seen.some(c => /^\/api\/v1\/tests\/[^/]+\/result-insights$/.test(c.path) && c.query === '?attempt=0') || fs.readFileSync(path.join(ROOT, 'public/js/allen-sync.js'), 'utf8').includes('/result-insights?attempt=0'));
+  // 3-way Supabase merge keeps lecture edit-locks (allenMarks) whichever side edited.
+  const syncedMark = { allenMarks: { lectures: { L1: { localEdited: false, sourceId: 'S1' } } } }, editedMark = { allenMarks: { lectures: { L1: { localEdited: true, sourceId: 'S1' } } } };
+  const m1 = Account.merge3({ allenMarks: { lectures: {} } }, syncedMark, editedMark), m2 = Account.merge3({ allenMarks: { lectures: {} } }, editedMark, syncedMark);
+  check('merge3 keeps a lecture edit-lock from the remote device over a local sync mark', m1.allenMarks.lectures.L1.localEdited === true);
+  check('merge3 keeps a local lecture edit-lock over a remote sync mark', m2.allenMarks.lectures.L1.localEdited === true);
+  const nativeSrc = fs.readFileSync(path.join(ROOT, 'public/js/native.js'), 'utf8'), serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  check('native.js and server.js share the strict lecture lock (only unedited ALLEN-created lectures update)', /importSource === 'allen' && \(!allenMark \|\| allenMark\.localEdited \|\| !allenMark\.sourceId\)/.test(nativeSrc) && /importSource === 'allen' && \(!allenMark \|\| allenMark\.localEdited \|\| !allenMark\.sourceId\)/.test(serverSrc));
+  // Supabase allen-session: disconnect is backed up and propagates to other devices.
+  const touched = [];
+  sync.bind({ cloud: { enabled: true, touch: n => touched.push(n), sync: async () => {} } });
+  w.localStorage.setItem('allenc.allen-session.account_disc', JSON.stringify({ token: 'disc-tok', refresh: 'disc-ref', who: '+91 9000000000', mode: 'otp', updatedAt: Date.now() + 1000 }));
+  w.AllenCloud.user.id = 'account_disc';
+  const wasConnected = sync.status().connected;
+  sync.disconnect();
+  const slot = JSON.parse(w.localStorage.getItem('allenc.allen-session.account_disc'));
+  check('disconnect clears tokens and backs up a disconnected marker to Supabase', wasConnected && !sync.status().connected && slot.disconnected === true && !slot.token && touched.includes('allen-session'));
+  w.localStorage.setItem('allen.auth.account_disc.token', JSON.stringify('stale-device-token'));
+  w.localStorage.setItem('allen.auth.account_disc.sessionAt', JSON.stringify(slot.updatedAt - 5000));
+  check('a second device still holding the old session is disconnected by the newer Supabase marker', !sync.status().connected && w.localStorage.getItem('allen.auth.account_disc.token') === null);
+  sync.forget('account_disc');
+  const discLeft = [...Array(w.localStorage.length)].map((_, i) => w.localStorage.key(i));
+  check('forget() wipes all ALLEN keys and cloud session slot for a deleted account', !discLeft.some(k => k.startsWith('allen.auth.account_disc.') || k === 'allenc.allen-session.account_disc'));
+  const authedCalls = seen.filter(s => s.path.startsWith('/api/v1/tests/student-tests'));
+  check('authenticated calls send Authorization: Bearer and x-access-token with the same token', authedCalls.length > 0 && authedCalls.every(s => s.headers['x-access-token'] && s.headers.authorization === 'Bearer ' + s.headers['x-access-token']));
+  w.AllenCloud.user.id = 'account_one';
+  const pub = JSON.parse(C.publish(C.read({ testsCatalog: [{ id: 'rn', title: 'Noted', date: '2026-11-30', status: 'attempted', resultsOut: true, visible: true, rankStatus: 'published', rankNote: 'cohort note', ranking: { available: true }, ranks: [] }] }))).testsCatalog[0];
+  check('student payload carries no internal rank notes', !('rankNote' in pub) && !('ranking' in pub));
+
   // Exercise the real Node route, not a reimplementation of its allowlist.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'allen-route-'));
   const free = http.createServer(); await new Promise(r => free.listen(0, '127.0.0.1', r)); const port = free.address().port; await new Promise(r => free.close(r));
@@ -243,6 +330,19 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   const proxy = (url, authenticated) => fetch(site + '/api/admin/allen/request', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(authenticated ? { Cookie: cookie } : {}) }, body: JSON.stringify({ url }) });
   check('real proxy rejects unsigned-in callers', (await proxy('https://allen.in/', false)).status === 401);
   for (const url of ['https://example.com/', 'http://allen.in/', 'https://allen.in:444/', 'https://allen.in@evil.test/']) check('real proxy rejects ' + url, (await proxy(url, true)).status === 400);
+  const seeded = nativeData.lectures.find(l => l.id !== created.lecture.id);
+  const seededPut = seeded ? await adminRequest('/api/admin/lectures/' + seeded.id, 'PUT', { title: 'API overwrite', thumbnail: '', importSource: 'allen', sourceId: 'X-1' }) : null;
+  check('Node backend never lets ALLEN overwrite a shipped library lecture that has no sync mark', seededPut?.skipped === true && seededPut.lecture.title === seeded.title);
+  const synced = await adminRequest('/api/admin/lectures', 'POST', { title: 'ALLEN class', subjectId: nativeData.subjects[0].id, importSource: 'allen', sourceId: 'S-77' });
+  const resynced = await adminRequest('/api/admin/lectures/' + synced.lecture.id, 'PUT', { title: 'ALLEN class (moved)', importSource: 'allen', sourceId: 'S-77' });
+  check('an unedited ALLEN-created lecture can still be refreshed by the next import', !resynced.skipped && resynced.lecture.title === 'ALLEN class (moved)');
+  await adminRequest('/api/admin/lectures/' + synced.lecture.id, 'PUT', { title: 'My notes on this class' });
+  const relocked = await adminRequest('/api/admin/lectures/' + synced.lecture.id, 'PUT', { title: 'ALLEN again', importSource: 'allen', sourceId: 'S-77' });
+  check('after an Admin edit the ALLEN-created lecture is locked against imports', relocked.skipped === true && relocked.lecture.title === 'My notes on this class');
+  const { allenResponseHeaders } = require('../server');
+  const fwd = allenResponseHeaders(new Headers({ 'Set-Cookie': 'sid=1', 'Cache-Control': 'no-store', 'X-Access-Token': 'a', 'x-refresh-token': 'r', sessionid: 's', session_id: 's2', Authorization: 'Bearer a', 'Content-Type': 'application/json' }));
+  check('server proxy forwards only x-*, sessionid, session_id, authorization and content-type (never cookies)', Object.keys(fwd).sort().join(',') === 'authorization,content-type,session_id,sessionid,x-access-token,x-refresh-token');
+  check('server proxy uses redirect: manual like the Android bridge', serverSrc.includes("redirect: 'manual'"));
   server.kill(); await new Promise(r => setTimeout(r, 100)); fs.rmSync(tmp, { recursive: true, force: true });
   dom.window.close(); await new Promise(r => { upstream.closeAllConnections(); upstream.close(r); });
   console.log(`\n${passed} passed, ${failures.length} failed`);

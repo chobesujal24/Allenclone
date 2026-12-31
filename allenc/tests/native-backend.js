@@ -196,6 +196,15 @@ const call = async (p, method = 'GET', body) =>
   });
   const lid = createdLecture.lecture.id;
   check('lecture created', createdLecture.lecture.title === 'Chordates in one shot');
+  {
+    // Edit lock: an ALLEN import never overwrites a lecture the owner created or edited.
+    const own = await call('/api/admin/lectures', 'POST', { title: 'Owner class', subjectId: createdLecture.lecture.subjectId });
+    const blocked = await call('/api/admin/lectures/' + own.lecture.id, 'PUT', { title: 'ALLEN overwrite', importSource: 'allen' });
+    check('native: an ALLEN import cannot overwrite a lecture the owner made or edited', blocked.lecture && blocked.lecture.title === 'Owner class', blocked);
+    const again = await call('/api/admin/lectures/' + own.lecture.id, 'PUT', { title: 'Owner class, edited' });
+    check('native: the owner can still edit that protected lecture again', again.lecture && again.lecture.title === 'Owner class, edited', again);
+    try { await call('/api/admin/lectures/' + own.lecture.id, 'DELETE'); } catch (e) { /* cleanup only */ }
+  }
   const afterAdd = await call('/api/content');
   check('new lecture appears for students', afterAdd.lectures.some((l) => l.id === lid));
 

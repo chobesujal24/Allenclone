@@ -70,7 +70,9 @@ async function run() {
     window.__permPolicy = { notification: true, camera: true, microphone: true, location: false };
     const bridge={
       isNative:()=> '1',
-      setChrome:(light,surface)=>{window.chromeStyle={light,surface};},
+      setChrome:(light,surface)=>{window.chromeStyle={light,surface,top:''};},
+      // The packaged UI must use the single atomic call (theme + surface + status-bar tint).
+      setChromeState:(light,surface,top)=>{window.chromeStyle={light,surface,top:top||''};(window.__chromeCalls||(window.__chromeCalls=[])).push(top||'');},
       openExternal:url=>{window.__openedExternal=url;},
       toast:msg=>{window.__lastNativeToast=msg;},
       requestPermission:kind=>{
@@ -151,8 +153,14 @@ async function run() {
 
   await page.goto(start+'#/doubts');
   await shot('allie','.allie-live');
+  const allieChrome=await page.evaluate(()=>({top:window.chromeStyle.top,theme:document.documentElement.dataset.theme,atomic:(window.__chromeCalls||[]).length>0}));
+  assert.ok(allieChrome.atomic,'the packaged UI uses AllenNative.setChromeState');
+  assert.equal(allieChrome.top,allieChrome.theme==='light'?'#58b9ff':'#1a98e7');
+  console.log('PASS: Allie tints the native status-bar strip with one atomic chrome update',allieChrome);
   await page.goto(start+'#/tests');
   await shot('tests','.report');
+  assert.equal(await page.evaluate(()=>window.chromeStyle.top),'');
+  console.log('PASS: leaving Allie clears the status-bar tint immediately (no blue strip over the next screen)');
   await page.goto(start+'#/your-tests');
   await shot('your-tests','.test-list');
   await page.goto(start+'#/test-result/test_minor_nov30');

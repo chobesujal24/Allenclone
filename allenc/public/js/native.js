@@ -389,7 +389,7 @@
       var files = Array.from(ownFiles(me));
       enter(null);
       DB.batch([['DELETE FROM meta WHERE key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?', ['library.' + me.id + '#%', 'cloud.%.' + me.id + '#%', 'pin.' + me.id + '#%', 'files.' + me.id + '#%']],
-        ['DELETE FROM settings WHERE key LIKE ?', ['client.allenc.%.' + me.id]], ['DELETE FROM progress WHERE student = ?', [me.id]], ['DELETE FROM doubts WHERE student = ?', [me.id]]]);
+        ['DELETE FROM settings WHERE key LIKE ? OR key LIKE ?', ['client.allenc.%.' + me.id, 'client.allen.auth.' + me.id + '.%']], ['DELETE FROM progress WHERE student = ?', [me.id]], ['DELETE FROM doubts WHERE student = ?', [me.id]]]);
       if (files.length && typeof bridge.deleteUploads === 'function') bridge.deleteUploads(JSON.stringify(files));
       return { ok: true };
     }
@@ -735,7 +735,9 @@
     var existing = id ? DB.one('SELECT * FROM lectures WHERE id = ?', [id]) : null;
     if (id && !existing) throw fail(404, 'Lecture not found.');
     var marks = window.AllenCatalog.read(settingsMap().workspace).allenMarks || { lectures: {} };
-    if (id && body.importSource === 'allen' && marks.lectures[id] && marks.lectures[id].localEdited) return lecturesQuery(true).find(function(l) { return l.id === id; });
+    // ALLEN may only refresh a lecture it created itself and the owner never edited (same rule as server.js).
+    var allenMark = id ? marks.lectures[id] : null;
+    if (id && body.importSource === 'allen' && (!allenMark || allenMark.localEdited || !allenMark.sourceId)) return lecturesQuery(true).find(function(l) { return l.id === id; });
     var f = lectureFields(body, existing && {
       title: existing.title,
       subjectId: existing.subject_id,

@@ -620,7 +620,8 @@
     delete doc.allenEvidence;
     const cleanForStudent = t => {
       const copy = { ...t };
-      for (const key of ['sourceId', 'localEdited', 'editedAt', 'allenSnapshot', 'rankEvidence', 'rankingMode', 'syncResetAt', 'editRevision']) delete copy[key];
+      // Internal sync/edit/rank-calculation details never reach student screens (no rank notes either).
+      for (const key of ['sourceId', 'localEdited', 'editedAt', 'allenSnapshot', 'rankEvidence', 'rankingMode', 'syncResetAt', 'editRevision', 'rankNote', 'ranking']) delete copy[key];
       return copy;
     };
     const noRank = s => ({ ...s, rank: 0, total: 0, percentile: '', ...(s.ranks ? { ranks: [] } : {}) });
@@ -632,7 +633,12 @@
       // Never leave an unedited past-dated (or old +1yr rollover) synced test stuck under Upcoming.
       if (t.sourceId && !t.localEdited && s.status === 'upcoming' && s.date) {
         const ms = Date.parse(`${s.date}T12:00:00Z`);
-        if (s.date < todayIso || (Number.isFinite(ms) && ms > farFutureMs)) s.status = 'attempted';
+        if (Number.isFinite(ms) && ms > farFutureMs) {
+          // Older builds rolled yearless labels (e.g. "31 Oct") a full year ahead: 2027-10-31 -> 2026-10-31.
+          s.date = `${Number(s.date.slice(0, 4)) - 1}${s.date.slice(4)}`;
+          s.dateLabel = dates.label(s.date); s.fullDate = dates.full(s.date);
+          s.status = 'attempted';
+        } else if (s.date < todayIso) s.status = 'attempted';
       }
       if (s.status !== 'attempted' || s.resultsOut === false) return { ...s, score: 0, classAvg: 0, accuracy: 0, summary: { correct: 0, correctMarks: 0, incorrect: 0, incorrectMarks: 0, unattempted: 0 }, ranks: [], subjects: [], leaderboard: [] };
       return s.rankStatus === 'published' ? s : { ...s, ranks: s.ranks.map(r => ({ label: r.label, rank: 0, total: 0, percentile: '' })), subjects: s.subjects.map(noRank), leaderboard: [] };

@@ -21,36 +21,54 @@
   };
   const num = (obj, names) => R.number(pick(obj, names));
   const arr = v => Array.isArray(v) ? v : [];
+  // First non-empty value among the names, in that order: an empty "date" never hides "startTime".
+  const firstValue = (obj, names) => names.map(n => pick(obj, [n])).find(v => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.trim() !== ''));
   const norm = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const day = (v, preferFuture = false) => {
-    if (typeof v === 'number') { const d = new Date(v < 1e12 ? v * 1000 : v); if (!Number.isFinite(d.getTime())) return ''; v = d.toISOString(); }
+    // Epoch values are calendar days on this device (IST for ALLEN), not UTC days.
+    if (typeof v === 'number') { const d = new Date(v < 1e12 ? v * 1000 : v); return Number.isFinite(d.getTime()) ? ymd(d) : ''; }
     if (typeof v !== 'string') return '';
     const s = v.trim(); if (!s) return '';
+    if (/^\d{10,13}$/.test(s)) return day(Number(s), preferFuture);
+    // An explicit offset (e.g. +05:30) keeps ALLEN's calendar day; UTC instants convert to local day.
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]00:?00)$/i.test(s)) { const d = new Date(s); if (Number.isFinite(d.getTime())) return ymd(d); }
     if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
     const now = new Date();
     if (/\btoday\b/i.test(s)) return ymd(now);
     if (/\bday after tomorrow\b/i.test(s)) { const d = new Date(now); d.setDate(d.getDate() + 2); return ymd(d); }
     if (/\btomorrow\b/i.test(s)) { const d = new Date(now); d.setDate(d.getDate() + 1); return ymd(d); }
     if (/\byesterday\b/i.test(s)) { const d = new Date(now); d.setDate(d.getDate() - 1); return ymd(d); }
-    const dm = s.match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:[\s,]+(\d{4}))?\b/i);
-    if (dm) {
-      const dd = Number(dm[1]), mm = MONTHS[dm[2].slice(0, 3).toLowerCase()];
-      let yy = dm[3] ? Number(dm[3]) : now.getFullYear();
+    // "2 Jan", "30th Nov,2026", "Starts 8:00 AM, 2 Jan" and "Jan 2, 2027".
+    const dayFirst = s.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?(?:[\s,]+(\d{4}))?\b/i);
+    const monthFirst = dayFirst ? null : s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/i);
+    const parts = dayFirst ? [dayFirst[1], dayFirst[2], dayFirst[3]] : monthFirst ? [monthFirst[2], monthFirst[1], monthFirst[3]] : null;
+    if (parts) {
+      const dd = Number(parts[0]), mm = MONTHS[parts[1].slice(0, 3).toLowerCase()], yy = parts[2] ? Number(parts[2]) : now.getFullYear();
       const cand = new Date(yy, mm, dd);
-      if (!dm[3]) {
-        const diffDays = (cand - now) / 86400000;
-        if (diffDays < -180) cand.setFullYear(yy + 1);
-        else if (diffDays > 180) cand.setFullYear(yy - 1);
+      if (dd >= 1 && cand.getMonth() === mm) {
+        // No year printed: the nearest such date (±180 days). On 31 Dec "2 Jan" is next year,
+        // while "31 Oct" and "10 Oct" stay in this year.
+        if (!parts[2]) {
+          const diffDays = (cand - now) / 86400000;
+          if (diffDays < -180) cand.setFullYear(yy + 1);
+          else if (diffDays > 180) cand.setFullYear(yy - 1);
+        }
+        return ymd(cand);
       }
-      if (Number.isFinite(cand.getTime())) return ymd(cand);
     }
-    const d = new Date(s); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
+    // Indian day-first numeric dates: 05-01-2027 is 5 January.
+    const dmy = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/);
+    if (dmy) { const d = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])); return d.getMonth() === Number(dmy[2]) - 1 ? ymd(d) : ''; }
+    // The engine's lenient parser turns "180 Min" or "Class 11" into a date: only strings that
+    // carry a four-digit year may reach it.
+    if (!/\b\d{4}\b/.test(s) || !(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\d{1,2}[/.-]\d{1,2}[/.-]\d{4}/i.test(s))) return '';
+    const d = new Date(s); return Number.isFinite(d.getTime()) ? ymd(d) : '';
   };
   function isContainer(obj, type) {
     if (!plain(obj)) return false;
-    const hasChildList = o => plain(o) && ['cards', 'list', 'widgets', 'items', 'sections', 'tabs', 'rows', 'classes', 'slots'].some(k => Array.isArray(o[k]) && o[k].length > 0);
+    const hasChildList = o => plain(o) && ['cards', 'list', 'widgets', 'items', 'sections', 'tabs', 'rows', 'classes', 'slots', 'test_options', 'testOptions'].some(k => Array.isArray(o[k]) && o[k].length > 0);
     if (hasChildList(obj) || hasChildList(obj.data)) return true;
     return /carousel|calendar|container|section|widget|list|group/.test(type);
   }
@@ -59,13 +77,14 @@
     const type = String(obj.type || obj.widget_type || obj.widgetType || obj.card_type || '').toLowerCase();
     if (kind !== 'chapters' && isContainer(obj, type)) return false;
     if (kind === 'tests') {
-      return Boolean(scalar(obj, ['testId', 'examId', 'assessmentId'])) || /test_option|result_available|not_attempted|evaluation_pending|student_test/.test(type);
+      // Types arrive as NOT_ATTEMPTED_TEST_OPTION or as APK class names such as InProgressTestOption.
+      return Boolean(scalar(obj, ['testId', 'examId', 'assessmentId'])) || /testoption|resultavailable|notattempted|evaluationpending|inprogresstest|studenttest/.test(type.replace(/[_\s-]/g, ''));
     }
     if (kind === 'schedule') {
       const sub = scalar(obj, ['subtitle', 'subText', 'time']);
       const hasTimeText = /\b(?:starts?\s+)?\d{1,2}:\d{2}\s*(?:am|pm)?\b/i.test(sub);
       return Boolean(scalar(obj, ['meetingId', 'sessionId', 'lectureId']))
-        || /offline_batch|online_batch|live_class|scheduled_class|activity_schedule_item|scheduled_data/.test(type)
+        || /offlinebatch|onlinebatch|liveclass|scheduledclass|activityscheduleitem|scheduleddata/.test(type.replace(/[_\s-]/g, ''))
         || (Boolean(scalar(obj, ['title', 'topic'])) && Boolean(hasTimeText || pick(obj, ['scheduledAt', 'startTime', 'startDateTime', 'venue', 'facultyName', 'scheduleStatus', 'cardState']) || plain(obj.slot)));
     }
     if (kind === 'notices') {
@@ -89,13 +108,17 @@
     const push = (item, dayHint = '') => {
       if (!plain(item) || seen.has(item)) return;
       seen.add(item);
-      out.push(kind === 'schedule' && dayHint && !pick(item, ['scheduledAt', 'startTime', 'startDateTime', 'date']) ? { ...item, _parentDate: dayHint } : item);
+      out.push(kind === 'schedule' && dayHint && firstValue(item, ['scheduledAt', 'startTime', 'startDateTime', 'date']) === undefined ? { ...item, _parentDate: dayHint } : item);
     };
+    // ScheduleDayContent carries its day ("Tomorrow") on itself or on its `section`.
     const dayHintOf = obj => {
       if (!plain(obj)) return '';
-      for (const k of ['date', 'day', 'title', 'subtitle', 'label']) {
-        const v = obj[k];
-        if (typeof v === 'string' && day(v, true)) return v.trim();
+      for (const source of [obj, obj.section]) {
+        if (!plain(source)) continue;
+        for (const k of ['date', 'day', 'title', 'subtitle', 'label']) {
+          const v = source[k];
+          if (typeof v === 'string' && day(v, true)) return v.trim();
+        }
       }
       return '';
     };
@@ -185,22 +208,26 @@
     const title = scalar(raw, ['testName', 'title', 'name', 'examName']);
     if (!title || !sourceId) return null;
     const score = num(raw, ['score', 'marks', 'obtainedMarks', 'marksObtained', 'marksScored', 'totalScore', 'studentScore', 'proficiencyScore']);
-    const labelsText = Array.isArray(raw.labels) ? raw.labels.map(x => typeof x === 'string' ? x : scalar(x, ['text', 'label', 'title'])).filter(Boolean) : [];
+    // Test cards carry labels ([31 Oct] [180 Min] [Offline]) on themselves or inside `data`.
+    const labelsText = Array.isArray(raw.labels) || Array.isArray(pick(raw, ['labels'])) ? (Array.isArray(raw.labels) ? raw.labels : pick(raw, ['labels'])).map(x => typeof x === 'string' ? x : scalar(x, ['text', 'label', 'title'])).filter(Boolean) : [];
     const state = scalar(raw, ['status', 'state', 'testStatus', 'testState']).toLowerCase();
     const resultFlag = pick(raw, ['resultsOut', 'resultPublished']);
-    const published = resultFlag === true || /publish|declared|result_out|result_available/i.test(scalar(raw, ['resultStatus', 'testState', 'status']));
+    const resultText = scalar(raw, ['resultStatus', 'testState', 'status']);
+    const published = resultFlag === true || (/publish|declared|result_out|result_available/i.test(resultText) && !/(?:not|un)[_\s-]?publish/i.test(resultText));
     const explicitUpcoming = /upcoming|scheduled|future|live/.test(state);
     const labelDate = labelsText.map(t => day(t, explicitUpcoming)).find(Boolean) || '';
-    const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), explicitUpcoming) || labelDate;
+    const date = day(firstValue(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), explicitUpcoming) || labelDate;
     const today = ymd(new Date());
     const isPastDate = Boolean(date && date < today);
     let status;
+    // NOT_ATTEMPTED contains "attempt", so it is decided before the generic attempted states.
+    // ACTIVE is not an upcoming signal: only the date decides then.
     if (/missed|absent|expired/.test(state)) status = 'missed';
-    else if (score !== null || published || /complete|attempt|done|submitted|eval|result/.test(state)) status = 'attempted';
-    else if (/not_attempted/.test(state) && isPastDate) status = 'missed';
+    else if (score !== null || published) status = 'attempted';
+    else if (/not[_\s-]?attempted|unattempted/.test(state)) status = isPastDate ? 'missed' : 'upcoming';
+    else if (/complete|attempt|done|submitted|eval|result|in[_\s-]?progress/.test(state)) status = 'attempted';
     else if (explicitUpcoming && !isPastDate) status = 'upcoming';
     else if (isPastDate) status = 'attempted';
-    else if (resultFlag === false) status = 'upcoming';
     else status = 'upcoming';
     const durMatch = labelsText.join(' ').match(/(\d+)\s*min/i);
     const out = {
@@ -240,24 +267,30 @@
     const built = new Date(`${isoDay}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`);
     return Number.isFinite(built.getTime()) ? built : null;
   }
+  const SUBJECTS = [['Physics', /\b(physics|phys|phy)\b/i], ['Chemistry', /\b(chemistry|chem|organic|inorganic|physical chemistry)\b/i], ['Maths', /\b(maths?|mathematics)\b/i], ['Biology', /\b(biology|bio|botany|zoology)\b/i]];
+  const canonicalSubject = text => (SUBJECTS.find(([, re]) => re.test(String(text || ''))) || [''])[0];
   function inferSubject(raw, title) {
     const direct = scalar(raw, ['subjectName', 'subject', 'label']);
-    if (direct && !/^(today|tomorrow|day after|live|offline|online|upcoming|scheduled|completed)/i.test(direct)) return direct;
-    const hay = `${direct} ${title} ${scalar(raw, ['subtitle', 'subText'])}`;
-    if (/\b(physics|phy)\b/i.test(hay)) return 'Physics';
-    if (/\b(chemistry|chem|organic|inorganic)\b/i.test(hay)) return 'Chemistry';
-    if (/\b(maths?|mathematics)\b/i.test(hay)) return 'Maths';
-    if (/\b(biology|bio|botany|zoology)\b/i.test(hay)) return 'Biology';
-    return direct;
+    // "Mathematics", "Phy" or "Chem" map onto the library's own subject names and artwork.
+    const named = canonicalSubject(direct) || canonicalSubject(`${title} ${scalar(raw, ['subtitle', 'subText'])}`);
+    if (named) return named;
+    return direct && !/^(today|tomorrow|day after|live|offline|online|upcoming|scheduled|completed|ongoing|starts?)/i.test(direct) ? direct : '';
   }
-  function lecture(raw) {
+  // SDUI cards arrive either flat or as { type, data: { title, subtitle, slot, ... } }.
+  function unwrapCard(raw) {
+    if (!plain(raw) || !plain(raw.data) || scalar({ title: raw.title, topic: raw.topic }, ['title', 'topic'])) return raw;
+    const inner = raw.data;
+    return { ...inner, type: inner.type || raw.type || raw.widget_type || raw.card_type, _parentDate: raw._parentDate, id: inner.id ?? raw.id };
+  }
+  function lecture(input) {
+    const raw = unwrapCard(input);
     const title = scalar(raw, ['title', 'topic', 'meetingTitle', 'lectureName', 'name']);
-    const start = pick(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']) || raw._parentDate;
+    const start = firstValue(raw, ['scheduledAt', 'startTime', 'startDateTime', 'date']) || raw._parentDate;
     const slotText = plain(raw.slot) ? scalar(raw.slot, ['text', 'title']) : scalar(raw, ['slot', 'time', 'subText', 'subtitle']);
     const d = parseTimeDate(start, slotText);
     const sourceId = scalar(raw, ['meetingId', 'sessionId', 'lectureId', 'id']) || (title && d ? `sdui_${norm(title).slice(0, 28)}_${d.toISOString().slice(0, 16)}` : '');
     if (!sourceId || !title || !d) return null;
-    const modeText = `${scalar(raw, ['mode', 'type', 'widgetType', 'state', 'venue'])} ${title}`.toLowerCase();
+    const modeText = ['mode', 'type', 'widgetType', 'state', 'venue', 'label', 'scheduleStatus', 'cardState'].map(k => scalar(raw, [k])).concat(title).join(' ').toLowerCase();
     const subject = inferSubject(raw, title);
     const artBySubject = { Physics: '/assets/art/physics-track.webp', Maths: '/assets/art/maths-graph.webp', Chemistry: '/assets/art/chemistry-atom.webp' };
     const facRaw = scalar(raw, ['faculty', 'facultyName', 'teacherName']);
@@ -265,13 +298,15 @@
     const faculty = facRaw || (/^starts?\s+\d/i.test(subFallback) ? '' : subFallback);
     return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || 90, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
   }
+  // Layout stubs (100+ page_layout entries), tracking and tab icons hide the real widgets.
+  const COMPACT_SKIP = new Set(['page_layout', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'selected_tab_icon', 'default_tab_icon']);
   function redact(value, depth = 0, compact = false) {
     if (depth > 22) return '[truncated]';
     if (Array.isArray(value)) return value.slice(0, 100).map(x => redact(x, depth + 1, compact));
     if (!plain(value)) return value;
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      if (compact && (k === 'page_layout' || k === 'tracking_params' || k === 'view_tracking_params' || k === 'click_tracking_params' || k === 'seo_data')) {
+      if (compact && COMPACT_SKIP.has(k)) {
         if (k === 'page_layout' && Array.isArray(v)) out[k] = `[${v.length} layout entries omitted]`;
         continue;
       }
@@ -279,5 +314,5 @@
     }
     return out;
   }
-  return { pick, scalar, num, rows, discoverPageUrls, ranks, test, lecture, evidence, norm, redact, day };
+  return { pick, scalar, num, rows, discoverPageUrls, ranks, test, lecture, evidence, norm, redact, day, canonicalSubject };
 });

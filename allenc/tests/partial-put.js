@@ -167,3 +167,14 @@ module.exports = async function runPartialPutTests(check) {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 };
+
+/* Standalone: `node tests/partial-put.js` runs this suite on its own with a pass/fail summary. */
+if (require.main === module) {
+  let passed = 0; const failures = [];
+  const check = (name, ok, info) => { if (ok) { passed++; console.log('  PASS  ' + name); } else { failures.push(name); console.error('  FAIL  ' + name, info ?? ''); } };
+  module.exports(check).then(() => {
+    console.log(`\n${passed} passed, ${failures.length} failed`);
+    if (!passed) { console.error('no checks ran'); process.exitCode = 1; }
+    if (failures.length) { console.log('failed: ' + failures.join(', ')); process.exitCode = 1; }
+  }, (error) => { console.error('suite crashed:', error); process.exit(1); });
+}

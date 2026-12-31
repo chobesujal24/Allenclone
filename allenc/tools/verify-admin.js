@@ -4,13 +4,26 @@ process.env.TZ ||= 'Asia/Kolkata'; // classes follow Indian time
  * Works against any host:  PREVIEW_BASE=http://localhost:3000 node tools/verify-admin.js [shots dir]
  * Set ADMIN_WIDTH=390 to use the panel at phone size.
  * It changes and restores data, so use a test database. */
-const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), os = require('os');
-const BASE = process.env.PREVIEW_BASE || 'http://localhost:3000', OUT = process.argv[2] || '', PASSWORD = process.env.ADMIN_PASSWORD || 'allen2026';
+const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), os = require('os'), net = require('net'), crypto = require('crypto');
+const { spawn } = require('child_process');
+// Without PREVIEW_BASE it starts its own server.js on a free port with a throwaway database.
+let BASE = process.env.PREVIEW_BASE || '', PASSWORD = process.env.ADMIN_PASSWORD || 'allen2026', server = null, scratch = '';
+const OUT = process.argv[2] || '';
+async function selfHost() {
+  if (BASE) return;
+  const port = await new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'allen-admin-')); PASSWORD = crypto.randomBytes(12).toString('hex'); BASE = `http://127.0.0.1:${port}`;
+  server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: path.join(__dirname, '..'), stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, SUPABASE_URL: '', SUPABASE_PUBLISHABLE_KEY: '', HOST: '127.0.0.1', PORT: String(port), ALLENC_ADMIN_PASSWORD: PASSWORD, ALLENC_DB: path.join(scratch, 'library.db'), SESSION_SECRET: crypto.randomBytes(32).toString('hex') } });
+  for (let i = 0; i < 80; i++) { if (await fetch(BASE + '/api/health').then(r => r.ok, () => false)) return; await new Promise(r => setTimeout(r, 100)); }
+  throw new Error('server.js did not start');
+}
 let pass = 0; const bad = [];
 const ok = (name, value, extra) => { if (value) { pass += 1; console.log('  PASS  ' + name); } else { bad.push(name); console.log('  FAIL  ' + name, extra === undefined ? '' : JSON.stringify(extra)); } };
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
 (async () => {
-  const browser = await chromium.launch(), errors = [];
+  await selfHost();
+  const browser = await chromium.launch({ channel: process.env.CHANNEL || undefined }), errors = [];
   const open = async viewport => {
     const c = await browser.newContext({ viewport, serviceWorkers: 'block', timezoneId: 'Asia/Kolkata', locale: 'en-IN', deviceScaleFactor: 2 }), p = await c.newPage();
     p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => d.accept());
@@ -103,4 +116,8 @@ if (OUT) fs.mkdirSync(OUT, { recursive: true });
   ok('no page errors or failed requests', !errors.length, errors);
   console.log(`\n${pass} passed, ${bad.length} failed`); if (bad.length) { console.log('failed: ' + bad.join(' | ')); process.exitCode = 1; }
   await browser.close();
-})().catch(e => { console.error(e); process.exit(1); });
+})().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => {
+  if (server) server.kill();
+  if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
+  if (process.exitCode) setTimeout(() => process.exit(process.exitCode), 500).unref();
+});
