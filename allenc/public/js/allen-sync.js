@@ -4,12 +4,13 @@
   const A = window.AllenAdapter, C = window.AllenCatalog;
   const BASE = 'https://api.allen-live.in';
   const PAGE_HOME = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/home', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/home)' };
+  const PAGE_TESTS = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/tests', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/tests)' };
   const PAGE_ASYNC = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/async-home-1', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/async-home-1)' };
   const ENDPOINTS = {
     tests: [
-      { method: 'GET', path: '/api/v1/tests/student-tests:byCompletionStatus' },
+      { method: 'GET', path: '/api/v1/tests/student-tests:byCompletionStatus?status=all&mode=all&page_number=1&page_size=25', label: 'GET /api/v1/tests/student-tests:byCompletionStatus' },
+      PAGE_TESTS,
       { method: 'GET', path: '/api/v1/custom-test/practice/v2' },
-      PAGE_HOME,
     ],
     schedule: [
       PAGE_HOME,
@@ -21,8 +22,6 @@
     chapters: [
       { method: 'GET', path: '/api/v1/active-learning/home?page_no=1' },
       { method: 'GET', path: '/api/v1/active-learning/library' },
-      { method: 'GET', path: '/v1/study-plan/subject/listing' },
-      { method: 'POST', path: '/lmm-bff/api/v1/self-study/subject-tabs', body: {} },
     ],
   };
   let host = {}, sequence = 0;
@@ -243,11 +242,20 @@
       if (groups.tests?.length) {
         const data = await api('/api/admin/data'), doc = C.read(data.settings.workspace);
         const list = JSON.parse(JSON.stringify(doc.testsCatalog)), evidence = { ...(doc.allenEvidence || {}) };
-        for (const incoming of uniq(groups.tests.map(A.test))) {
+        let insightsTried = 0;
+        for (let incoming of uniq(groups.tests.map(A.test))) {
           const hit = list.find(t => t.sourceId === incoming.sourceId || (A.norm(t.title) === A.norm(incoming.title) && incoming.date && t.date === incoming.date));
+          if (hit?.localEdited) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
+          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
+          if (incoming.status === 'attempted' && incoming.score === undefined && incoming.sourceId && insightsTried < 10) {
+            insightsTried++;
+            const det = await authorized('GET', `/api/v1/tests/${encodeURIComponent(incoming.sourceId)}/result-insights?attempt=0`); guard(ctx);
+            if (!det.error && det.status >= 200 && det.status < 300) {
+              const rich = A.test({ ...bodyOf(det), testId: incoming.sourceId, title: incoming.title, date: incoming.date || undefined });
+              if (rich) incoming = { ...incoming, ...rich, date: rich.date || incoming.date, durationMin: rich.durationMin || incoming.durationMin };
+            }
+          }
           evidence[incoming.sourceId] = incoming.rankEvidence;
-          if (hit?.localEdited) { report.skipped++; continue; }
-          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false) { report.skipped++; continue; }
           const snapshot = { ...incoming }; delete snapshot.rankEvidence;
           if (hit) { Object.assign(hit, incoming, { id: hit.id, allenSnapshot: snapshot }); report.updated++; }
           else { list.push({ ...incoming, id: `allen_${incoming.sourceId.replace(/[^\w-]/g, '').slice(0, 38)}`, visible: true, allenSnapshot: snapshot }); report.added++; }

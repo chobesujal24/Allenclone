@@ -3,10 +3,10 @@
   'use strict';
   const PRESETS = [
     { label: 'POST getPage (/home)', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/home","page_number":1}' },
-    { label: 'GET tests list', method: 'GET', path: '/api/v1/tests/student-tests:byCompletionStatus', body: '' },
-    { label: 'GET practice v2', method: 'GET', path: '/api/v1/custom-test/practice/v2', body: '' },
-    { label: 'GET active home', method: 'GET', path: '/api/v1/active-learning/home?page_no=1', body: '' },
-    { label: 'GET study subjects', method: 'GET', path: '/v1/study-plan/subject/listing', body: '' },
+    { label: 'POST getPage (/tests)', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/tests","page_number":1}' },
+    { label: 'GET tests (all)', method: 'GET', path: '/api/v1/tests/student-tests:byCompletionStatus?status=all&mode=all&page_number=1&page_size=25', body: '' },
+    { label: 'POST async-home', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/async-home-1","page_number":1}' },
+    { label: 'GET active library', method: 'GET', path: '/api/v1/active-learning/library', body: '' },
     { label: 'GET profile', method: 'GET', path: '/api/v1/user/profile', body: '' },
   ];
   const ui = { mode: 'otp', transactionId: '', phone: '', country: '+91', busy: false, error: '', response: '', endpoint: '/api/v1/pages/getPage', method: 'POST', inspectBody: '{"page_url":"/home","page_number":1}', diagOpen: false, manualOpen: false };
@@ -37,7 +37,7 @@
           <small class="connection-muted">${coverage.length ? 'See endpoint-by-endpoint results below.' : 'No authenticated API coverage has been verified on this device.'}</small>
         </div></section>
         <p class="connection-error" role="alert">${esc(ui.error)}</p>
-        <details class="connection-details" ${coverage.length ? 'open' : ''}><summary>API coverage <span>${coverage.filter(r => r.ok).length} / ${coverage.length || totalConfigured} responded</span></summary><p>These are runtime results for your account, not a claim that every private ALLEN API is supported.</p><ul class="connection-coverage">${coverage.map(row => `<li><span class="connection-http ${row.ok ? 'ok' : 'bad'}">${row.status || 'Offline'}</span><div><code>${esc(row.path)}</code><small>${esc(row.message)} · ${row.count} rows received${row.mapped !== undefined ? ` · ${row.mapped} parsed` : ''}</small></div></li>`).join('') || '<li>Connect, then import to verify each endpoint.</li>'}</ul></details>
+        <details class="connection-details" ${coverage.length ? 'open' : ''}><summary>API coverage <span>${coverage.filter(r => r.ok).length} / ${coverage.length || totalConfigured} responded</span></summary><p>These are runtime results for your account, not a claim that every private ALLEN API is supported.</p><ul class="connection-coverage">${coverage.map(row => `<li><span class="connection-http ${row.ok ? 'ok' : 'bad'}">${row.status || 'Offline'}</span><div><code>${esc(row.path)}</code><small>${row.group ? `[${esc(row.group)}] ` : ''}${esc(row.message)} · ${row.count} rows received${row.mapped !== undefined ? ` · ${row.mapped} parsed` : ''}</small></div></li>`).join('') || '<li>Connect, then import to verify each endpoint.</li>'}</ul></details>
         <details class="connection-details"><summary>Import history</summary><ul class="connection-history">${s.log.map(row => `<li><time>${esc(when(row.at))}</time><span>${esc(row.text)}</span></li>`).join('') || '<li>No imports yet.</li>'}</ul></details>
         <details class="connection-details" id="allen-diag" ${ui.diagOpen ? 'open' : ''}><summary>Advanced & diagnostics</summary><div class="form-stack">
           <form id="allen-inspect" class="form-stack">
