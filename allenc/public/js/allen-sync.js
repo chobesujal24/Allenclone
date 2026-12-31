@@ -4,6 +4,7 @@
   const A = window.AllenAdapter, C = window.AllenCatalog;
   const BASE = 'https://api.allen-live.in';
   const PAGE_HOME = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/home', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/home)' };
+  const PAGE_EXPLORE = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/explore', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/explore)' };
   const PAGE_TESTS = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/tests', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/tests)' };
   const PAGE_ASYNC = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: '/async-home-1', page_number: 1 }, label: 'POST /api/v1/pages/getPage (/async-home-1)' };
   const ENDPOINTS = {
@@ -14,6 +15,7 @@
     ],
     schedule: [
       PAGE_HOME,
+      PAGE_EXPLORE,
       PAGE_ASYNC,
     ],
     notices: [
@@ -248,7 +250,7 @@
           for (const pageUrl of A.discoverPageUrls(body)) {
             if (discovered >= 5) break;
             if (group === 'tests' && !/test|exam|result/i.test(pageUrl)) continue;
-            if (group === 'schedule' && !/sched|plan|cal|class/i.test(pageUrl)) continue;
+            if (group === 'schedule' && !/sched|plan|cal|class|explore|timetable/i.test(pageUrl)) continue;
             if (group === 'notices' && !/notice|announc|notif/i.test(pageUrl)) continue;
             const child = { method: 'POST', path: '/api/v1/pages/getPage', body: { page_url: pageUrl, page_number: 1 }, label: `POST /api/v1/pages/getPage (${pageUrl})` };
             if (!visited.has(specKey(child))) { queue.push(child); discovered++; }
@@ -315,10 +317,18 @@
           if (hit) { Object.assign(hit, incoming, { id: hit.id, allenSnapshot: snapshot }); report.updated++; }
           else { list.push({ ...incoming, id: `allen_${incoming.sourceId.replace(/[^\w-]/g, '').slice(0, 38)}`, visible: true, allenSnapshot: snapshot }); report.added++; }
         }
-        // Also heal any older unedited synced tests whose exam date has already passed.
+        // Also heal older unedited synced tests whose date passed OR rolled +1 year from the old ±45d parser.
         const nowD = new Date(), todayIso = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+        const farFutureMs = nowD.getTime() + 150 * 86400000;
         for (const t of list) {
-          if (t.sourceId && !t.localEdited && t.status === 'upcoming' && t.date && t.date < todayIso) {
+          if (!t.sourceId || t.localEdited || t.status !== 'upcoming' || !t.date) continue;
+          const parsedMs = Date.parse(`${t.date}T12:00:00Z`);
+          if (Number.isFinite(parsedMs) && parsedMs > farFutureMs) {
+            const yr = Number(t.date.slice(0, 4)) - 1;
+            t.date = `${yr}${t.date.slice(4)}`;
+            t.status = 'attempted';
+            report.updated++;
+          } else if (t.date < todayIso) {
             t.status = 'attempted';
             report.updated++;
           }
@@ -410,7 +420,7 @@
     }
     const res = await authorized(method, path, callOpts);
     const body = bodyOf(res);
-    return { ...res, headers: A.redact(res.headers), body: body ? JSON.stringify(A.redact(body), null, 2) : String(res.body || '').slice(0, 8000) };
+    return { ...res, headers: A.redact(res.headers), body: body ? JSON.stringify(A.redact(body, 0, true), null, 2) : String(res.body || '').slice(0, 8000) };
   }
   window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; hydrateFromCloud(); return window.AllenSync; }, hydrateFromCloud, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, run, auto, inspect };
 })();

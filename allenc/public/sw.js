@@ -1,7 +1,7 @@
 'use strict';
 // Public shell only: never put a signed-in response, admin page or a student
 // API response in the Cache API. User-saved notes live in per-profile storage.
-const CACHE = 'allenc-shell-30';
+const CACHE = 'allenc-shell-31';
 const shell = [
   '/', '/css/shell.css', '/css/app.css', '/js/app.js', '/js/seed-data.js', '/js/catalog.js',
   '/js/native.js', '/js/study.js', '/js/shell.js', '/manifest.webmanifest',

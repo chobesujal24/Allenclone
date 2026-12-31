@@ -41,8 +41,8 @@
       const cand = new Date(yy, mm, dd);
       if (!dm[3]) {
         const diffDays = (cand - now) / 86400000;
-        if (preferFuture && diffDays < -45) cand.setFullYear(yy + 1);
-        else if (!preferFuture && diffDays > 45) cand.setFullYear(yy - 1);
+        if (diffDays < -180) cand.setFullYear(yy + 1);
+        else if (diffDays > 180) cand.setFullYear(yy - 1);
       }
       if (Number.isFinite(cand.getTime())) return ymd(cand);
     }
@@ -99,8 +99,9 @@
       }
       return '';
     };
+    const SKIP_KEYS = new Set(['page_layout', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'layout_params', 'selected_tab_icon', 'default_tab_icon']);
     function walk(obj, depth = 0, dayHint = '') {
-      if (depth > 11 || !obj) return;
+      if (depth > 24 || !obj) return;
       if (Array.isArray(obj)) {
         for (const item of obj) {
           if (looksLike(item, kind)) { push(item, dayHint); continue; }
@@ -113,13 +114,14 @@
       if (looksLike(obj, kind)) { push(obj, nextHint); return; }
       const consumed = new Set();
       for (const [k, v] of Object.entries(obj)) {
+        if (SKIP_KEYS.has(k)) continue;
         if (Array.isArray(v) && wanted.has(key(k))) {
           consumed.add(k);
           for (const item of v) { if (plain(item)) push(item, nextHint); }
         }
       }
       for (const [k, v] of Object.entries(obj)) {
-        if (consumed.has(k)) continue;
+        if (consumed.has(k) || SKIP_KEYS.has(k)) continue;
         if (plain(v) || Array.isArray(v)) walk(v, depth + 1, nextHint);
       }
     }
@@ -129,7 +131,7 @@
   function discoverPageUrls(body) {
     const urls = new Set();
     function walk(obj, depth = 0) {
-      if (depth > 11 || !obj) return;
+      if (depth > 20 || !obj) return;
       if (Array.isArray(obj)) { obj.forEach(x => walk(x, depth + 1)); return; }
       if (!plain(obj)) return;
       for (const k of ['page_url', 'pageUrl', 'url', 'route', 'deeplink', 'deep_link', 'path', 'target', 'link']) {
@@ -137,10 +139,10 @@
         if (typeof v !== 'string') continue;
         const cleaned = v.trim().replace(/^allen:\/\/[^/]*/i, '').replace(/^https?:\/\/allen\.in/i, '').split('?')[0];
         if (/^\/[a-z0-9_/-]{2,80}$/i.test(cleaned)) {
-          if (/test|sched|plan|study|cal|class|notice|learn|home|timetable/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui)/i.test(cleaned)) urls.add(cleaned);
+          if (/test|sched|plan|study|cal|class|notice|learn|home|timetable|explore/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui)/i.test(cleaned)) urls.add(cleaned);
         }
       }
-      for (const v of Object.values(obj)) { if (plain(v) || Array.isArray(v)) walk(v, depth + 1); }
+      for (const [k, v] of Object.entries(obj)) { if (k !== 'page_layout' && (plain(v) || Array.isArray(v))) walk(v, depth + 1); }
     }
     walk(body);
     return [...urls];
@@ -187,7 +189,7 @@
     const state = scalar(raw, ['status', 'state', 'testStatus', 'testState']).toLowerCase();
     const resultFlag = pick(raw, ['resultsOut', 'resultPublished']);
     const published = resultFlag === true || /publish|declared|result_out|result_available/i.test(scalar(raw, ['resultStatus', 'testState', 'status']));
-    const explicitUpcoming = /upcoming|scheduled|future|live|active/.test(state);
+    const explicitUpcoming = /upcoming|scheduled|future|live/.test(state);
     const labelDate = labelsText.map(t => day(t, explicitUpcoming)).find(Boolean) || '';
     const date = day(pick(raw, ['examDate', 'date', 'scheduledAt', 'startTime', 'testTime']), explicitUpcoming) || labelDate;
     const today = ymd(new Date());
@@ -263,11 +265,19 @@
     const faculty = facRaw || (/^starts?\s+\d/i.test(subFallback) ? '' : subFallback);
     return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || 90, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
   }
-  function redact(value, depth = 0) {
-    if (depth > 12) return '[truncated]';
-    if (Array.isArray(value)) return value.slice(0, 100).map(x => redact(x, depth + 1));
+  function redact(value, depth = 0, compact = false) {
+    if (depth > 22) return '[truncated]';
+    if (Array.isArray(value)) return value.slice(0, 100).map(x => redact(x, depth + 1, compact));
     if (!plain(value)) return value;
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, /token|password|authorization|cookie|otp|secret|session.?id/i.test(k) ? '[redacted]' : redact(v, depth + 1)]));
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (compact && (k === 'page_layout' || k === 'tracking_params' || k === 'view_tracking_params' || k === 'click_tracking_params' || k === 'seo_data')) {
+        if (k === 'page_layout' && Array.isArray(v)) out[k] = `[${v.length} layout entries omitted]`;
+        continue;
+      }
+      out[k] = /token|password|authorization|cookie|otp|secret|session.?id/i.test(k) ? '[redacted]' : redact(v, depth + 1, compact);
+    }
+    return out;
   }
   return { pick, scalar, num, rows, discoverPageUrls, ranks, test, lecture, evidence, norm, redact, day };
 });

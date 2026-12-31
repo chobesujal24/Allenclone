@@ -5,7 +5,7 @@
     { label: 'POST getPage (/home)', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/home","page_number":1}' },
     { label: 'POST getPage (/tests)', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/tests","page_number":1}' },
     { label: 'GET tests (all)', method: 'GET', path: '/api/v1/tests/student-tests:byCompletionStatus?status=all&mode=all&page_number=1&page_size=25', body: '' },
-    { label: 'POST getPage (/schedule)', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/schedule","page_number":1}' },
+    { label: 'POST getPage (/explore)', method: 'POST', path: '/api/v1/pages/getPage', body: '{"page_url":"/explore","page_number":1}' },
     { label: 'GET active library', method: 'GET', path: '/api/v1/active-learning/library', body: '' },
     { label: 'GET profile', method: 'GET', path: '/api/v1/user/profile', body: '' },
   ];
