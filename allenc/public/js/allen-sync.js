@@ -262,7 +262,7 @@
             if (!visited.has(specKey(child))) { queue.push(child); discovered++; }
           }
         }
-        const pg = body?.pagination_data || body?.data?.pagination_data || body?.paginationData;
+        const pg = body?.pagination_data || body?.data?.pagination_data || body?.data?.tab_data?.[0]?.tab_info?.page_data?.pagination_data || body?.paginationData;
         if (spec.path === '/api/v1/pages/getPage' && pg?.has_next_page === true) {
           const nextPage = (Number(pg.current_page ?? spec.body?.page_number) || 1) + 1;
           if (nextPage <= 4) {
@@ -431,7 +431,9 @@
     }
     const res = await authorized(method, path, callOpts);
     const body = bodyOf(res);
-    return { ...res, headers: A.redact(res.headers), body: body ? JSON.stringify(A.redact(body, 0, true), null, 2) : String(res.body || '').slice(0, 8000) };
+    const summary = body && typeof A.summarizePage === 'function' ? A.summarizePage(body) : null;
+    const shown = body ? (summary ? { _widgets_summary: summary, ...A.redact(body, 0, true) } : A.redact(body, 0, true)) : null;
+    return { ...res, headers: A.redact(res.headers), body: shown ? JSON.stringify(shown, null, 2) : String(res.body || '').slice(0, 8000) };
   }
   window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; hydrateFromCloud(); return window.AllenSync; }, hydrateFromCloud, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, forget, run, auto, inspect };
 })();

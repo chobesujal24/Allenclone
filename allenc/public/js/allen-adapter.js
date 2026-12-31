@@ -17,7 +17,13 @@
   }
   const scalar = (obj, names) => {
     const v = pick(obj, names);
-    return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+    if (typeof v === 'string' || typeof v === 'number') return String(v).trim();
+    if (plain(v)) {
+      for (const k of ['text', 'value', 'title', 'label', 'name']) {
+        if (typeof v[k] === 'string' || typeof v[k] === 'number') return String(v[k]).trim();
+      }
+    }
+    return '';
   };
   const num = (obj, names) => R.number(pick(obj, names));
   const arr = v => Array.isArray(v) ? v : [];
@@ -122,7 +128,7 @@
       }
       return '';
     };
-    const SKIP_KEYS = new Set(['page_layout', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'layout_params', 'selected_tab_icon', 'default_tab_icon']);
+    const SKIP_KEYS = new Set(['page_layout', 'onscroll_actions', 'onload_actions', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'layout_params', 'selected_tab_icon', 'default_tab_icon']);
     function walk(obj, depth = 0, dayHint = '') {
       if (depth > 24 || !obj) return;
       if (Array.isArray(obj)) {
@@ -140,7 +146,12 @@
         if (SKIP_KEYS.has(k)) continue;
         if (Array.isArray(v) && wanted.has(key(k))) {
           consumed.add(k);
-          for (const item of v) { if (plain(item)) push(item, nextHint); }
+          for (const item of v) {
+            if (!plain(item)) continue;
+            const t = String(item.type || item.widget_type || item.widgetType || item.card_type || '').toLowerCase();
+            if (kind !== 'chapters' && isContainer(item, t)) walk(item, depth + 1, nextHint);
+            else push(item, nextHint);
+          }
         }
       }
       for (const [k, v] of Object.entries(obj)) {
@@ -165,7 +176,7 @@
           if (/test|sched|plan|study|cal|class|notice|learn|home|timetable|explore/i.test(cleaned) && !/^\/(api|v1|assets|doubts|download|taj-ui)/i.test(cleaned)) urls.add(cleaned);
         }
       }
-      for (const [k, v] of Object.entries(obj)) { if (k !== 'page_layout' && (plain(v) || Array.isArray(v))) walk(v, depth + 1); }
+      for (const [k, v] of Object.entries(obj)) { if (k !== 'page_layout' && k !== 'onscroll_actions' && (plain(v) || Array.isArray(v))) walk(v, depth + 1); }
     }
     walk(body);
     return [...urls];
@@ -298,8 +309,8 @@
     const faculty = facRaw || (/^starts?\s+\d/i.test(subFallback) ? '' : subFallback);
     return { sourceId, title, scheduledAt: d.toISOString(), faculty, durationMin: num(raw, ['durationMin', 'duration']) || 90, classType: /live|online/.test(modeText) && !/offline/.test(modeText) ? 'live' : 'offline', subject, thumbnail: artBySubject[subject] || '' };
   }
-  // Layout stubs (100+ page_layout entries), tracking and tab icons hide the real widgets.
-  const COMPACT_SKIP = new Set(['page_layout', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'selected_tab_icon', 'default_tab_icon']);
+  // Layout stubs, survey bottomsheets, tracking and styles hide real page_content.widgets in Inspector.
+  const COMPACT_SKIP = new Set(['page_layout', 'onscroll_actions', 'onload_actions', 'tracking_params', 'view_tracking_params', 'click_tracking_params', 'seo_data', 'selected_tab_icon', 'default_tab_icon', 'style']);
   function redact(value, depth = 0, compact = false) {
     if (depth > 22) return '[truncated]';
     if (Array.isArray(value)) return value.slice(0, 100).map(x => redact(x, depth + 1, compact));
@@ -307,12 +318,40 @@
     const out = {};
     for (const [k, v] of Object.entries(value)) {
       if (compact && COMPACT_SKIP.has(k)) {
-        if (k === 'page_layout' && Array.isArray(v)) out[k] = `[${v.length} layout entries omitted]`;
+        if ((k === 'page_layout' || k === 'onscroll_actions' || k === 'onload_actions') && Array.isArray(v)) out[k] = `[${v.length} ${k} entries omitted]`;
         continue;
       }
       out[k] = /token|password|authorization|cookie|otp|secret|session.?id/i.test(k) ? '[redacted]' : redact(v, depth + 1, compact);
     }
     return out;
   }
-  return { pick, scalar, num, rows, discoverPageUrls, ranks, test, lecture, evidence, norm, redact, day, canonicalSubject };
+  /** Builds a compact top-of-payload summary of SDUI widgets so mobile copy/paste never cuts off before widgets appear. */
+  function summarizePage(body) {
+    if (!plain(body)) return null;
+    const roots = [body.data, body.page_data, ...(Array.isArray(body.data?.tab_data) ? body.data.tab_data.map(t => t?.tab_info?.page_data) : [])].filter(plain);
+    const widgets = [];
+    for (const r of roots) {
+      for (const bucket of ['widgets', 'header_widgets', 'floating_widgets']) {
+        if (Array.isArray(r.page_content?.[bucket])) widgets.push(...r.page_content[bucket].filter(plain));
+      }
+    }
+    if (!widgets.length && !roots.length) return null;
+    const pg = body.pagination_data || body.data?.pagination_data || roots.map(r => r.pagination_data).find(plain) || null;
+    const widgetTypes = widgets.map((w, i) => ({
+      i, type: scalar(w, ['type', 'widget_type', 'widgetType']) || '(unknown)',
+      title: scalar(w, ['title', 'heading', 'name']).slice(0, 60),
+      dataKeys: plain(w.data) ? Object.keys(w.data).slice(0, 12) : [],
+    }));
+    const schedRe = /sched|cal|class|batch|session|meeting|timetable|live|async|lecture/i;
+    const scheduleWidgets = widgets.filter(w => schedRe.test(JSON.stringify(w).slice(0, 600))).slice(0, 6).map(w => redact(w, 0, true));
+    return {
+      page_name: scalar(body.data?.page_info || roots[0]?.page_info, ['name', 'title']),
+      pagination_data: pg,
+      widget_count: widgets.length,
+      widget_types: widgetTypes,
+      discovered_urls: discoverPageUrls(body),
+      schedule_widgets: scheduleWidgets,
+    };
+  }
+  return { pick, scalar, num, rows, discoverPageUrls, summarizePage, ranks, test, lecture, evidence, norm, redact, day, canonicalSubject };
 });
