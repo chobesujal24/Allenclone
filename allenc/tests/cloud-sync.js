@@ -142,6 +142,30 @@ module.exports = async function runCloudSync(check) {
   one.online = true; cloud.state.tokens.clear();
   check('an expired token is renewed without asking again', await w.AllenCloud.sync() === true && w.AllenCloud.signedIn);
 
+  console.log('\nAI keys stay on the device');
+  {
+    const KEYS = /gsk-phone-main-1|sk-or-phone-two-2|gsk-old-upload-3/;
+    const own = async (phone, win2) => (await phone.call(win2, '/api/admin/allie')).config;
+    await w.StudyApp.post('/api/admin/allie', { provider: 'custom', baseUrl: 'https://api.groq.com/openai/v1', model: 'qwen/qwen3.8-27b', apiKey: 'gsk-phone-main-1', fallbacks: [{ id: 'or', baseUrl: 'https://openrouter.ai/api/v1', model: 'g', addKeys: 'sk-or-phone-two-2' }] });
+    await w.AllenCloud.sync(); await v.AllenCloud.sync();
+    check('routes sync to Supabase without any key', rowOf('sujal@mail.test').payload.settings.allie.fallbacks[0].model === 'g' && !KEYS.test(JSON.stringify(cloud.state)));
+    const other = await own(two, v);
+    check('the other phone gets the routes and asks for its own keys', other.fallbacks.length === 1 && !other.hasKey && !other.fallbacks[0].hasKey, other);
+    await v.StudyApp.post('/api/admin/settings', { workspace: { goal: 78 } }); await v.StudyApp.post('/api/admin/allie', { teacher: 'Meera' }); await v.AllenCloud.sync(); await w.AllenCloud.sync();
+    let here = await own(one, w);
+    check('pulling a newer copy keeps the keys saved on this phone', here.teacher === 'Meera' && here.hasKey && here.fallbacks[0].hasKey, here);
+    // A copy uploaded by 1.7.11 or earlier still holds its key in the cloud.
+    const row = rowOf('sujal@mail.test'); row.payload.settings.allie.apiKey = 'gsk-old-upload-3'; row.revision += 1;
+    await v.AllenCloud.sync(); await v.AllenCloud.sync(); await w.AllenCloud.sync();
+    here = await own(one, w);
+    check('a key uploaded by an older version is removed from the cloud, and a phone without one keeps it', !KEYS.test(JSON.stringify(cloud.state)) && (await own(two, v)).keyHint.endsWith('ad-3') && here.keyHint.endsWith('in-1'), [(await own(two, v)).keyHint, here.keyHint]);
+    await w.StudyApp.post('/api/admin/allie', { clearKey: true, fallbacks: [] }); await v.StudyApp.post('/api/admin/allie', { clearKey: true }); await w.AllenCloud.sync(); await v.AllenCloud.sync(); await w.AllenCloud.sync();
+  }
+  {
+    const kept = A.keepKeys(JSON.stringify({ baseUrl: 'https://other.example/v1', fallbacks: [{ id: 'a', baseUrl: 'https://x.test/v1' }] }), JSON.stringify({ baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'k1', fallbacks: [{ id: 'a', baseUrl: 'https://x.test/v2', apiKey: 'k2' }] }));
+    check('a synced change of provider does not send it the old provider’s key', JSON.parse(kept).apiKey === '' && JSON.parse(kept).fallbacks[0].apiKey === 'k2', kept);
+  }
+
   console.log('\nProgress, practice, doubts and files');
   const app = w.StudyApp, lec = 'lec_phy_1';
   await app.post('/api/progress', { entries: [{ lectureId: lec, percent: 64, seconds: 27, updatedAt: new Date().toISOString() }] });
@@ -261,9 +285,12 @@ module.exports = async function runCloudSync(check) {
   check('the PIN opens the user\u2019s own Admin', (await four.call(s, '/api/admin/data')).account.email === 'riya@mail.test');
   await adminApi(s, '/api/admin/settings', { method: 'POST', body: JSON.stringify({ accessCode: 'ALNC-2026' }) }); await s.AllenCloud.sync(); await s.AllenCloud.sync();
   check('a reserved code is refused and the old one kept', rowOf('riya@mail.test').access_code === riya.access_code && (await four.call(s, '/api/cloud/state')).code === riya.access_code);
+  await four.call(x, '/api/admin/login', 'POST', { password: '4826' });
+  await x.StudyApp.post('/api/admin/allie', { provider: 'custom', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', apiKey: 'gsk-riya-only-7' }); await x.AllenCloud.sync();
   await x.StudyApp.leaveAccount(); await four.until(() => x.document.querySelector('.gate'), 'the login screen');
   check('signing out locks the phone', await four.call(x, '/api/session').then((r) => !r.unlocked && !r.account));
   fill(x, { login: 'sujal@mail.test', password: 'sujal-pass-1' }); submit(x, 'account-form'); await four.until(() => x.document.querySelector('.qa-grid'), 'home for Sujal');
+  check('the next account on this phone does not get the previous one\u2019s AI key', !(await four.call(x, '/api/admin/allie')).config.hasKey);
   check('another account on the same phone sees only its own data', x.StudyApp.state.ui.name === 'Sujal Chobe' && !/Riya|Asha/.test(JSON.stringify(x.StudyApp.state.content)) && !(await four.call(x, '/api/admin/uploads')).files.some((f) => !A.filesIn(rowOf('sujal@mail.test').payload).includes(f.name)));
   // Sujal signs out and Riya signs in while an answer to him is still on its way (a slow connection).
   // What the cloud answers him must not end up with her, and what he had not sent must not get lost.
@@ -273,6 +300,8 @@ module.exports = async function runCloudSync(check) {
   x.fetch = (url, options = {}) => (/user_progress|user_doubts/.test(url) ? quick(url, options).then((answer) => new Promise((resolve, reject) => { held += 1; options.signal.addEventListener('abort', () => reject(new Error('aborted'))); setTimeout(() => resolve(answer), 9000).unref(); })) : quick(url, options));
   await x.StudyApp.post('/api/progress', { entries: [{ lectureId: 'lec_math_1', percent: 22, seconds: 33 }] }); x.AllenCloud.sync(); await sleep(60); await x.StudyApp.leaveAccount(); await four.until(() => x.document.querySelector('.gate'), 'the login screen');
   x.fetch = quick; fill(x, { login: 'riya@mail.test', password: 'riya-pass-1' }); submit(x, 'account-form'); await four.until(() => x.document.querySelector('.qa-grid'), 'home for Riya'); await x.AllenCloud.sync();
+  await four.call(x, '/api/admin/login', 'POST', { password: '4826' });
+  check('an AI key survives signing out and back in, and never reaches Supabase', (await four.call(x, '/api/admin/allie')).config.keyHint.endsWith('ly-7') && !JSON.stringify(cloud.state).includes('gsk-riya-only-7'), (await four.call(x, '/api/admin/allie')).config);
   const riyaRows = JSON.stringify(cloud.state.user_progress.filter((r) => r.owner_id === riya.owner_id));
   check('a sync cut off by switching accounts never lands in the next account', sent && held > 0 && !/lec_bio_1|lec_math_1|sujal-only/.test(riyaRows) && !(await four.call(x, '/api/cloud/progress')).progress.some((r) => r.lectureId === 'lec_bio_1') && x.StudyApp.load('mistakes', []).length === 0, [held, riyaRows]);
   await x.StudyApp.leaveAccount(); fill(x, { login: 'sujal@mail.test', password: 'sujal-pass-1' }); submit(x, 'account-form'); await four.until(() => x.document.querySelector('.qa-grid'), 'home for Sujal again'); await x.AllenCloud.sync();
@@ -345,6 +374,11 @@ module.exports = async function runCloudSync(check) {
     check('the account folder cannot be reached by address', await fetch(`${site}/uploads/accounts/${sujalId}/${path.basename(up)}`, { headers: { cookie: ri.cookie } }).then((r) => r.status) === 404);
     await ri.call('POST', '/api/progress', { entries: [{ lectureId: 'none', percent: 5 }] }); await su.call('POST', '/api/progress', { entries: [{ lectureId: target, percent: 30, seconds: 9 }] });
     check('progress and doubts are separate', (await su.call('GET', '/api/progress')).data.progress.length === 1 && !(await ri.call('GET', '/api/cloud/progress')).data.progress.length);
+    await ri.call('POST', '/api/admin/allie', { provider: 'custom', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', apiKey: 'gsk-web-only-5' });
+    const webState = (await ri.call('GET', '/api/cloud/state')).data; webState.payload.settings.tagline = 'From another device';
+    await ri.call('POST', '/api/cloud/state', { payload: webState.payload, base: true });
+    const webData = (await ri.call('GET', '/api/admin/data')).data, webAllie = (await ri.call('GET', '/api/admin/allie')).data.config;
+    check('on the web too, sync never reads an AI key and a pulled copy never erases it', !JSON.stringify(webState).includes('gsk-web') && webData.settings.tagline === 'From another device' && webAllie.keyHint.endsWith('ly-5'), webAllie);
     const pin = (await ri.call('POST', '/api/admin/pin', { pin: '9071' })).data.pin;
     check('a PIN protects Admin on the web too', (await ri.call('GET', '/api/admin/data')).status === 401 && (await ri.call('GET', '/api/admin/data', undefined, { 'X-Allen-Pin': pin })).status === 200 && (await ri.call('POST', '/api/admin/login', { password: '0000' })).status === 401);
     await su.call('POST', '/api/session/revoke', {});

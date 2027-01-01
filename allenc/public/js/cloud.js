@@ -276,11 +276,12 @@
         await local('/api/cloud/state', 'POST', { base: {}, revision: full.revision });
         continue;
       }
+      const unclean = core.holdsKeys(theirs); // uploaded by 1.7.11 or earlier: replaced by a copy without AI keys
       const both = here.dirty; // also before the first sync ever succeeded here
-      const taken = await local('/api/cloud/state', 'POST', { payload: both ? core.merge3(here.base, here.payload, theirs) : theirs, base: both ? theirs : true, revision: full.revision, isDefault: full.is_default_owner, expect: here.mark }).catch(error => { if (error.status !== 409) throw error; return null; });
+      const taken = await local('/api/cloud/state', 'POST', { payload: both ? core.merge3(here.base, here.payload, theirs) : theirs, base: both || unclean ? theirs : true, revision: full.revision, isDefault: full.is_default_owner, expect: here.mark }).catch(error => { if (error.status !== 409) throw error; return null; });
       if (!taken) continue; // saved here in the meantime: read again, so that edit is combined too
       changed = true;
-      if (!both) return changed;
+      if (!both && !unclean) return changed;
     }
     return changed;
   }

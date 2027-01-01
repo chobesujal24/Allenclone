@@ -97,3 +97,21 @@ Environment: Node 22.23, Chromium 161 (Playwright), OpenJDK 17, Gradle 8.7, Andr
 | 34 screens, dark and light | no page errors, overflow, broken images or `undefined` text |
 
 On the unmodified 1.7.10 zip, `verify-result-flow` crashed (marks wiped by an empty `result-insights` reply) and the new Allie and sync tests fail. `verify-keyboard-pyq` sometimes failed by 1 px because it measured the bar during its animation; it now waits for the animation.
+
+## v1.7.12 run (1 Jan 2027)
+
+Environment: Node 22.23, Chromium 161 (Playwright), OpenJDK 17, Gradle 8.7, Android SDK 34.
+
+| Check | Result |
+|---|---|
+| `npm test` | 146 + 296 + 110 + 60 passed, 0 failed |
+| `cloud-sync`, `owner-tools`, `partial-put`, `phone` | 110, 81, 30 and 7 passed |
+| `verify-v1712-ui` (new: upcoming cards, syllabus, Admin routes; dark and light) | 48 passed |
+| `verify-result-flow`, `verify-cloud`, `verify-whats-new`, `verify-admin`, `verify-v176-ui` | 68, 105, 82, 32 and 34 passed |
+| `verify-flows` | all 8 stages |
+| `with-server.js verify-blueprint.js`, `verify-keyboard-pyq.js` | 48 and 45 passed |
+| Both debug APKs, built here | versionCode 21, 1.7.12 and 1.7.12-preview; `verify-apk.js` passes on both |
+
+On unmodified 1.7.11, nine of the new whole-sync checks in `tests/allen-sync.js` fail.
+
+Not verified: a live ALLEN account (including which session header `/syllabus` accepts and the shape of its answer), real AI providers and their rate-limit headers, a real Supabase project, and a physical phone. The Android backup writer was compiled and its source is checked, but it was not run on a device.

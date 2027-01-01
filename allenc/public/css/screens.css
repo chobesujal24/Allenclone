@@ -174,6 +174,11 @@ h2.t span {position:relative;display:inline-block}
 .test-card.upcoming .test-in {padding:1.6rem;gap:1.4rem}
 .test-card.upcoming .grow {display:none}
 .strip {background:#075436;color:#2fe08d;font-size:1.25rem;font-weight:600;line-height:2.75rem;text-align:center}
+.strip.soon {background:color-mix(in srgb,var(--action) 20%,var(--card));color:var(--action);letter-spacing:.06em}
+.test-window {margin-top:.9rem;font-size:1.25rem;line-height:1.8rem;color:var(--body)}
+.test-card.upcoming .test-window {margin-top:-.7rem}
+.test-card.upcoming .syllabus {width:100%;height:4.7rem;justify-content:center;border:.1rem solid var(--action);border-radius:99rem;font-size:1.35rem;font-weight:600}
+.test-card.upcoming .syllabus:active {background:color-mix(in srgb,var(--action) 12%,transparent)}
 .test-in {flex:1;display:flex;flex-direction:column;padding:1.35rem 1.6rem 1.6rem}
 .test-in h3 {font-size:1.6rem;line-height:2rem;font-weight:600}
 .test-meta {display:flex;align-items:center;gap:.8rem;margin-top:.65rem;font-size:1.25rem;line-height:1.8rem}
@@ -329,6 +334,7 @@ h2.t span {position:relative;display:inline-block}
 .missed {display:inline-block;margin-top:2rem;height:2.55rem;line-height:2.55rem;padding:0 1.15rem;border-radius:99rem;background:#4c0911;color:#fff;font-size:1.25rem;font-weight:600}
 .test-list .test-btns {grid-template-columns:1fr 1fr;gap:1.6rem;margin-top:1.3rem}
 .test-list .test-meta+.test-btns {margin-top:2.1rem}
+.test-list .test-card {width:auto;padding:0}.test-list .test-card .test-meta {margin-top:0;font-size:1.35rem}.test-list .test-card .syllabus .ico {width:1.6rem;height:1.6rem}
 .test-list h2.t {padding:0;margin-top:2rem}
 
 /* Test result */
@@ -514,3 +520,17 @@ h2.t span {position:relative;display:inline-block}
 .pyq-none img {width:4.4rem;opacity:.7}
 
 .rank-context {font-size:1.15rem;line-height:1.5;padding:1rem 1.6rem;color:var(--body)}
+
+/* View Syllabus: shown while a fresh PDF address is fetched */
+.syl-load {position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:color-mix(in srgb,var(--canvas) 78%,transparent);animation:sylIn .2s ease-out}
+.syl-load.leave {opacity:0;transition:opacity .18s ease-in;pointer-events:none}
+.syl-load>div {display:grid;justify-items:center;text-align:center;width:29rem;padding:2.8rem 2.4rem 1.2rem;border-radius:2.4rem;background:var(--card)}
+[data-theme=light] .syl-load>div {box-shadow:inset 0 0 0 .1rem var(--edge)}
+.syl-load .wait-mark {width:7.2rem;height:7.2rem;color:var(--action);background:color-mix(in srgb,var(--action) 14%,transparent)}
+.syl-load b {margin-top:2rem;font-size:1.8rem;line-height:2.4rem;font-weight:600}
+.syl-load small {margin-top:.4rem;font-size:1.35rem;line-height:1.9rem;color:var(--body)}
+.syl-load button {margin-top:1.4rem;min-height:4.8rem;padding:0 2.4rem;color:var(--action);font-size:1.45rem;font-weight:600}
+.syl-note {margin:0 0 1.4rem;color:var(--body);font-size:1.35rem;line-height:1.9rem}
+.syl-open {display:flex;align-items:center;justify-content:center;margin-top:1.6rem;text-decoration:none}
+@keyframes sylIn {from {opacity:0}}
+@media (prefers-reduced-motion:reduce) {.syl-load,.syl-load.leave {animation:none;transition:none}}

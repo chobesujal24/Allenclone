@@ -1075,13 +1075,14 @@ async function dispatch(req, store) {
   if (pathname === '/api/admin/allie' || pathname === '/api/admin/allie/test' || pathname === '/api/admin/allie/models') {
     if (!adminFromReq(req, db)) return reject(401, 'Please sign in again.');
     if (pathname === '/api/admin/allie' && req.method === 'GET') {
-      return reply(200, { config: allie.masked(allie.read(db.settings.allie)), providers: allie.PROVIDERS, languages: allie.LANGUAGES });
+      const cfg = allie.read(db.settings.allie);
+      return reply(200, { config: allie.masked(cfg), routes: allie.routerStatus(cfg), providers: allie.PROVIDERS, languages: allie.LANGUAGES });
     }
     if (pathname === '/api/admin/allie' && req.method === 'POST') {
       const cfg = allie.merge(db.settings.allie, await req.read());
       db.settings = { ...db.settings, allie: JSON.stringify(cfg), updatedAt: store.now() };
       store.saveNow();
-      return reply(200, { ok: true, config: allie.masked(cfg) });
+      return reply(200, { ok: true, config: allie.masked(cfg), routes: allie.routerStatus(cfg) });
     }
     if (pathname === '/api/admin/allie/models' && req.method === 'POST') {
       const body = await req.read();
@@ -1096,13 +1097,14 @@ async function dispatch(req, store) {
       const cfg = body.draft ? allie.merge(db.settings.allie, body.draft) : allie.read(db.settings.allie);
       const question = str(body.question, 400) || 'In one sentence, what is Newton\u2019s second law?';
       if (cfg.provider === 'library') return reply(200, { ok: true, text: allie.libraryAnswer(question, publicContent(db)), model: 'library', ms: 0 });
+      if (body.check === 'routes') return reply(200, { ok: true, routes: await allie.checkRoutes(cfg) });
       try {
         const pub = publicContent(db);
         let ws = {}; try { ws = JSON.parse(pub.settings?.workspace || '{}'); } catch { ws = {}; }
         const result = await allie.ask(cfg, [{ role: 'system', content: allie.systemPrompt(cfg, { appName: db.settings.appName, toolsEnabled: cfg.provider === 'custom' && cfg.enableTools !== false }) }, { role: 'user', content: question }], { timeout: 40000, mode: 'short', concise: true, toolContext: { content: pub, workspace: ws, timeZone: TIME_ZONE } });
         return reply(200, { ok: true, ...result });
       } catch (error) {
-        return reply(200, { ok: false, error: error.message });
+        return reply(200, { ok: false, error: error.message, attempts: error.attempts });
       }
     }
   }
@@ -1112,7 +1114,7 @@ async function dispatch(req, store) {
     const list = await store.allDoubts();
     let feedback = [];
     try { feedback = JSON.parse(db.settings.feedback || '[]'); } catch { feedback = []; }
-    return reply(200, { doubts: list.map((d) => ({ ...allie.studentView(d), summary: allie.summary(d) })), feedback: Array.isArray(feedback) ? feedback : [], requests: readList(db.settings.requests) });
+    return reply(200, { doubts: list.map(allie.ownerView), feedback: Array.isArray(feedback) ? feedback : [], requests: readList(db.settings.requests) });
   }
 
   const adminDoubt = /^\/api\/admin\/doubts\/([\w-]+)(?:\/(reply|close))?$/.exec(pathname);
@@ -1327,7 +1329,9 @@ async function cloudRoute(req, guestStore, { headers, reply, reject }) {
       if (core.isEmptyPayload(body.payload)) return reject(400, 'That library is empty.');
       // Someone saved here while the newer copy was on its way: keep that edit and combine again.
       if (body.expect && body.expect !== core.mark(payload())) return reject(409, 'The library changed in the meantime.');
-      store.replace(core.fromPayload(body.payload, body.isDefault === true));
+      const next = core.fromPayload(body.payload, body.isDefault === true);
+      next.settings.allie = core.keepKeys(next.settings.allie, db.settings.allie);
+      store.replace(next);
     }
     if (body.base) store.metaSet('cloud.base', JSON.stringify(body.base === true ? payload() : body.base));
     if (body.revision !== undefined) store.metaSet('cloud.revision', int(body.revision, 0));
@@ -1343,7 +1347,7 @@ async function cloudRoute(req, guestStore, { headers, reply, reject }) {
     // The default library may hold the owner's own edits, so Supabase has to confirm the owner.
     if (!(await accounts.ownsDefault((await req.read()).access_token, account.uid))) return reject(403, 'This account does not own the default library.');
     const from = guestStore.load();
-    store.replace({ ...core.fromPayload(core.toPayload(from), true), settings: { ...core.fromPayload(core.toPayload(from), true).settings, accessCode: core.DEFAULT_CODE } });
+    store.replace({ ...core.fromPayload(core.toPayload(from), true), settings: { ...core.fromPayload(core.toPayload(from), true).settings, allie: from.settings.allie || '', accessCode: core.DEFAULT_CODE } });
     for (const file of guestStore.listUploads()) {
       const to = path.join(store.uploadsDir, file.name);
       fs.mkdirSync(store.uploadsDir, { recursive: true });
@@ -1560,14 +1564,8 @@ function applyBackupImport(db, raw, mode, store, isAccount = false) {
     }
     if (settingsIn.workspace !== undefined) nextSettings.workspace = JSON.stringify(catalog.adopt(nextSettings.workspace, settingsIn.workspace));
     if (settingsIn.allie !== undefined) {
-      let incoming = settingsIn.allie;
-      if (typeof incoming === 'string') { try { incoming = JSON.parse(incoming); } catch { incoming = null; } }
-      if (incoming && typeof incoming === 'object') {
-        const safe = { ...incoming };
-        delete safe.clearKey;
-        if (!safe.apiKey || /^\u2022/.test(String(safe.apiKey))) delete safe.apiKey;
-        nextSettings.allie = JSON.stringify(allie.merge(db.settings.allie, safe));
-      }
+      const imported = allie.importSettings(db.settings.allie, settingsIn.allie);
+      if (imported) nextSettings.allie = JSON.stringify(imported);
     }
     nextSettings.updatedAt = stamp;
     db.settings = nextSettings;

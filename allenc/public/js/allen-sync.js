@@ -86,7 +86,7 @@
     }
     if (!saved.token) return false;
     for (const [k, v] of Object.entries({ token: saved.token, refresh: saved.refresh, sessionId: saved.sessionId, deviceId: saved.deviceId, who: saved.who, mode: saved.mode, since: saved.since })) {
-      if (v) put(k, v, uid);
+      if (v || k === 'refresh' || k === 'sessionId') put(k, v || null, uid);
     }
     if (saved.toggles && typeof saved.toggles === 'object') put('toggles', { ...toggles(), ...saved.toggles }, uid);
     put('problem', null, uid);
@@ -132,6 +132,8 @@
     if (!isAllowedUrl(url)) return { status: 400, error: 'Only HTTPS api.allen-live.in and allen.in on port 443 are allowed.' };
     const headers = { 'Content-Type': 'application/json', 'x-client-type': 'android', 'x-device-type': 'android', 'x-device-id': deviceId(), 'x-client-id': '1', 'x-client-app-version-code': '258', 'x-locale': 'en' };
     if (opts.auth !== false && get('token')) { headers.Authorization = `Bearer ${get('token')}`; headers['x-access-token'] = get('token'); }
+    // Without the session from sign-in, endpoints such as /tests/{id}/syllabus answer 401 "user not logged In".
+    if (opts.auth !== false && get('sessionId')) { headers['x-session-id'] = get('sessionId'); headers.sessionid = get('sessionId'); }
     Object.assign(headers, opts.headers || {});
     const body = opts.body === undefined ? '' : typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
     if (window.ALLEN_NATIVE && typeof window.AllenNative?.allenRequest === 'function') {
@@ -145,7 +147,8 @@
     }
     if (!host.api) return { status: 0, error: 'Open Admin with your Supabase account first.' };
     try { return await host.api('/api/admin/allen/request', { method: 'POST', body: JSON.stringify({ method, url, headers, body }) }); }
-    catch (e) { return { status: e.status || 0, error: e.message }; }
+    // This is our own server refusing (an expired Admin sign-in, say), not ALLEN: never report it as an ALLEN 401.
+    catch (e) { return { status: 0, error: e.message }; }
   }
   function tokens(answer) {
     const h = Object.fromEntries(Object.entries(answer.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
@@ -155,19 +158,45 @@
   }
   function saveTokens(values, ctx) {
     guard(ctx);
+    // A new sign-in must not keep the previous login's refresh token or session.
+    if (values.mode) for (const name of ['refresh', 'sessionId']) put(name, null);
     for (const [k, v] of Object.entries(values)) if (v) put(k, v);
     put('problem', null); put('since', stamp());
     backupSessionToCloud(false, ctx.uid);
   }
+  const renewals = new Map();
+  function renew(ctx) {
+    if (!renewals.has(ctx.uid)) renewals.set(ctx.uid, (async () => {
+      const answer = await call('POST', '/api/v1/auth/authenticate/refresh', { auth: false, headers: { 'x-refresh-token': get('refresh') } }); guard(ctx);
+      const found = tokens(answer);
+      if (answer.error || answer.status < 200 || answer.status >= 300 || !found.token) return false;
+      saveTokens(found, ctx); return true;
+    })().finally(() => renewals.delete(ctx.uid)));
+    return renewals.get(ctx.uid);
+  }
+  /** Opens one test's syllabus. ALLEN signs the PDF address for about 15 minutes, so it is asked for
+      on every tap and never stored. */
+  async function fetchSyllabus(testId) {
+    const id = String(testId || '');
+    if (!/^[\w-]{3,80}$/.test(id)) return { ok: false, error: 'This test has no ALLEN syllabus.' };
+    if (!get('token')) return { ok: false, offline: true, error: 'Connect ALLEN to open the syllabus PDF.' };
+    try {
+      const q = encodeURIComponent(id);
+      const res = await authorized('POST', `/api/v1/tests/${q}/syllabus?test_id=${q}`, { body: { test_id: id }, quiet: true });
+      if (res.error || res.status < 200 || res.status >= 300) return { ok: false, status: res.status || 0, error: res.status === 401 && !get('sessionId') ? 'Sign in to ALLEN again (Admin → ALLEN sync) to open syllabus PDFs.' : failure(res) };
+      const found = A.syllabus(bodyOf(res));
+      return found ? { ok: true, ...found } : { ok: false, error: 'ALLEN has not published a syllabus for this test.' };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
   async function authorized(method, path, options = {}) {
     const ctx = context();
+    const used = get('token');
     let res = await call(method, path, options); guard(ctx);
     if (res.status === 401 && get('refresh')) {
-      const renewed = await call('POST', '/api/v1/auth/authenticate/refresh', { auth: false, headers: { 'x-refresh-token': get('refresh') } }); guard(ctx);
-      const found = tokens(renewed);
-      if (!renewed.error && renewed.status >= 200 && renewed.status < 300 && found.token) { saveTokens(found, ctx); res = await call(method, path, options); guard(ctx); }
+      // A refresh token works once, so requests that fail together share one renewal.
+      if (get('token') !== used || await renew(ctx)) { res = await call(method, path, options); guard(ctx); }
     }
-    if (res.status === 401) { put('problem', { at: stamp(), message: 'Reconnect needed. ALLEN rejected the saved session.' }); log('Reconnect needed.', ctx); }
+    if (res.status === 401 && !options.quiet) { put('problem', { at: stamp(), message: 'Reconnect needed. ALLEN rejected the saved session.' }); log('Reconnect needed.', ctx); }
     return res;
   }
   let phonePending = null;
@@ -218,7 +247,7 @@
   /** Removes every ALLEN key of one account from this device (used when the account is deleted). */
   function forget(uid = scope()) {
     generations.set(uid, (generations.get(uid) || 0) + 1);
-    for (const name of ['token', 'refresh', 'sessionId', 'deviceId', 'who', 'mode', 'since', 'problem', 'toggles', 'log', 'coverage', 'lastSync', 'lastAttempt', 'lastPull', 'pauseUntil', 'sessionAt']) put(name, null, uid);
+    for (const name of ['token', 'refresh', 'sessionId', 'deviceId', 'who', 'mode', 'since', 'problem', 'toggles', 'log', 'coverage', 'lastSync', 'lastAttempt', 'lastPull', 'pauseUntil', 'sessionAt', 'insights']) put(name, null, uid);
     writeSlot(cloudSlot(uid), null);
   }
   const status = () => {
@@ -233,11 +262,20 @@
 
   const normalizeSpec = item => typeof item === 'string' ? { method: 'GET', path: item } : { method: (item.method || 'GET').toUpperCase(), path: item.path, body: item.body, label: item.label };
   const specKey = s => `${s.method} ${s.path} ${s.body !== undefined ? JSON.stringify(s.body) : ''}`;
+  const TEST_PAGES = 12, INSIGHTS_PER_RUN = 30, TESTS_KEPT = 120;
+  /** ALLEN puts pagination_data at different depths on different pages. */
+  function pagination(v, depth = 0) {
+    if (!v || typeof v !== 'object' || depth > 8) return null;
+    for (const k of ['pagination_data', 'paginationData']) if (v[k] && typeof v[k] === 'object') return v[k];
+    for (const x of Object.values(v)) { const hit = pagination(x, depth + 1); if (hit) return hit; }
+    return null;
+  }
   async function collect(group, ctx, cache = new Map()) {
     const result = [], coverage = [];
     const queue = ENDPOINTS[group].map(normalizeSpec), visited = new Set();
+    const known = new Set(), pageLimit = group === 'tests' ? TEST_PAGES : 4;
     let discovered = 0;
-    for (let at = 0; at < queue.length && at < 30; at++) {
+    for (let at = 0; at < queue.length && at < 40; at++) {
       const spec = queue[at], sk = specKey(spec);
       if (visited.has(sk)) continue;
       visited.add(sk);
@@ -254,6 +292,15 @@
       coverage.push({ path: label, group, status: res.status || 0, ok, count: rows.length, mapped, at: stamp(), message: ok ? rows.length ? mapped ? 'Response received' : 'Fields not recognized; inspect response' : 'Empty or unrecognized response; inspect mapping' : failure(res) });
       if (ok) {
         result.push(...rows);
+        // A later page that repeats what is already here means the server ignored the page number.
+        const before = known.size;
+        for (const r of rows) known.add(JSON.stringify([A.scalar(r, ['testId', 'examId', 'assessmentId', 'meetingId', 'id']), A.scalar(r, ['title', 'name', 'testName'])]));
+        const brought = known.size > before;
+        const listPage = /[?&]page_number=(\d+)&page_size=(\d+)/.exec(spec.path);
+        if (group === 'tests' && listPage && brought && rows.length >= Number(listPage[2]) && Number(listPage[1]) < pageLimit) {
+          const n = Number(listPage[1]) + 1;
+          queue.push({ ...spec, path: spec.path.replace(/page_number=\d+/, `page_number=${n}`), label: `${String(spec.label).replace(/ #\d+$/, '')} #${n}` });
+        }
         if (spec.path === '/api/v1/pages/getPage' && discovered < 5 && typeof A.discoverPageUrls === 'function') {
           for (const pageUrl of A.discoverPageUrls(body)) {
             if (discovered >= 5) break;
@@ -264,10 +311,10 @@
             if (!visited.has(specKey(child))) { queue.push(child); discovered++; }
           }
         }
-        const pg = body?.pagination_data || body?.data?.pagination_data || body?.data?.tab_data?.[0]?.tab_info?.page_data?.pagination_data || body?.paginationData;
-        if (spec.path === '/api/v1/pages/getPage' && pg?.has_next_page === true) {
-          const nextPage = (Number(pg.current_page ?? spec.body?.page_number) || 1) + 1;
-          if (nextPage <= 4) {
+        const pg = pagination(body), pageNow = Number(spec.body?.page_number) || 1;
+        if (spec.path === '/api/v1/pages/getPage' && (pg?.has_next_page ?? pg?.hasNextPage) === true && (pageNow === 1 || brought)) {
+          const nextPage = pageNow + 1;
+          if (nextPage <= pageLimit) {
             const pageSpec = { method: 'POST', path: spec.path, body: { ...(spec.body || {}), page_number: nextPage }, label: `POST /api/v1/pages/getPage (${spec.body?.page_url || '/home'} #${nextPage})` };
             if (!visited.has(specKey(pageSpec))) queue.push(pageSpec);
           }
@@ -284,7 +331,7 @@
       if (res.status === 429) { put('pauseUntil', Date.now() + 60000); break; }
       if (res.status === 401) break;
     }
-    if (queue.length > 30) coverage.push({ path: 'pagination', group, status: 0, ok: false, count: 0, at: stamp(), message: 'Pagination safety limit reached; more data may exist.' });
+    if (queue.length > 40) coverage.push({ path: 'pagination', group, status: 0, ok: false, count: 0, at: stamp(), message: 'Pagination safety limit reached; more data may exist.' });
     return { result, coverage };
   }
   /** Adds the detailed report to a listed test. An empty or partial report never takes away what the
@@ -292,14 +339,16 @@
   function enrich(listed, rich) {
     const out = { ...listed };
     for (const [k, v] of Object.entries(rich)) {
-      if (['sourceId', 'title', 'status', 'resultsOut', 'durationMin', 'rankStatus', 'rankMessage'].includes(k)) continue;
+      if (['sourceId', 'title', 'date', 'status', 'resultsOut', 'durationMin', 'rankStatus', 'rankMessage', 'stated'].includes(k)) continue;
       if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue;
       out[k] = v;
     }
     out.durationMin = listed.durationMin || rich.durationMin;
     if (listed.mode === 'Offline') out.mode = 'Offline'; // "Online" is only the fallback when a report names no mode
     out.resultsOut = Boolean(listed.resultsOut || rich.resultsOut);
-    if (rich.status === 'missed') { out.status = 'missed'; out.resultsOut = false; }
+    out.date = listed.date || rich.date;
+    if (rich.status === 'missed' && (rich.stated?.missed || listed.score === undefined)) { out.status = 'missed'; out.resultsOut = false; }
+    else if (out.resultsOut) out.status = 'attempted';
     if (out.ranks.length) { out.rankStatus = 'published'; delete out.rankMessage; }
     return out;
   }
@@ -320,48 +369,63 @@
       }
       put('coverage', report.coverage);
       const api = async (path, opts) => { guard(ctx); const v = await host.api(path, opts); guard(ctx); return v; };
-      if (groups.tests?.length) {
+      if (groups.tests) {
         const data = await api('/api/admin/data'), doc = C.read(data.settings.workspace);
         const list = JSON.parse(JSON.stringify(doc.testsCatalog)), evidence = { ...(doc.allenEvidence || {}) };
-        let insightsTried = 0;
-        for (let incoming of uniq(groups.tests.map(A.test))) {
-          const hit = list.find(t => t.sourceId === incoming.sourceId || (A.norm(t.title) === A.norm(incoming.title) && incoming.date && t.date === incoming.date));
-          if (hit?.localEdited) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
-          // Re-fetch unedited tests when ranks just appeared, full marks/subjects are still missing, or missed status changed.
-          const needsDetail = Boolean(hit && hit.status === 'attempted' && !hit.subjects?.length && !hit.ranks?.length);
-          const statusCorrected = Boolean(hit && incoming.status === 'missed' && hit.status !== 'missed');
-          const newlyRanked = hit?.rankStatus === 'calculating' && incoming.ranks.length > 0;
-          if (hit && hit.status !== 'upcoming' && hit.resultsOut !== false && !newlyRanked && !needsDetail && !statusCorrected) { evidence[incoming.sourceId] = incoming.rankEvidence; report.skipped++; continue; }
-          if (incoming.status === 'attempted' && (incoming.score === undefined || !incoming.subjects?.length) && incoming.sourceId && insightsTried < 25) {
-            insightsTried++;
-            const det = await authorized('GET', `/api/v1/tests/${encodeURIComponent(incoming.sourceId)}/result-insights?attempt=0`); guard(ctx);
-            if (!det.error && det.status >= 200 && det.status < 300) {
-              const rich = A.test({ ...bodyOf(det), testId: incoming.sourceId, title: incoming.title, date: incoming.date || undefined });
-              if (rich) incoming = enrich(incoming, rich);
-            }
-          }
-          evidence[incoming.sourceId] = incoming.rankEvidence;
-          const snapshot = { ...incoming }; delete snapshot.rankEvidence;
-          if (hit) { Object.assign(hit, incoming, { id: hit.id, allenSnapshot: snapshot }); report.updated++; }
-          else { list.push({ ...incoming, id: `allen_${incoming.sourceId.replace(/[^\w-]/g, '').slice(0, 38)}`, visible: true, allenSnapshot: snapshot }); report.added++; }
-        }
-        // Also heal older unedited synced tests whose date passed OR rolled +1 year from the old ±45d parser.
+        const changed = new Set(), isOpen = t => t.status === 'attempted' && !t.resultsOut;
         const nowD = new Date(), todayIso = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
-        const farFutureMs = nowD.getTime() + 150 * 86400000;
-        for (const t of list) {
-          if (!t.sourceId || t.localEdited || t.status !== 'upcoming' || !t.date) continue;
-          const parsedMs = Date.parse(`${t.date}T12:00:00Z`);
-          if (Number.isFinite(parsedMs) && parsedMs > farFutureMs) {
-            const yr = Number(t.date.slice(0, 4)) - 1;
-            t.date = `${yr}${t.date.slice(4)}`;
-            if (C.dates) { t.dateLabel = C.dates.label(t.date); t.fullDate = C.dates.full(t.date); }
-            t.status = 'attempted';
-            report.updated++;
-          } else if (t.date < todayIso) {
-            t.status = 'attempted';
-            report.updated++;
-          }
+        const mine = t => t.sourceId && !t.localEdited;
+        // First repair what earlier versions stored: a date that rolled a year ahead (the old ±45 day
+        // parser) and "upcoming" tests whose day has passed. Their results are looked up below.
+        for (const t of list.filter(x => mine(x) && x.status === 'upcoming' && x.date)) {
+          const lastYear = `${Number(t.date.slice(0, 4)) - 1}${t.date.slice(4)}`;
+          if (Date.parse(`${t.date}T12:00:00Z`) > nowD.getTime() + 150 * 86400000 && lastYear < todayIso && !t.dateChecked) { t.date = lastYear; t.dateLabel = C.dates.label(t.date); t.fullDate = C.dates.full(t.date); }
+          if (t.date < todayIso) { t.status = 'attempted'; t.resultsOut = false; changed.add(t); }
         }
+        const rows = [...groups.tests.map(A.test).filter(Boolean).reduce((all, t) => all.set(t.sourceId, A.mergeTests(all.get(t.sourceId), t)), new Map()).values()];
+        const listed = new Set(rows.map(r => r.sourceId)), work = [];
+        for (const incoming of rows) {
+          const hit = list.find(t => t.sourceId === incoming.sourceId) || list.find(t => !listed.has(t.sourceId) && A.norm(t.title) === A.norm(incoming.title) && incoming.date && t.date === incoming.date);
+          evidence[incoming.sourceId] = incoming.rankEvidence;
+          if (hit?.localEdited) { report.skipped++; continue; }
+          const noDetail = !hit?.subjects?.length && !hit?.ranks?.length;
+          const settled = hit && hit.status === incoming.status && hit.status !== 'upcoming' && !isOpen(hit) && !(hit.status === 'attempted' && noDetail) && !(hit.rankStatus === 'calculating' && incoming.ranks.length);
+          // A reply that merely lacks the result never takes a published one back.
+          const sparser = hit?.status === 'attempted' && hit.resultsOut && !noDetail && !incoming.stated?.missed && !incoming.resultsOut;
+          if (settled || sparser) { report.skipped++; continue; }
+          work.push({ hit, incoming });
+        }
+        // Older tests drop off ALLEN's lists, so a stored test still waiting for its result is asked for by id.
+        for (const t of list) if (mine(t) && isOpen(t) && !listed.has(t.sourceId)) work.push({ hit: t, incoming: { sourceId: t.sourceId, title: t.title, date: t.date, status: 'attempted', resultsOut: false, durationMin: t.durationMin, mode: t.mode, ranks: [], subjects: [], leaderboard: [], rankStatus: 'calculating', rankMessage: 'Rank not published yet' }, unlisted: true });
+        // Each run looks up a limited number of reports. Those asked longest ago go first, so the same
+        // tests can never use up the limit on every run and leave the older ones waiting forever.
+        const asked = get('insights', {});
+        const needs = work.filter(w => w.incoming.status === 'attempted' && (w.incoming.score === undefined || !w.incoming.subjects?.length))
+          .sort((a, b) => (asked[a.incoming.sourceId] || 0) - (asked[b.incoming.sourceId] || 0) || String(b.incoming.date).localeCompare(String(a.incoming.date)));
+        for (const w of needs.slice(0, INSIGHTS_PER_RUN)) {
+          const det = await authorized('GET', `/api/v1/tests/${encodeURIComponent(w.incoming.sourceId)}/result-insights?attempt=0`); guard(ctx);
+          if (det.status === 429) { put('pauseUntil', Date.now() + 60000); report.problems.push('ALLEN is limiting requests. The remaining results are checked on the next sync.'); break; }
+          if (det.status === 401) break;
+          asked[w.incoming.sourceId] = Date.now();
+          if (det.error || det.status < 200 || det.status >= 300) continue;
+          const rich = A.test({ ...bodyOf(det), testId: w.incoming.sourceId, title: w.incoming.title, date: w.incoming.date || undefined });
+          if (rich) { w.incoming = enrich(w.incoming, rich); evidence[w.incoming.sourceId] = w.incoming.rankEvidence; }
+        }
+        put('insights', Object.fromEntries(Object.entries(asked).sort((a, b) => b[1] - a[1]).slice(0, 300)));
+        for (const { hit, incoming, unlisted } of work) {
+          if (unlisted && incoming.status === 'attempted' && !incoming.resultsOut) continue; // still nothing to add
+          const snapshot = { ...incoming }; delete snapshot.rankEvidence; delete snapshot.stated;
+          if (!hit) { list.push({ ...snapshot, id: `allen_${incoming.sourceId.replace(/[^\w-]/g, '').slice(0, 38)}`, visible: true, allenSnapshot: snapshot }); report.added++; continue; }
+          const face = () => JSON.stringify({ ...hit, allenSnapshot: 0 }), was = face(), day = hit.date;
+          for (const [k, v] of Object.entries(snapshot)) if (v !== undefined && v !== '' && (!Array.isArray(v) || v.length || incoming.status !== 'attempted' || !hit[k]?.length)) hit[k] = v;
+          if (hit.date !== day) { hit.dateLabel = C.dates.label(hit.date); hit.fullDate = C.dates.full(hit.date); }
+          if (incoming.rankStatus === 'published') hit.rankMessage = '';
+          hit.allenSnapshot = snapshot;
+          if (face() !== was) changed.add(hit); else report.skipped++;
+        }
+        report.updated += changed.size;
+        // The catalog holds a fixed number of tests: the oldest imported ones make room, never the newest or the owner's.
+        for (const old of list.filter(mine).sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(0, Math.max(0, list.length - TESTS_KEPT))) list.splice(list.indexOf(old), 1);
         // Re-read immediately before saving: a manual edit made while the API was loading wins.
         const latest = await api('/api/admin/data'), current = C.read(latest.settings.workspace);
         const combined = window.AllenAccount.merge3(doc, { ...doc, testsCatalog: list }, current);
@@ -455,5 +519,5 @@
     const shown = body ? (summary ? { _widgets_summary: summary, ...A.redact(body, 0, true) } : A.redact(body, 0, true)) : null;
     return { ...res, headers: A.redact(res.headers), body: shown ? JSON.stringify(shown, null, 2) : String(res.body || '').slice(0, 8000) };
   }
-  window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; hydrateFromCloud(); return window.AllenSync; }, hydrateFromCloud, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, disconnect, forget, run, auto, inspect };
+  window.AllenSync = { BASE, ENDPOINTS, isAllowedUrl, bind: ctx => { host = { ...host, ...ctx }; hydrateFromCloud(); return window.AllenSync; }, hydrateFromCloud, status, toggles, setToggles, appendLog: log, deviceId, call, authorized, sendOtp, verifyOtp, signInForm, connectManually, fetchSyllabus, disconnect, forget, run, auto, inspect };
 })();

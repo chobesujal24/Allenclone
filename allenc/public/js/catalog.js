@@ -56,7 +56,7 @@
     ['Study tab', 'study.search', 'Search chapters, videos & more'], ['Study tab', 'study.ongoing', 'Ongoing Topics'], ['Study tab', 'study.browse', 'Browse'],
     ['Study tab', 'study.continue', 'Continue learning'], ['Study tab', 'study.videos', 'VIDEOS'], ['Study tab', 'study.practice', 'Practice More'], ['Study tab', 'study.revise', 'Revise Now'],
     ['Tests tab', 'tests.title', 'Your tests'], ['Tests tab', 'tests.all', 'View all'], ['Tests tab', 'tests.upcoming', 'Upcoming'], ['Tests tab', 'tests.past', 'Past Tests'], ['Tests tab', 'tests.missed', 'Missed Tests'],
-    ['Tests tab', 'tests.strip', 'Results are out'], ['Tests tab', 'tests.waiting', 'Result awaited'], ['Tests tab', 'tests.syllabus', 'View Syllabus'], ['Tests tab', 'tests.again', 'Re-attempt'], ['Tests tab', 'tests.result', 'View Result'],
+    ['Tests tab', 'tests.strip', 'Results are out'], ['Tests tab', 'tests.waiting', 'Result awaited'], ['Tests tab', 'tests.syllabus', 'View Syllabus'], ['Tests tab', 'tests.upcomingStrip', 'UPCOMING TEST'], ['Tests tab', 'tests.again', 'Re-attempt'], ['Tests tab', 'tests.result', 'View Result'],
     ['Tests tab', 'tests.missedTag', 'MISSED TEST'], ['Tests tab', 'tests.noneUpcoming', 'You have no upcoming tests'], ['Tests tab', 'tests.nonePast', 'You have no past tests'], ['Tests tab', 'tests.noneMissed', 'You have no missed tests'], ['Tests tab', 'tests.noneNote', 'Tests will appear once admin schedules them'],
     ['Tests tab', 'tests.report', 'Test Performance Report'], ['Tests tab', 'tests.reportSub', 'Based on your recent tests'], ['Tests tab', 'tests.reportFoot', 'See where you’re gaining marks and *topics to improve*'],
     ['Tests tab', 'tests.mock', '*Mock* Test zone'], ['Tests tab', 'tests.improvement', 'Improvement Book'], ['Tests tab', 'tests.pyq', 'PYQ Solutions'],
@@ -271,6 +271,8 @@
   const blankTimetable = defaultTimetable.map(s => ({ ...s, faculty: '', classType: 'offline' }));
   const isBlank = doc => { if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { return false; } } return !!doc && doc.blank === true; };
 
+  /** An ALLEN test id, or nothing when it could not be one. */
+  const testKey = v => /^[\w-]{3,80}$/.test(v || '') ? String(v) : '';
   const clean = (text, n = 100) => typeof text === 'string' ? text.trim().slice(0, n) : '';
   const bool = (v, fallback = true) => v === undefined ? fallback : (v === true || v === 1 || v === '1' || v === 'true');
   const num = (v, d = 0, lo = -99999, hi = 99999) => { const n = v === null || v === undefined || (typeof v === 'string' && !v.trim()) ? NaN : Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -411,6 +413,7 @@
         status: ['upcoming', 'attempted', 'missed'].includes(t?.status) ? t.status : 'attempted', visible: bool(t?.visible, true),
         resultsOut: bool(t?.resultsOut, true), stripText: clean(t?.stripText, 48),
         rankStatus: RANK_STATES.includes(t?.rankStatus) ? t.rankStatus : 'published', rankMessage: clean(t?.rankMessage, 120),
+        subtitle: clean(t?.subtitle, 80), testWindow: clean(t?.testWindow, 60), syllabusId: testKey(t?.syllabusId),
         syllabus: clean(t?.syllabus, 1500), solutionUrl: link(t?.solutionUrl), answerKeyUrl: link(t?.answerKeyUrl),
         score: num(t?.score), maxScore: whole(t?.maxScore, 300, 1), classAvg: num(t?.classAvg), accuracy: whole(t?.accuracy, 0, 0, 100),
         summary: { correct: whole(t?.summary?.correct), correctMarks: num(t?.summary?.correctMarks), incorrect: whole(t?.summary?.incorrect), incorrectMarks: num(t?.summary?.incorrectMarks), unattempted: whole(t?.summary?.unattempted) },
@@ -418,6 +421,7 @@
         leaderboard: list(t?.leaderboard, 50).map(r => ({ rank: whole(r?.rank), name: clean(r?.name, 60) || 'Student', score: num(r?.score), ...(r?.medal ? { medal: clean(r.medal, 10) } : {}), ...(r?.isYou ? { isYou: true } : {}) })),
         ...(t?.sourceId ? { sourceId: clean(t.sourceId, 80) } : {}),
         ...(t?.localEdited === true ? { localEdited: true } : t?.sourceId ? { localEdited: false } : {}),
+        ...(t?.dateChecked === true ? { dateChecked: true } : {}),
         ...(t?.editedAt ? { editedAt: clean(t.editedAt, 40) } : {}),
         ...(t?.syncResetAt ? { syncResetAt: clean(t.syncResetAt, 40) } : {}),
         ...(t?.editRevision ? { editRevision: whole(t.editRevision) } : {}),
@@ -622,9 +626,10 @@
     delete doc.allenMarks;
     delete doc.allenEvidence;
     const cleanForStudent = t => {
-      const copy = { ...t };
+      // The one thing the student screen needs from a sync: which syllabus to open. Text the owner wrote wins.
+      const copy = { ...t, syllabusId: t.localEdited && t.syllabus ? '' : testKey(t.sourceId) || t.syllabusId };
       // Internal sync/edit/rank-calculation details never reach student screens (no rank notes either).
-      for (const key of ['sourceId', 'localEdited', 'editedAt', 'allenSnapshot', 'rankEvidence', 'rankingMode', 'syncResetAt', 'editRevision', 'rankNote', 'ranking']) delete copy[key];
+      for (const key of ['sourceId', 'localEdited', 'editedAt', 'allenSnapshot', 'rankEvidence', 'rankingMode', 'syncResetAt', 'editRevision', 'rankNote', 'ranking', 'dateChecked']) delete copy[key];
       return copy;
     };
     const noRank = s => ({ ...s, rank: 0, total: 0, percentile: '', ...(s.ranks ? { ranks: [] } : {}) });
@@ -636,7 +641,7 @@
       // Never leave an unedited past-dated (or old +1yr rollover) synced test stuck under Upcoming.
       if (t.sourceId && !t.localEdited && s.status === 'upcoming' && s.date) {
         const ms = Date.parse(`${s.date}T12:00:00Z`);
-        if (Number.isFinite(ms) && ms > farFutureMs) {
+        if (Number.isFinite(ms) && ms > farFutureMs && !t.dateChecked) {
           // Older builds rolled yearless labels (e.g. "31 Oct") a full year ahead: 2027-10-31 -> 2026-10-31.
           s.date = `${Number(s.date.slice(0, 4)) - 1}${s.date.slice(4)}`;
           s.dateLabel = dates.label(s.date); s.fullDate = dates.full(s.date);

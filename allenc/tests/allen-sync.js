@@ -257,6 +257,13 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
     ] }))).testsCatalog;
     const by = id => heal.find(t => t.id === id);
     check('publish heals an old +1 year rollover (2027-10-31 -> 2026-10-31, attempted & printed date)', by('old-roll').date === '2026-10-31' && by('old-roll').fullDate === '31st Oct,2026' && by('old-roll').status === 'attempted');
+    const farIso = A.test({ testId: 'FAR-ISO', title: 'Major Test', status: 'UPCOMING', date: '2027-07-15' });
+    const farLabel = A.test({ testId: 'FAR-LBL', title: 'Major Test', status: 'UPCOMING', labels: [{ text: '25 Jun' }] });
+    const keptFar = JSON.parse(C.publish(C.read({ testsCatalog: [{ ...farIso, id: 'far-iso', visible: true }, { ...farLabel, id: 'far-lbl', visible: true }] }))).testsCatalog;
+    check('a test ALLEN lists 5+ months ahead stays upcoming on its own date (explicit year and nearest-date label)',
+      farIso.dateChecked === true && farLabel.date === '2027-06-25'
+      && keptFar[0].date === '2027-07-15' && keptFar[0].status === 'upcoming' && keptFar[1].date === '2027-06-25' && keptFar[1].status === 'upcoming'
+      && !('dateChecked' in keptFar[0]), keptFar.map(t => [t.date, t.status]));
     check('RESULT_NOT_PUBLISHED never publishes a placeholder result', A.test({ testId: 'UNPUB', title: 'Awaiting', date: '2026-12-01', status: 'RESULT_NOT_PUBLISHED' })?.resultsOut === false);
     const sduiTests = A.rows({ data: { widgets: [{ type: 'PRACTICE_TEST_OPTIONS', data: { test_options: [
       { type: 'InProgressTestOption', test_id: 'IP-1', title: 'Live Practice', test_state: 'IN_PROGRESS' },
@@ -452,6 +459,137 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   const fwd = allenResponseHeaders(new Headers({ 'Set-Cookie': 'sid=1', 'Cache-Control': 'no-store', 'X-Access-Token': 'a', 'x-refresh-token': 'r', sessionid: 's', session_id: 's2', Authorization: 'Bearer a', 'Content-Type': 'application/json' }));
   check('server proxy forwards only x-*, sessionid, session_id, authorization and content-type (never cookies)', Object.keys(fwd).sort().join(',') === 'authorization,content-type,session_id,sessionid,x-access-token,x-refresh-token');
   check('server proxy uses redirect: manual like the Android bridge', serverSrc.includes("redirect: 'manual'"));
+
+  console.log('\nv1.7.12: results that stayed on "Result awaited", sessions and the syllabus PDF');
+  /** A private device and a scripted ALLEN. `allen(path, body, headers)` returns { status, body }. */
+  const device = (allen, stored = []) => {
+    const d = new JSDOM('<!doctype html>', { url: 'http://localhost/', runScripts: 'outside-only' }), win = d.window;
+    Object.assign(win, { AllenCatalog: C, AllenAccount: Account, AllenResults: R, AllenAdapter: A, AllenCloud: { user: { id: 'u' } } });
+    win.eval(fs.readFileSync(path.join(ROOT, 'public/js/allen-sync.js'), 'utf8'));
+    const box = { calls: [], ws: C.read({ testsCatalog: stored }), win, sync: win.AllenSync };
+    box.sync.bind({ cloud: null, api: async (url, o = {}) => {
+      const body = o.body ? JSON.parse(o.body) : {};
+      if (url === '/api/admin/allen/request') { const at = new URL(body.url), sent = { path: at.pathname + at.search, method: body.method, headers: body.headers, body: body.body ? JSON.parse(body.body) : null }; box.calls.push(sent); const a = allen(sent.path, sent.body, sent.headers) || { status: 200, body: { data: [] } }; return { status: a.status, body: JSON.stringify(a.body), headers: a.headers || {} }; }
+      if (url === '/api/admin/settings') { box.ws = C.mergeImported(box.ws, body.workspace); return {}; }
+      return { settings: { workspace: JSON.stringify(box.ws) }, lectures: [], subjects: [], chapters: [], announcements: [] };
+    } });
+    box.key = (name, value) => value === undefined ? JSON.parse(win.localStorage.getItem(`allen.auth.u.${name}`) || 'null') : win.localStorage.setItem(`allen.auth.u.${name}`, JSON.stringify(value));
+    box.key('token', 'tok');
+    box.run = () => box.sync.run({ tests: true, schedule: false, notices: false, chapters: false });
+    box.test = id => box.ws.testsCatalog.find(t => t.sourceId === id);
+    return box;
+  };
+  const ago = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10), LIST = '/api/v1/tests/student-tests:byCompletionStatus', isPage = (p, b, url) => p === '/api/v1/pages/getPage' && b.page_url === url;
+  const report = (score, rank = 7) => ({ status: 200, body: { status: 200, reason: 'success', data: { student_result: { marks_info: { scored: score, total: 300 } }, rank, totalStudents: 200, tabs: [{ data: [{ type: 'SubjectReport', data: [] }] }] } } });
+  const probe = A.test({ ...report(90).body, testId: 'x', title: 'x', date: ago(40) });
+  check('(fixture) a report carries marks and a rank', probe.score === 90 && probe.ranks[0]?.rank === 7, probe);
+  const card = (id, label, status, more = {}) => ({ label, status, title: 'MINOR TEST', labels: [{ text: more.day || '30 Nov' }, { text: '180 Min' }, { text: 'Offline' }], subtitle: '', link_cta: { label: 'View Syllabus', action: { type: 'FETCH', data: { uri: `/tests/${id}/syllabus`, method: 'POST', query: { test_id: id } } } }, test_id: id, ...more });
+
+  { // the same test from two endpoints, in both orders
+    const full = A.test({ testId: 'D', title: 'MINOR TEST', date: ago(30), marks: 120, maxMarks: 300, rank: 4, totalStudents: 90, duration: 75, status: 'completed', mode: 'Offline' });
+    const thin = A.test({ testId: 'D', title: 'MINOR TEST', date: ago(30), status: 'completed' });
+    const same = [A.mergeTests(full, thin), A.mergeTests(thin, full)];
+    check('a thinner endpoint never replaces marks, ranks, mode, length or the published state', same.every(t => t.score === 120 && t.maxScore === 300 && t.ranks[0].rank === 4 && t.rankStatus === 'published' && !t.rankMessage && t.durationMin === 75 && t.mode === 'Offline' && t.resultsOut), same);
+    const miss = A.test(card('D', 'Results are out', 'CUMULATED', { is_missed_test: true }));
+    check('a stated miss wins over "results are out" from either endpoint', [A.mergeTests(full, miss), A.mergeTests(miss, full)].every(t => t.status === 'missed' && !t.resultsOut));
+    const guess = A.test({ testId: 'D', title: 'MINOR TEST', date: ago(30), status: 'NOT_ATTEMPTED' });
+    check('a published result corrects a test only guessed to be missed', A.mergeTests(guess, full).status === 'attempted' && A.mergeTests(full, guess).resultsOut);
+  }
+  { // verbatim card shapes from a live POST /pages/getPage (/tests)
+    const live = { status: 200, reason: 'success', data: { title: 'Your tests', cards: [card('test_eULZM3pLazlv', 'UPCOMING TEST', 'UPCOMING', { day: '3 Jan', subtitle: 'Test Window 3:30 PM-4:00 PM' }), card('test_TXLI9x0hCYDQ', 'Results are out', 'FINAL_RESULT_GENERATED', { day: '27 Dec', is_missed_test: true }), card('test_hxREB0ChSzX2', 'Results are out', 'CUMULATED', { day: '6 Dec', is_missed_test: true }), card('test_2fYHlbkoO1PO', 'Results are out', 'FINAL_RESULT_GENERATED')] } };
+    const rows = withClock(DEC31, () => A.rows(live, 'tests').map(A.test));
+    check('live cards: upcoming, two missed and one published test are classified', rows.map(r => r.status).join() === 'upcoming,missed,missed,attempted' && rows[3].resultsOut && rows[1].date === '2026-12-27', rows.map(r => [r.status, r.date]));
+    check('live cards: the Test Window line is kept', rows[0].testWindow === '3:30 PM-4:00 PM' && rows[0].subtitle === 'Test Window 3:30 PM-4:00 PM');
+    const pub = JSON.parse(C.publish(C.read({ testsCatalog: [{ ...rows[0], id: 'a', visible: true, date: ago(-5), allenSnapshot: rows[0] }, { ...rows[0], id: 'b', visible: true, date: ago(-5), localEdited: true, syllabus: 'Physics: Mine' }] }))).testsCatalog;
+    check('students get the window and which syllabus to open, but no sync metadata', pub[0].testWindow === '3:30 PM-4:00 PM' && pub[0].syllabusId === 'test_eULZM3pLazlv' && ['sourceId', 'allenSnapshot', 'localEdited', 'stated', 'rankEvidence'].every(k => !(k in pub[0])), pub[0]);
+    check('a syllabus the owner wrote is not replaced by the PDF', pub[1].syllabusId === '' && pub[1].syllabus === 'Physics: Mine');
+  }
+  { // 60 tests over three pages, all without inline marks
+    const all = Array.from({ length: 60 }, (_, i) => ({ testId: `P-${i}`, title: `Test ${i}`, date: ago(5 + i * 4), status: 'completed' }));
+    const d = device(p => { const q = new URL('http://x' + p); if (q.pathname === LIST) { const n = Number(q.searchParams.get('page_number')); return { status: 200, body: { data: { tests: all.slice((n - 1) * 25, n * 25) } } }; } return /result-insights/.test(p) ? report(100) : null; });
+    await d.run();
+    check('every page of the test list is read', d.ws.testsCatalog.length === 60 && d.calls.filter(c => c.path.startsWith(LIST)).length === 3, d.ws.testsCatalog.length);
+    const first = d.ws.testsCatalog.filter(t => t.resultsOut).length, asked = d.calls.filter(c => /insights/.test(c.path)).length;
+    await d.run();
+    check('the oldest tests get their marks too: no test can use up the limit on every run', asked === 30 && first === 30 && d.ws.testsCatalog.every(t => t.resultsOut && t.score === 100 && t.ranks[0].rank === 7), { asked, first, after: d.ws.testsCatalog.filter(t => t.resultsOut).length });
+  }
+  { // a server that ignores page_number
+    const page = Array.from({ length: 25 }, (_, i) => ({ testId: `S-${i}`, title: `Same ${i}`, date: ago(9), status: 'completed', marks: 5 }));
+    const d = device(p => p.startsWith(LIST) ? { status: 200, body: { data: { tests: page } } } : null);
+    await d.run();
+    check('a list that repeats itself stops after the first repeat', d.calls.filter(c => c.path.startsWith(LIST)).length === 2 && d.ws.testsCatalog.length === 25);
+  }
+  { // rows saved by earlier versions
+    const base = { title: 'MINOR TEST', visible: true, mode: 'Offline', ranks: [], subjects: [], rankStatus: 'calculating', rankMessage: 'Rank not published yet' };
+    const d = device((p, b) => {
+      if (isPage(p, b, '/tests')) return { status: 200, body: { data: { cards: [card('MISS', 'Results are out', 'CUMULATED', { is_missed_test: true, date: ago(50) })] } } };
+      if (/OLD\/result|PAST\/result|EDIT\/result/.test(p)) return report(140, 3);
+      if (/ABSENT\/result/.test(p)) return { status: 200, body: { data: { status: 'ABSENT' } } };
+      return null;
+    }, [
+      { ...base, id: 'o', sourceId: 'OLD', date: ago(200), status: 'attempted', resultsOut: false },
+      { ...base, id: 'p', sourceId: 'PAST', date: ago(100), status: 'upcoming', resultsOut: false },
+      { ...base, id: 'm', sourceId: 'MISS', date: ago(50), status: 'attempted', resultsOut: false },
+      { ...base, id: 'a', sourceId: 'ABSENT', date: ago(60), status: 'attempted', resultsOut: false },
+      { ...base, id: 'w', sourceId: 'WAIT', date: ago(2), status: 'attempted', resultsOut: false },
+      { ...base, id: 'e', sourceId: 'EDIT', date: ago(150), status: 'attempted', resultsOut: false, localEdited: true, title: 'Mine' },
+    ]);
+    const mine = clone(d.test('EDIT'));
+    await d.run();
+    check('a stored awaiting test that left ALLEN’s lists is looked up by id and healed', d.test('OLD').resultsOut && d.test('OLD').score === 140 && d.test('OLD').ranks[0].rank === 3 && d.test('OLD').rankStatus === 'published' && !d.test('OLD').rankMessage, d.test('OLD'));
+    check('an "upcoming" test whose day passed gets its result in the same sync', d.test('PAST').status === 'attempted' && d.test('PAST').score === 140);
+    check('a stored awaiting test becomes missed when the list or its report says so', d.test('MISS').status === 'missed' && !d.test('MISS').resultsOut && d.test('ABSENT').status === 'missed');
+    check('a result that really is pending stays awaited: no invented 0 marks', d.test('WAIT').status === 'attempted' && d.test('WAIT').resultsOut === false);
+    check('an edited test is untouched and its report is never requested', Account.same(mine, d.test('EDIT')) && !d.calls.some(c => /EDIT/.test(c.path)));
+    const again = await d.run();
+    check('a sync that finds nothing new changes nothing', again.updated === 0 && again.added === 0, again);
+  }
+  { // a thin reply after a full one
+    const d = device(p => p.startsWith(LIST) ? { status: 200, body: { data: { tests: [{ testId: 'F', title: 'MINOR TEST', date: ago(20), status: 'completed' }] } } } : null, [{ id: 'f', sourceId: 'F', title: 'MINOR TEST', date: ago(20), status: 'attempted', resultsOut: true, score: 88, visible: true, ranks: [{ label: 'Test Rank', rank: 2, total: 50 }], rankStatus: 'published' }]);
+    await d.run();
+    check('a later thin reply never takes a published result back', d.test('F').resultsOut && d.test('F').score === 88 && d.test('F').ranks.length === 1);
+  }
+  { // rate limit part-way
+    let n = 0; const d = device(p => p.startsWith(LIST) ? { status: 200, body: { data: { tests: [1, 2, 3].map(i => ({ testId: `L-${i}`, title: `L ${i}`, date: ago(i * 9), status: 'completed' })) } } } : /insights/.test(p) ? (++n === 2 ? { status: 429, body: {} } : report(60)) : null);
+    const r = await d.run();
+    check('a rate limit keeps what was read, stops asking and says so', n === 2 && d.ws.testsCatalog.filter(t => t.resultsOut).length === 1 && d.ws.testsCatalog.length === 3 && !r.ok && /limiting/.test(r.problems[0]) && d.key('pauseUntil') > Date.now(), r);
+  }
+  { // full catalog
+    const d = device(p => p.startsWith(LIST) ? { status: 200, body: { data: { tests: [{ testId: 'NEW', title: 'Newest', date: ago(-3), status: 'upcoming' }] } } } : null, Array.from({ length: 120 }, (_, i) => ({ id: `k${i}`, sourceId: `K-${i}`, title: `K ${i}`, date: ago(10 + i), status: 'missed', visible: true, localEdited: i === 119 })));
+    await d.run();
+    check('a full catalog makes room for a new test by dropping the oldest imported one', d.ws.testsCatalog.length === 120 && d.test('NEW') && d.test('K-119') && !d.test('K-118'));
+  }
+  { // sessions and the syllabus
+    const PDF = 'https://allen-content.s3.ap-south-1.amazonaws.com/t/syllabus.pdf?X-Amz-Expires=900&X-Amz-Signature=abc';
+    let session = 's1', fresh = 0;
+    const d = device((p, b, h) => {
+      if (p.endsWith('/verifyOtp')) return { status: 200, body: { data: { session_id: 's1' } }, headers: { 'x-access-token': 't1', 'x-refresh-token': 'r1' } };
+      if (p.endsWith('/username')) return { status: 200, body: { data: { accessToken: 't9' } } };
+      if (p.endsWith('/refresh')) { fresh++; return h['x-refresh-token'] === `r${fresh}` ? { status: 200, body: {}, headers: { 'x-access-token': 't2', 'x-refresh-token': 'r2', sessionid: session = 's2' } } : { status: 401, body: {} }; }
+      if (/\/syllabus/.test(p)) { if (!h['x-session-id'] || h['x-session-id'] !== session || h['x-access-token'] === 'expired') return { status: 401, body: { message: 'user not logged In' } };
+        return { status: 200, body: /T-TEXT/.test(p) ? { data: { title: 'Syllabus', subjects: [{ subject: 'Physics', topics: [{ name: 'Optics' }, { name: 'Waves' }] }, { subject: 'Maths', chapters: ['Limits'] }] } } : /T-NONE/.test(p) ? { status: 200, reason: 'success', data: null } : { status: 200, reason: 'success', data: { type: 'OPEN_PDF', image: 'https://x.test/a.png?X-Amz-Signature=q', data: { uri: PDF } } } }; }
+      return null;
+    });
+    await d.sync.verifyOtp('tx', '123456');
+    const pdf = await d.sync.fetchSyllabus('test_eULZM3pLazlv'), sent = d.calls.at(-1);
+    check('syllabus is POSTed with the test id and the sign-in session', sent.method === 'POST' && sent.path === '/api/v1/tests/test_eULZM3pLazlv/syllabus?test_id=test_eULZM3pLazlv' && sent.body.test_id === 'test_eULZM3pLazlv' && sent.headers['x-session-id'] === 's1' && sent.headers.sessionid === 's1', sent);
+    check('the PDF address is found and never saved on the device', pdf.ok && pdf.kind === 'pdf' && pdf.url === PDF && !JSON.stringify({ ...d.win.localStorage }).includes('Amz') && !JSON.stringify(d.ws).includes('Amz'), pdf);
+    const txt = await d.sync.fetchSyllabus('T-TEXT');
+    check('a structured syllabus becomes readable text', txt.kind === 'text' && txt.text === 'Physics: Optics, Waves • Maths: Limits', txt);
+    check('an empty answer and a bad id are honest failures', !(await d.sync.fetchSyllabus('T-NONE')).ok && !(await d.sync.fetchSyllabus('../../auth')).ok && !d.calls.some(c => c.path.includes('..')));
+    d.key('token', 'expired');
+    const pair = await Promise.all([d.sync.fetchSyllabus('T-A1'), d.sync.fetchSyllabus('T-A2')]);
+    check('requests that expire together share one refresh and use the renewed session', pair.every(x => x.ok) && fresh === 1 && d.calls.at(-1).headers['x-session-id'] === 's2', { fresh, pair });
+    await d.sync.signInForm('FORM', 'pw');
+    check('a new sign-in drops the previous session and refresh token', d.key('token') === 't9' && d.key('sessionId') === null && d.key('refresh') === null);
+    const noSession = await d.sync.fetchSyllabus('T-A3');
+    check('a connection without a session asks to sign in again and keeps the sync connected', !noSession.ok && /Sign in to ALLEN again/.test(noSession.error) && !d.sync.status().needsReconnect, noSession);
+    d.sync.bind({ api: async () => { throw Object.assign(new Error('Please sign in again.'), { status: 401 }); } });
+    await d.sync.authorized('GET', '/api/v1/user/profile');
+    check('our own server asking for the Admin sign-in is not reported as ALLEN rejecting the session', !d.sync.status().needsReconnect);
+    d.sync.disconnect();
+    check('disconnected: no request, so the saved syllabus is shown', (await d.sync.fetchSyllabus('T-A1')).offline === true);
+  }
   server.kill(); await new Promise(r => setTimeout(r, 100)); fs.rmSync(tmp, { recursive: true, force: true });
   dom.window.close(); await new Promise(r => { upstream.closeAllConnections(); upstream.close(r); });
   console.log(`\n${passed} passed, ${failures.length} failed`);

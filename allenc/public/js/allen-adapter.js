@@ -411,16 +411,25 @@
     const topicMap = parseTopicMap(raw);
     const overviewQR = parseQuestionReport(findTabBlock(raw, 'QuestionReport'));
     const classAvg = num(raw, ['classAverage', 'classAvg']);
+    const printedMinutes = num(raw, ['durationMin', 'duration']) || (durMatch ? Number(durMatch[1]) : 0);
+    const subtitle = scalar(raw, ['subtitle']).replace(/\s+/g, ' ').slice(0, 80);
+    const windowLine = [subtitle, ...labelsText].find(x => /test\s*window/i.test(x)) || '';
     const out = {
       sourceId, title, date, status, resultsOut: status === 'attempted' && resultFlag !== false && (score !== null || published),
-      durationMin: num(raw, ['durationMin', 'duration']) || (durMatch ? Number(durMatch[1]) : 180),
+      durationMin: printedMinutes || 180,
       mode: /offline|centre|center/i.test(`${scalar(raw, ['testTakingMode', 'testMode', 'mode'])} ${labelsText.join(' ')}`) ? 'Offline' : 'Online',
       ranks: ranks(raw),
       subjects: parseSubjects(raw, topicMap),
       leaderboard: arr(pick(raw, ['leaderboard'])).slice(0, 50).map(r => ({ name: scalar(r, ['name']) || 'Student', score: num(r, ['score', 'marks']) || 0, rank: num(r, ['rank']) || 0, isYou: r.isYou === true || r.isSelf === true })),
       rankingMode: 'official', localEdited: false,
+      // Parsed with the nearest-date rule or an explicit year: the old +1 year rollover cannot apply.
+      dateChecked: true,
     };
+    // What this reply really stated, as opposed to a default. mergeTests needs it; it is never stored.
+    out.stated = { missed: missedFlag || /missed|absent|expired/.test(state), minutes: printedMinutes > 0 };
     if (score !== null) out.score = score;
+    if (subtitle) out.subtitle = subtitle;
+    if (windowLine) out.testWindow = windowLine.replace(/^.*?test\s*window\s*[:\-–]?\s*/i, '').trim().slice(0, 60);
     const max = num(raw, ['maxScore', 'maxMarks', 'totalMarks', 'total']); if (max !== null && max > 0) out.maxScore = max;
     if (classAvg !== null) out.classAvg = classAvg;
     if (overviewQR) { out.accuracy = overviewQR.accuracy; out.summary = overviewQR.summary; }
@@ -430,6 +439,52 @@
     if (!out.ranks.length) { out.rankStatus = 'calculating'; out.rankMessage = 'Rank not published yet'; }
     else { out.rankStatus = 'published'; }
     return out;
+  }
+  const filled = v => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
+  /** Two ALLEN replies about one test. Endpoints differ in detail, so every field keeps its fuller
+      value and the order in which they answered does not matter. */
+  function mergeTests(a, b) {
+    if (!a || !b) return a || b;
+    const out = { ...a }, sa = a.stated || {}, sb = b.stated || {};
+    for (const [k, v] of Object.entries(b)) if (!filled(out[k]) && filled(v)) out[k] = v;
+    for (const k of ['ranks', 'subjects', 'leaderboard', 'rankEvidence', 'syllabus']) if ((b[k]?.length || 0) > (a[k]?.length || 0)) out[k] = b[k];
+    if (!sa.minutes && sb.minutes) out.durationMin = b.durationMin;
+    if (b.mode === 'Offline') out.mode = 'Offline'; // "Online" is only the fallback when a reply names no mode
+    out.stated = { missed: Boolean(sa.missed || sb.missed), minutes: Boolean(sa.minutes || sb.minutes) };
+    const both = [a.status, b.status];
+    out.resultsOut = Boolean(a.resultsOut || b.resultsOut);
+    // A stated miss is final. "Not attempted" on a past date is only a guess, which a published result corrects.
+    out.status = out.stated.missed ? 'missed' : out.resultsOut ? 'attempted' : both.includes('missed') ? 'missed' : both.includes('attempted') ? 'attempted' : a.status;
+    if (out.status !== 'attempted') out.resultsOut = false;
+    if (a.dateChecked || b.dateChecked) out.dateChecked = true;
+    if (out.ranks?.length) { out.rankStatus = 'published'; delete out.rankMessage; }
+    return out;
+  }
+  /** What POST /tests/{id}/syllabus answered: a PDF address, readable text, or nothing. */
+  function syllabus(body) {
+    const links = [];
+    const walk = (v, depth) => {
+      if (depth > 10 || v === null || v === undefined) return;
+      if (typeof v === 'string') { const s = v.trim(); if (/^https:\/\/[^\s"'<>]+$/i.test(s) && (/\.pdf(?=$|[?#])/i.test(s) || (/[?&]X-Amz-Signature=/i.test(s) && !/\.(png|jpe?g|webp|svg|gif)(?=$|[?#])/i.test(s)))) links.push(s); return; }
+      if (typeof v === 'object') for (const x of Object.values(v)) walk(x, depth + 1);
+    };
+    walk(body, 0);
+    if (links.length) return { kind: 'pdf', url: links.find(u => /\.pdf(?=$|[?#])/i.test(u)) || links[0] };
+    const tidy = s => String(s).replace(/<br\s*\/?>|<\/(?:p|li|div|h\d)>/gi, ' • ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').replace(/(?:\s*•\s*)+/g, ' • ').replace(/^ • | • $/g, '').trim();
+    const names = v => typeof v === 'string' ? [tidy(v)] : arr(v).map(x => typeof x === 'string' ? tidy(x) : tidy(scalar(x, ['name', 'title', 'topicName', 'chapterName', 'text']))).filter(Boolean);
+    const rows = [];
+    const read = (v, depth) => {
+      if (depth > 6 || !v || typeof v !== 'object') return;
+      if (plain(v)) {
+        const subject = textOf(v.subject ?? v.subjectName ?? v.subject_name ?? v.title ?? v.name), inside = ['topics', 'chapters', 'syllabus', 'topic_list', 'items', 'list', 'text', 'description'].map(k => names(v[k])).find(x => x.length);
+        if (subject && inside && inside.join('') !== subject) { rows.push(`${tidy(subject)}: ${inside.join(', ')}`); return; }
+      }
+      for (const x of Object.values(v)) read(x, depth + 1);
+    };
+    read(body, 0);
+    const data = plain(body) ? body.data ?? body : body;
+    const text = rows.length ? rows.join(' • ') : typeof data === 'string' ? tidy(data) : tidy(scalar(data, ['syllabus', 'syllabusText', 'text', 'content', 'html', 'description']));
+    return text && !/^https?:/i.test(text) ? { kind: 'text', text: text.slice(0, 4000) } : null;
   }
   function parseTimeDate(start, slotText, parentDate = '') {
     if (typeof start === 'number') { const d = new Date(start < 1e12 ? start * 1000 : start); return Number.isFinite(d.getTime()) ? d : null; }
@@ -531,5 +586,5 @@
       schedule_widgets: scheduleWidgets,
     };
   }
-  return { pick, scalar, num, rows, discoverPageUrls, summarizePage, ranks, test, lecture, evidence, norm, redact, day, canonicalSubject };
+  return { mergeTests, syllabus, pick, scalar, num, rows, discoverPageUrls, summarizePage, ranks, test, lecture, evidence, norm, redact, day, canonicalSubject };
 });

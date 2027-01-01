@@ -98,9 +98,10 @@
     }, () => {});
   }
   const meta = t => `<div class="test-meta"><span>${icon('ic_calendar_stroked')}${esc(t.dateLabel)}</span><i></i><span>${icon('ic_clock')}${esc(t.durationMin)} Min</span><i></i><span>${icon('ic_test_mode')}${esc(t.mode)}</span></div>`;
+  const windowLine = t => t.status === 'upcoming' && t.testWindow ? `<p class="test-window">Test Window ${esc(t.testWindow)}</p>` : '';
   const syllabus = t => `<button class="syllabus" data-action="test-syllabus" data-id="${esc(t.id)}">${icon('ic_view_syllabus')}${esc(L('tests.syllabus'))}</button>`;
   const buttons = t => t.status === 'upcoming' ? '' : `<div class="test-btns"><button data-action="test-again" data-id="${esc(t.id)}">${esc(L('tests.again'))}</button><button class="fill" data-go="#/${t.status === 'missed' ? 'test-missed' : 'test-result'}/${esc(t.id)}">${esc(L('tests.result'))}</button></div>`;
-  const strip = t => t.status === 'upcoming' ? '' : t.status === 'attempted' && !t.resultsOut ? `<div class="strip waiting">${esc(L('tests.waiting'))}</div>` : t.resultsOut ? `<div class="strip">${esc(t.stripText || L('tests.strip'))}</div>` : '';
+  const strip = t => t.status === 'upcoming' ? `<div class="strip soon">${esc(L('tests.upcomingStrip'))}</div>` : t.status === 'attempted' && !t.resultsOut ? `<div class="strip waiting">${esc(L('tests.waiting'))}</div>` : t.resultsOut ? `<div class="strip">${esc(t.stripText || L('tests.strip'))}</div>` : '';
   function yourTestsWidget(plain) {
     // Home opens on the tab the owner picked; the Tests tab opens on past tests.
     const tab = plain ? ui.testTab : ui.homeTab || state.ui.homeTestTab || 'upcoming';
@@ -108,7 +109,7 @@
     const none = L({ upcoming: 'tests.noneUpcoming', past: 'tests.nonePast', missed: 'tests.noneMissed' }[tab]);
     return `<section class="your-tests ${plain ? 'first' : ''}">${heading(esc(L('tests.title')), link(esc(L('tests.all')), 'data-go="#/your-tests"'), 'big')}
       <div class="seg tabs" role="tablist">${['upcoming', 'past', 'missed'].map(id => `<button class="seg-btn ${tab === id ? 'active' : ''}" role="tab" aria-selected="${tab === id}" data-action="home-test-tab" data-tab="${id}">${esc(L('tests.' + id))}</button>`).join('')}</div>
-      ${rows.length ? `<div class="hscroll test-scroll">${rows.map(t => `<article class="test-card${t.status === 'upcoming' ? ' upcoming' : ''}">${strip(t)}<div class="test-in"><h3>${esc(t.title)}</h3>${meta(t)}<div class="grow"></div>${syllabus(t)}${buttons(t)}</div></article>`).join('')}</div>`
+      ${rows.length ? `<div class="hscroll test-scroll">${rows.map(t => `<article class="test-card${t.status === 'upcoming' ? ' upcoming' : ''}">${strip(t)}<div class="test-in"><h3>${esc(t.title)}</h3>${meta(t)}${windowLine(t)}<div class="grow"></div>${syllabus(t)}${buttons(t)}</div></article>`).join('')}</div>`
       : `<div class="no-tests">${art('no-tests')}<b>${esc(none)}</b><p>${esc(L('tests.noneNote'))}</p></div>`}</section>`;
   }
   const HOW_ART = { homework: 1, practice: 1, improvement: 1, flashcards: 1, doubts: 1 };
@@ -173,12 +174,13 @@
         ${other.length ? `<div class="group flat"><div class="acc"><span><b>Classes</b><small>${other.length} scheduled</small></span></div>${other.map(l => `<button class="chap" data-go="#/class/${esc(l.id)}"><span><b>${esc(l.title)}</b><small>${esc(when(l))}</small></span>${chev()}</button>`).join('')}</div>` : ''}</div></div>`;
   }
   const when = l => { const d = app.when(l); return [d && d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), range(l)].filter(Boolean).join(' · '); };
+  const chapterRows = list => `<div class="group flat">${list.map(l => { const p = state.progress[l.id]; return `<button class="chap" data-go="#/class/${esc(l.id)}"><span><b>${esc(l.title)}</b><small>${esc([l.faculty, app.watched(l.id) ? 'Completed' : p?.percent ? p.percent + '% watched' : range(l)].filter(Boolean).join(' · '))}</small></span>${app.watched(l.id) ? `<i class="tick">${icon('ic_check')}</i>` : chev()}</button>`; }).join('')}</div>`;
   function chapterPage(id) {
     const c = chapterOf(id), s = c && subjects().find(x => x.id === c.subjectId);
     if (!s) return `${app.header('Chapter', '#/study')}${app.empty('This chapter is no longer available.')}`;
-    const rows = lectures().filter(l => l.chapterId === id), qs = state.ui.questions.filter(q => q.subjectId === s.id).length;
+    const rows = lectures().filter(l => l.chapterId === id), others = rows.length ? [] : lectures().filter(l => l.subjectId === s.id).slice(0, 4), qs = state.ui.questions.filter(q => q.subjectId === s.id).length;
     return `${app.header(c.title, '#/subject/' + esc(s.id))}<section class="body-block tool-page">${c.description ? `<p class="copy">${esc(c.description)}</p>` : ''}
-      ${rows.length ? `<div class="group flat">${rows.map(l => { const p = state.progress[l.id]; return `<button class="chap" data-go="#/class/${esc(l.id)}"><span><b>${esc(l.title)}</b><small>${esc([l.faculty, app.watched(l.id) ? 'Completed' : p?.percent ? p.percent + '% watched' : range(l)].filter(Boolean).join(' · '))}</small></span>${app.watched(l.id) ? `<i class="tick">${icon('ic_check')}</i>` : chev()}</button>`; }).join('')}</div>` : `<div class="empty-box">${app.empty('Lessons for this chapter haven’t been added yet.')}</div>`}
+      ${rows.length ? chapterRows(rows) : `<div class="empty-box">${app.empty('Lessons for this chapter haven’t been added yet.')}</div>` + (others.length ? `<h2>More ${esc(s.name)} lessons</h2>${chapterRows(others)}` : '')}
       <div class="button-grid">${qs ? `<button class="secondary" data-action="chap-practice" data-id="${esc(s.id)}">Practise ${esc(s.name)}</button>` : ''}<button class="secondary" data-go="#/doubts">Ask Allie</button></div></section>`;
   }
 
@@ -236,7 +238,7 @@
     const pick = (id, label, value, opts) => `<label class="drop"><span>${value === 'all' ? label : opts.find(o => o[0] === value)[1]}</span>${icon('ic_chevron_down')}<select id="${id}" aria-label="${label}"><option value="all">All</option>${opts.map(([v, l]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
     return `<div class="list-head"><header><button class="round" data-back="#/tests" aria-label="Back">${icon('ui-back')}</button><h1>${esc(L('tests.title'))}</h1><button class="round" data-action="tests-help" aria-label="Help">${icon('ic_faqs')}</button></header>
       <div class="drops">${pick('f-status', 'Status', ui.status, [['attempted', 'Attempted'], ['missed', 'Missed'], ['upcoming', 'Upcoming']])}${pick('f-mode', 'Mode', ui.mode, [['offline', 'Offline'], ['online', 'Online']])}</div></div>
-      <div class="test-list">${rows.length ? rows.map(t => `<article><div class="tl-top"><h3>${esc(t.title)}</h3>${syllabus(t)}</div>${meta(t)}${t.status === 'missed' ? `<span class="missed">${esc(L('tests.missedTag'))}</span>` : ''}${buttons(t)}</article>`).join('') : app.empty('No tests match these filters.')}
+      <div class="test-list">${rows.length ? rows.map(t => t.status === 'upcoming' ? `<article class="test-card upcoming">${strip(t)}<div class="test-in"><h3>${esc(t.title)}</h3>${meta(t)}${windowLine(t)}${syllabus(t)}</div></article>` : `<article><div class="tl-top"><h3>${esc(t.title)}</h3>${syllabus(t)}</div>${meta(t)}${t.status === 'missed' ? `<span class="missed">${esc(L('tests.missedTag'))}</span>` : ''}${buttons(t)}</article>`).join('') : app.empty('No tests match these filters.')}
       ${mine.length ? `<h2 class="t">Mock tests on this device</h2><div class="group flat">${mine.map(m => `<div class="chap"><span><b>${esc(m.label || 'Mock test')}</b><small>${esc(m.date)}</small></span><b>${esc(m.score)}/${esc(m.count)}</b></div>`).join('')}</div>` : ''}</div>`;
   }
   const bar = t => `<header class="res-bar"><button class="icon-button" data-back="#/your-tests" aria-label="Back">${icon('ui-back')}</button><div><h1>${esc(t.title)}</h1><p>${esc(t.fullDate)}<i></i>${esc(t.mode)} Mode</p></div><button class="paper" data-action="paper">${esc(t.paperType)}${icon('ic_chevron_down')}</button></header>`;
@@ -331,6 +333,33 @@
   }
   const sheetForm = (title, body, submit) => { openSheet(title, `<form class="sheet-form">${body}<p class="error" role="alert"></p></form>`); const f = document.querySelector('#sheet form'); f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('[type=submit]'); b.disabled = true; try { await submit(Object.fromEntries(new FormData(f))); } catch (x) { f.querySelector('.error').textContent = x.message; b.disabled = false; } }; return f; };
   const log = (kind, title, note) => store('wellbeing-log', [{ kind, mood: title, note, at: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }, ...load('wellbeing-log', [])].slice(0, 50));
+  const syllabusText = text => `<div class="syl">${String(text || '').split('•').map(x => x.trim()).filter(Boolean).map(x => { const [a, ...b] = x.split(':'); return b.length ? `<h3>${esc(a)}</h3><p class="copy">${esc(b.join(':').trim())}</p>` : `<p class="copy">${esc(x)}</p>`; }).join('') || '<p class="copy">The syllabus hasn’t been published yet.</p>'}</div>`;
+  let syllabusWait = null;
+  /** Connected: a fresh PDF from ALLEN. Offline, disconnected or no PDF: the syllabus saved with the test. */
+  async function openSyllabus(t) {
+    const sync = window.AllenSync, saved = note => openSheet('Syllabus', (note ? `<p class="syl-note" role="status">${esc(note)}</p>` : '') + syllabusText(t?.syllabus));
+    if (!t?.syllabusId || navigator.onLine === false || !sync?.status().connected) return saved();
+    if (syllabusWait) return;
+    app.closeSheet(); // the test's own menu may be open above the page
+    const from = document.activeElement, box = document.createElement('div'), wait = syllabusWait = { box };
+    box.className = 'syl-load'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Opening syllabus');
+    box.innerHTML = `<div>${app.waitMark}<b role="status">Opening syllabus</b><small>${esc(t.title)}${t.dateLabel ? ` · ${esc(t.dateLabel)}` : ''}</small><button type="button" data-close-sheet>Cancel</button></div>`;
+    const close = () => { if (syllabusWait !== wait) return; syllabusWait = null; window.removeEventListener('hashchange', close); document.removeEventListener('keydown', escape); box.classList.add('leave'); setTimeout(() => box.remove(), 200); from?.focus?.({ preventScroll: true }); };
+    const escape = e => { if (e.key === 'Escape') close(); };
+    box.querySelector('button').onclick = close;
+    window.addEventListener('hashchange', close); document.addEventListener('keydown', escape);
+    document.body.append(box); box.querySelector('button').focus({ preventScroll: true });
+    const got = await sync.fetchSyllabus(t.syllabusId);
+    if (syllabusWait !== wait) return; // cancelled or left the page
+    close();
+    if (got.ok && got.kind === 'text') return openSheet('Syllabus', syllabusText(got.text));
+    if (!got.ok) return saved(t.syllabus ? 'Couldn’t reach ALLEN. This is the saved syllabus.' : got.error);
+    if (app.external(got.url)) return;
+    // Browsers may block a new tab that opens after a wait; a real link always works.
+    const tab = window.open(got.url, '_blank');
+    if (tab) { try { tab.opener = null; } catch { /* already another origin */ } return; }
+    openSheet('Syllabus', `<p class="copy">${esc(t.title)} syllabus is ready.</p><a class="primary syl-open" href="${esc(got.url)}" target="_blank" rel="noopener noreferrer">Open PDF</a>`);
+  }
   function openFile(f) {
     const url = app.resource(f?.url);
     if (!url) return sheetText(f?.name || 'Attachment', 'This file hasn’t been uploaded yet. The course owner can attach it in Admin → Tests or Student app → Notices.');
@@ -413,7 +442,7 @@
         case 'chap-acc': ui.chapOpen = !ui.chapOpen; btn.setAttribute('aria-expanded', ui.chapOpen); return;
         case 'chap-search': ui.search = ui.search === null ? '' : null; app.render(); view.querySelector('#chap-search')?.focus(); return;
         case 'chap-practice': return app.startRound({ kind: 'practice', subjectId: d.id });
-        case 'test-syllabus': return openSheet('Syllabus', `<div class="syl">${(t?.syllabus || '').split('•').map(x => x.trim()).filter(Boolean).map(x => { const [a, ...b] = x.split(':'); return b.length ? `<h3>${esc(a)}</h3><p class="copy">${esc(b.join(':').trim())}</p>` : `<p class="copy">${esc(x)}</p>`; }).join('') || '<p class="copy">The syllabus hasn’t been published yet.</p>'}</div>`);
+        case 'test-syllabus': return openSyllabus(t);
         case 'test-again': return openSheet('Re-attempt test', `<p class="copy">The original paper isn’t stored in this app. You can take an untimed mock using ${state.ui.questions.length} questions from your course’s question bank.</p><button class="primary" data-action="mock" data-kind="full">Start mock test</button><button class="secondary" data-action="close">Cancel</button>`);
         case 'mock': {
           closeSheet();

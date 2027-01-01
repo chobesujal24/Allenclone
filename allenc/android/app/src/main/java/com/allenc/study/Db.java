@@ -235,19 +235,34 @@ final class Db extends SQLiteOpenHelper {
     }
 
     /** Writes the whole database to a JSON file the owner can copy off the phone. */
+    /** The Allie settings row without any AI key: neither the main one nor those of the fallback routes. */
+    private static JSONObject withoutKeys(JSONObject row) throws org.json.JSONException {
+        JSONObject allie;
+        try { allie = new JSONObject(row.optString("value", "{}")); }
+        catch (org.json.JSONException unreadable) { allie = new JSONObject(); }
+        allie.remove("apiKey");
+        JSONArray routes = allie.optJSONArray("fallbacks");
+        for (int i = 0; routes != null && i < routes.length(); i++) {
+            JSONObject route = routes.optJSONObject(i);
+            if (route != null) route.remove("apiKey");
+        }
+        return row.put("value", allie.toString());
+    }
+
     String exportJson() {
         try {
             JSONObject dump = new JSONObject();
             dump.put("exportedAt", Bridge.nowIso());
             for (String table : TABLES) {
+                if ("admin".equals(table)) continue; // password hash
                 // Sign-in tokens and other accounts' stored libraries never belong in an export.
                 JSONArray rows = rowsOf(table), kept = new JSONArray();
                 for (int i = 0; i < rows.length(); i++) {
                     String key = rows.getJSONObject(i).optString("key", "");
                     if (!key.startsWith("client.allenc.cloud.") && !key.startsWith("cloud.") && !key.startsWith("library.")
-                            && !key.startsWith("pin.") && !key.startsWith("files.")
+                            && !key.startsWith("allie.") && !key.startsWith("pin.") && !key.startsWith("files.")
                             && !key.startsWith("allen.auth.") && !key.startsWith("client.allen.auth.")
-                            && !key.startsWith("allenc.allen-session.") && !key.startsWith("client.allenc.allen-session.")) kept.put(rows.get(i));
+                            && !key.startsWith("allenc.allen-session.") && !key.startsWith("client.allenc.allen-session.")) kept.put("allie".equals(key) ? withoutKeys(rows.getJSONObject(i)) : rows.get(i));
                 }
                 dump.put(table, kept);
             }
