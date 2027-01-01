@@ -19,8 +19,10 @@
     ['medium', 'Medium reasoning (recommended)'],
     ['high', 'High reasoning (hardest PCM problems)'],
   ];
+  const SIGHT = [['auto', 'Auto'], ['yes', 'Can read photos'], ['no', 'Text only']];
+  const MAX_FALLBACKS = 5;
   const STATUS = { thinking: 'Submitted', answered: 'Answered by Allie', sent: 'Waiting for teacher', replied: 'Teacher replied', resolved: 'Resolved', closed: 'Closed' };
-  const local = { config: null, providers: {}, doubts: [], feedback: [], requests: [], filter: 'sent', open: '', modules: [], modDirty: false };
+  const local = { config: null, providers: {}, doubts: [], feedback: [], requests: [], filter: 'sent', open: '', modules: [], modDirty: false, routes: [], health: [] };
 
   function when(iso) {
     const d = new Date(iso);
@@ -33,13 +35,65 @@
     content.innerHTML = '<div class="card"><div class="card-body"><span class="spinner"></span> Loading Allie AI…</div></div>';
     try {
       const [cfg, inbox] = await Promise.all([api('/api/admin/allie'), api('/api/admin/doubts')]);
-      local.config = cfg.config; local.providers = cfg.providers || {};
+      useConfig(cfg); local.providers = cfg.providers || {};
       local.doubts = inbox.doubts || []; local.feedback = inbox.feedback || []; local.requests = inbox.requests || [];
     } catch (e) {
       content.innerHTML = `<div class="card"><div class="card-body">${esc(e.message)}</div></div>`;
       return;
     }
     render();
+
+    function useConfig(answer) {
+      local.config = answer.config; local.health = answer.routes || [];
+      local.routes = (answer.config.fallbacks || []).map(r => ({ ...r, addKeys: '', removeKeys: [] }));
+    }
+    function options(list, value) { return list.map(([v, l]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join(''); }
+    /** Saved keys as removable chips, plus a box for new ones. */
+    function keysField(r, id) {
+      const hints = r.keyHints || [], gone = r.removeKeys || [];
+      return `<div class="field allie-keys"><label for="${id}">API keys</label>
+        ${hints.length ? `<div class="key-chips">${hints.map((h, i) => { const ref = `${i}:${h}`, off = gone.includes(ref); return `<button class="key-chip ${off ? 'gone' : ''}" type="button" data-key="${esc(ref)}" aria-pressed="${off}" title="${off ? 'Keep this key' : 'Remove this key when you save'}"><span>${esc(h)}</span><i aria-hidden="true">${off ? 'Undo' : 'Remove'}</i></button>`; }).join('')}</div>` : ''}
+        <textarea class="textarea mono key-input" id="${id}" data-f="addKeys" rows="2" maxlength="4200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${hints.length ? 'Add another key' : 'Paste a key'}">${esc(r.addKeys || '')}</textarea>
+        <span class="hint">One key per line. Several keys take turns, and a limited key rests while the others answer. Keys stay in this installation’s database: students, backups and cloud sync never get them.</span></div>`;
+    }
+    function pill(id) {
+      const h = local.health.find(x => x.id === id);
+      if (!h) return '<span class="route-pill">Not saved</span>';
+      if (!h.enabled) return '<span class="route-pill">Off</span>';
+      if (!h.keys.length) return '<span class="route-pill bad">No key</span>';
+      const resting = h.keys.filter(k => k.state !== 'ready');
+      if (!resting.length) return `<span class="route-pill ok">Ready</span>`;
+      return `<span class="route-pill ${resting.length === h.keys.length ? 'bad' : 'wait'}">${resting.length === h.keys.length ? `${esc(resting[0].why)} · ${span(Math.min(...resting.map(k => k.retryInSec)))}` : `${h.keys.length - resting.length} of ${h.keys.length} keys ready`}</span>`;
+    }
+    function span(sec) { return sec < 60 ? `${sec} s` : sec < 3600 ? `${Math.ceil(sec / 60)} min` : `${(sec / 3600).toFixed(1)} h`; }
+    function routesBlock() {
+      return `<div class="route-head"><div><b>Fallback routes</b><span class="hint">Used in this order when the provider above is limited, down or rejects its key.</span></div>
+          <button class="btn btn-ghost btn-sm" type="button" data-route="add" ${local.routes.length >= MAX_FALLBACKS ? 'disabled' : ''}>Add fallback</button></div>
+        <div class="route-row"><b>Primary</b><span class="mono">${esc(local.config.provider === 'library' ? 'Offline library' : local.config.model || local.providers[local.config.provider]?.model || '')}</span>${pill('primary')}</div>
+        ${local.routes.map((r, i) => `<details class="route-card" data-n="${i}" ${r.open ? 'open' : ''}><summary class="route-row"><b>Fallback ${i + 1}</b><span class="mono">${esc(r.provider === 'free' ? 'Free AI wrapper' : r.model || 'New route')}</span>${pill(r.id)}</summary>
+          <div class="route-body">
+            <div class="field"><label for="route-${i}-preset">Preset</label><select class="select" id="route-${i}-preset" data-route-preset><option value="">Choose a preset…</option>${PRESETS.slice(1).map(p => `<option value="${p[0]}">${esc(p[1])}</option>`).join('')}<option value="free">Free AI wrapper (no key, text only)</option></select></div>
+            ${r.provider === 'free' ? '' : `<div class="field-row"><div class="field"><label for="route-${i}-url">API base URL</label><input class="input mono" id="route-${i}-url" data-f="baseUrl" value="${esc(r.baseUrl)}" maxlength="300" placeholder="https://…/v1"/></div>
+              <div class="field"><label for="route-${i}-model">Model</label><input class="input mono" id="route-${i}-model" data-f="model" value="${esc(r.model)}" maxlength="120"/></div></div>
+            <div class="field-row"><div class="field"><label for="route-${i}-effort">Reasoning effort</label><select class="select" id="route-${i}-effort" data-f="reasoningEffort">${options(EFFORTS, r.reasoningEffort || 'auto')}</select></div>
+              <div class="field"><label for="route-${i}-sight">Photos</label><select class="select" id="route-${i}-sight" data-f="vision">${options(SIGHT, r.vision || 'auto')}</select></div></div>
+            ${keysField(r, `route-${i}-keys`)}`}
+            <div class="row-tools"><label class="check-option"><input type="checkbox" data-f="enabled" ${r.enabled !== false ? 'checked' : ''}/> Use this route</label><span class="spacer"></span>
+              <button class="btn btn-ghost btn-sm" type="button" data-route="up" ${i ? '' : 'disabled'}>Move up</button><button class="btn btn-danger btn-sm" type="button" data-route="del">Remove</button></div>
+          </div></details>`).join('')}`;
+    }
+    /** Copies what is typed in the cards into local.routes, so redrawing never loses it. */
+    function readRoutes() {
+      content.querySelectorAll('.route-card').forEach(card => {
+        const r = local.routes[Number(card.dataset.n)]; r.open = card.open;
+        card.querySelectorAll('[data-f]').forEach(f => { r[f.dataset.f] = f.type === 'checkbox' ? f.checked : f.value.trim(); });
+      });
+    }
+    const drawRoutes = () => { content.querySelector('#allie-routes').innerHTML = routesBlock(); };
+    const tried = list => (list || []).map(a => `<li><b>${esc(a.label)}</b> <span class="mono">${esc(a.model)} ${esc(a.keyHint)}</span> ${esc(a.why)}${a.restSec ? `, resting ${span(a.restSec)}` : ''}</li>`).join('');
+    async function refreshHealth() {
+      try { local.health = (await api('/api/admin/allie')).routes || []; readRoutes(); drawRoutes(); } catch { /* the result above is what matters */ }
+    }
 
     function providerCard(id, title, text) {
       const on = local.config.provider === id;
@@ -62,15 +116,14 @@
               <div class="field"><label for="allie-url">API base URL</label><input class="input mono" id="allie-url" value="${esc(c.baseUrl)}" placeholder="https://api.openai.com/v1" maxlength="300"/></div>
               <div class="field"><label for="allie-model">Model</label><input class="input mono" id="allie-model" value="${esc(c.model)}" placeholder="gpt-4o-mini" maxlength="120" list="allie-models"/><datalist id="allie-models"></datalist><button class="btn btn-ghost btn-sm" type="button" id="allie-list" style="margin-top:8px">Load models from this API</button></div>
             </div>
-            <div class="field"><label for="allie-key">API key</label><input class="input mono" id="allie-key" type="password" autocomplete="off" placeholder="${c.hasKey ? `Saved ${esc(c.keyHint)} · leave blank to keep` : 'sk-…'}" maxlength="400"/>
-              <span class="hint">Stored only in this installation’s database. It is never sent to students or included in backups.</span>
-              ${c.hasKey ? '<label class="check-option" style="margin-top:8px"><input type="checkbox" id="allie-clear"/> Remove the saved key</label>' : ''}</div>
+            ${keysField(c, 'allie-key')}
             <div class="field-row">
               <div class="field"><label for="allie-reasoning">Reasoning effort (Groq Qwen / GPT-OSS · GPT-OSS uses Low instead of Off)</label><select class="select" id="allie-reasoning">${EFFORTS.map(([v, l]) => `<option value="${v}" ${(c.reasoningEffort || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
               <div class="field" style="justify-content:flex-end"><label class="check-option"><input type="checkbox" id="allie-tools" ${c.enableTools !== false ? 'checked' : ''}/> Enable Allie tools (math/physics calculator, library, tests &amp; schedule)</label></div>
             </div>
           </div>
           <div id="free-fields" ${c.provider === 'free' ? '' : 'hidden'} class="field"><label for="allie-free-model">Free model (optional)</label><input class="input mono" id="allie-free-model" value="${esc(c.provider === 'free' ? c.model : '')}" placeholder="openai" maxlength="120"/></div>
+          <div id="allie-routes" class="route-list" ${c.provider === 'library' ? 'hidden' : ''}>${routesBlock()}</div>
           <div class="field-row-3">
             <div class="field"><label for="allie-teacher">Teacher name shown to students</label><input class="input" id="allie-teacher" value="${esc(c.teacher)}" maxlength="40"/></div>
             <div class="field"><label for="allie-follow">Follow-ups per doubt</label><input class="input" id="allie-follow" type="number" min="0" max="50" value="${esc(c.followUps)}"/></div>
@@ -112,7 +165,8 @@
             <div class="field"><label for="allie-rules">Doubt guidelines (one per line, up to 8)</label><textarea class="textarea" id="allie-rules" rows="4" maxlength="1200">${esc((c.rules || []).join('\n'))}</textarea></div>
           </div>
           <div class="toolbar" style="gap:10px;flex-wrap:wrap"><button class="btn btn-primary" type="submit">Save Allie settings</button>
-            <button class="btn btn-ghost" type="button" id="allie-test">Test connection</button><span class="spacer"></span></div>
+            <button class="btn btn-ghost" type="button" id="allie-test">Test connection</button>
+            <button class="btn btn-ghost" type="button" id="allie-check">Check every route</button><span class="spacer"></span></div>
           <div id="allie-test-out" class="notice" hidden></div>
         </form></div>`;
     }
@@ -188,11 +242,13 @@
       };
       if (provider === 'custom') {
         body.baseUrl = q('#allie-url').value.trim(); body.model = q('#allie-model').value.trim();
-        body.apiKey = q('#allie-key').value.trim(); body.clearKey = !!q('#allie-clear')?.checked;
+        body.addKeys = q('#allie-key').value; body.removeKeys = local.config.removeKeys || [];
         body.reasoningEffort = q('#allie-reasoning')?.value || 'auto';
         body.enableTools = q('#allie-tools') ? q('#allie-tools').checked : true;
       }
       if (provider === 'free') body.model = q('#allie-free-model').value.trim();
+      readRoutes();
+      body.fallbacks = local.routes.map(({ id, provider, baseUrl, model, reasoningEffort, vision, enabled, addKeys, removeKeys }) => ({ id, provider, baseUrl, model, reasoningEffort, vision, enabled, addKeys, removeKeys }));
       return body;
     }
     function bind() {
@@ -202,6 +258,14 @@
           content.querySelectorAll('.allie-provider').forEach(l => l.classList.toggle('selected', l.contains(e.target)));
           content.querySelector('#custom-fields').hidden = e.target.value !== 'custom';
           content.querySelector('#free-fields').hidden = e.target.value !== 'free';
+          content.querySelector('#allie-routes').hidden = e.target.value === 'library';
+        }
+        if (e.target.matches('[data-route-preset]') && e.target.value) {
+          readRoutes();
+          const r = local.routes[Number(e.target.closest('.route-card').dataset.n)], preset = PRESETS.find(p => p[0] === e.target.value);
+          if (preset) Object.assign(r, { provider: 'custom', baseUrl: preset[2], model: preset[3], reasoningEffort: 'auto', vision: 'auto' });
+          else Object.assign(r, { provider: 'free', baseUrl: '', model: '', addKeys: '' });
+          drawRoutes();
         }
         if (e.target.id === 'allie-preset' && e.target.value) {
           const preset = PRESETS.find(p => p[0] === e.target.value);
@@ -217,13 +281,41 @@
           }
         }
       });
+      form.addEventListener('click', e => {
+        const key = e.target.closest('[data-key]'), act = e.target.closest('[data-route]');
+        if (key) {
+          const card = key.closest('.route-card'); readRoutes();
+          const r = card ? local.routes[Number(card.dataset.n)] : local.config, ref = key.dataset.key, list = r.removeKeys || [];
+          r.removeKeys = list.includes(ref) ? list.filter(x => x !== ref) : [...list, ref];
+          if (card) return drawRoutes();
+          const off = r.removeKeys.includes(ref); key.classList.toggle('gone', off); key.setAttribute('aria-pressed', off); key.querySelector('i').textContent = off ? 'Undo' : 'Remove';
+        }
+        if (act) {
+          readRoutes();
+          const n = Number(act.closest('.route-card')?.dataset.n);
+          if (act.dataset.route === 'add') local.routes.push({ id: `r${Date.now().toString(36)}`, provider: 'custom', baseUrl: '', model: '', reasoningEffort: 'auto', vision: 'auto', enabled: true, keyHints: [], addKeys: '', removeKeys: [], open: true });
+          if (act.dataset.route === 'del') local.routes.splice(n, 1);
+          if (act.dataset.route === 'up') local.routes.splice(n - 1, 0, ...local.routes.splice(n, 1));
+          drawRoutes();
+          if (act.dataset.route === 'add') content.querySelector('.route-card:last-child [data-route-preset]')?.focus();
+        }
+      });
+      content.querySelector('#allie-check').addEventListener('click', async e => {
+        const out = content.querySelector('#allie-test-out'), btn = e.currentTarget;
+        btn.disabled = true; out.hidden = false; out.textContent = 'Asking every key one short question…';
+        try {
+          const r = await api('/api/admin/allie/test', { method: 'POST', body: JSON.stringify({ draft: draft(), check: 'routes' }) });
+          out.innerHTML = !r.routes ? `<div><strong>Offline library</strong><p>This mode has no AI routes to check.</p></div>` : `<div><strong>Route status</strong><ul class="route-report">${r.routes.map(x => x.keys.length ? x.keys.map(k => `<li><span class="route-pill ${k.ok ? 'ok' : 'bad'}">${k.ok ? `${(k.ms / 1000).toFixed(1)} s` : esc(k.why)}</span><b>${esc(x.label)}</b> <span class="mono">${esc(x.model)} ${esc(k.hint)}</span>${k.ok ? '' : `<small>${esc(k.error)}</small>`}</li>`).join('') : `<li><span class="route-pill bad">No key</span><b>${esc(x.label)}</b> <span class="mono">${esc(x.model)}</span></li>`).join('')}</ul></div>`;
+        } catch (err) { out.textContent = err.message; }
+        btn.disabled = false; refreshHealth();
+      });
       content.querySelector('#allie-enabled').addEventListener('change', async e => {
-        try { const r = await api('/api/admin/allie', { method: 'POST', body: JSON.stringify({ enabled: e.target.checked }) }); local.config = r.config; toast(r.config.enabled ? 'Allie doubts are on' : 'Allie doubts are off'); render(); }
+        try { const r = await api('/api/admin/allie', { method: 'POST', body: JSON.stringify({ enabled: e.target.checked }) }); useConfig(r); toast(r.config.enabled ? 'Allie doubts are on' : 'Allie doubts are off'); render(); }
         catch (err) { toast(err.message, 'error'); }
       });
       form.addEventListener('submit', async e => {
         e.preventDefault();
-        try { const r = await api('/api/admin/allie', { method: 'POST', body: JSON.stringify(draft()) }); local.config = r.config; toast('Allie settings saved'); render(); }
+        try { const r = await api('/api/admin/allie', { method: 'POST', body: JSON.stringify(draft()) }); useConfig(r); toast('Allie settings saved'); render(); }
         catch (err) { toast(err.message, 'error'); }
       });
       const modules = content.querySelector('#modules'), changed = () => { local.modDirty = true; kit.unsaved(true); };
@@ -255,9 +347,10 @@
         btn.disabled = true; out.hidden = false; out.textContent = 'Asking Allie…';
         try {
           const r = await api('/api/admin/allie/test', { method: 'POST', body: JSON.stringify({ draft: draft() }) });
-          out.innerHTML = r.ok ? `<div><strong>Connected · ${esc(r.model || '')} · ${(r.ms / 1000).toFixed(1)} s</strong><p>${esc(r.text)}</p></div>` : `<div><strong>Test failed</strong><p>${esc(r.error)}</p></div>`;
+          const path = tried([...(r.skipped || []), ...(r.attempts || [])]);
+          out.innerHTML = r.ok ? `<div><strong>Connected · ${r.route ? `${esc(r.route.label)} · ` : ''}${esc(r.model || '')} · ${(r.ms / 1000).toFixed(1)} s</strong><p>${esc(r.text)}</p>${path ? `<small>Not used:</small><ul class="route-report">${path}</ul>` : ''}</div>` : `<div><strong>Test failed</strong><p>${esc(r.error)}</p>${path ? `<ul class="route-report">${path}</ul>` : ''}</div>`;
         } catch (err) { out.textContent = err.message; }
-        btn.disabled = false;
+        btn.disabled = false; refreshHealth();
       });
       content.querySelectorAll('.allie-reply').forEach(f => f.addEventListener('submit', async e => {
         e.preventDefault();

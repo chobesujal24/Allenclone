@@ -308,6 +308,19 @@ const call = async (p, method = 'GET', body) =>
       && Array.isArray(seenBodies[0]?.tools) && seenBodies[0].tools.length === 4,
       { status: askedImg.doubt?.status, bodyKeys: seenBodies[0] ? Object.keys(seenBodies[0]) : [] });
   }
+  {
+    const real = win.fetch, seen = []; win.AllieCore.resetRouter();
+    await call('/api/admin/allie', 'POST', { addKeys: 'gsk-second-8765', fallbacks: [{ id: 'or', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemma-4-31b-it:free', addKeys: 'sk-or-third-9999' }] });
+    win.fetch = async (url, opts) => { if (!/groq|openrouter/.test(url)) return real(url, opts); seen.push(opts.headers.Authorization.slice(7)); const ok = /openrouter/.test(url); return { ok, status: ok ? 200 : 429, headers: { get: (n) => (n === 'retry-after' ? '25' : null) }, text: async () => JSON.stringify(ok ? { model: 'gemma', choices: [{ message: { content: 'Answered by the fallback.' } }] } : { error: { message: 'limit' } }) }; };
+    const asked = await call('/api/doubts', 'POST', { text: 'What is inertia?' }), tested = await call('/api/admin/allie/test', 'POST', {}), state = await call('/api/admin/allie'), checked = await call('/api/admin/allie/test', 'POST', { check: 'routes' });
+    win.fetch = real;
+    check('native: both keys are tried, then another provider answers the student', asked.doubt?.status === 'answered' && seen.slice(0, 3).sort().join() === 'gsk-second-8765,sk-native-4321,sk-or-third-9999', seen);
+    check('native: Admin sees the answering route, the resting keys and a per-key check', tested.route.label === 'Fallback 1' && state.routes[0].keys.every((k) => k.state === 'resting') && state.routes[1].keys[0].state === 'ready' && checked.routes[0].keys.length === 2 && checked.routes[1].keys[0].ok, [tested, state.routes]);
+    const shown = JSON.stringify([asked, tested, state, checked, await call('/api/content'), await call('/api/doubts'), await call('/api/admin/data')]) + JSON.stringify({ ...win.sessionStorage });
+    check('native: no key of any route is returned or kept in page storage', !/sk-native-4321|gsk-second-8765|sk-or-third-9999/.test(shown));
+    const java = fs.readFileSync(path.join(APP, 'android/app/src/main/java/com/allenc/study/Db.java'), 'utf8');
+    check('native: the Android backup writer strips AI keys and the password hash', /"allie"\.equals\(key\) \? withoutKeys/.test(java) && /startsWith\("allie\."\)/.test(java) && /"admin"\.equals\(table\)\) continue/.test(java));
+  }
   check('native: students see the saved Allie limits', (await call('/api/content')).allie.followUps === 3);
   const adminJson = JSON.stringify([await call('/api/admin/data'), await call('/api/admin/settings', 'POST', { tagline: 'Again' })]);
   check('native: API key is never returned', !adminJson.includes('sk-native-4321'));

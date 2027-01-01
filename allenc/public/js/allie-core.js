@@ -47,7 +47,7 @@
     maxTokens: 900, timeout: 45, libraryFallback: true, basePrompt: '',
     title: 'Allie', placeholder: 'Type, scan or speak your doubt', footnote: 'Allie is AI and can make mistakes',
     moduleTip: true, moduleTipTitle: 'Module solutions are back!', moduleTipText: 'Type your code and get instant solutions.', moduleSearch: true, morph: true,
-    enableTools: true, reasoningEffort: 'auto',
+    enableTools: true, reasoningEffort: 'auto', vision: 'auto', fallbacks: [],
   };
   var TEXTS = { title: 24, placeholder: 60, footnote: 80, moduleTipTitle: 60, moduleTipText: 120 };
   var FLAGS = ['libraryFallback', 'moduleTip', 'moduleSearch', 'morph', 'enableTools'];
@@ -573,7 +573,9 @@
     cfg.provider = PROVIDERS[cfg.provider] ? cfg.provider : 'free';
     cfg.baseUrl = str(cfg.baseUrl, 300);
     cfg.model = str(cfg.model, 120);
-    cfg.apiKey = str(cfg.apiKey, 400);
+    cfg.apiKey = splitKeys(cfg.apiKey).join('\n');
+    cfg.vision = VISION.indexOf(cfg.vision) !== -1 ? cfg.vision : 'auto';
+    cfg.fallbacks = readFallbacks(parsed.fallbacks);
     cfg.prompt = str(cfg.prompt, 2000);
     cfg.teacher = str(cfg.teacher, 40) || 'Teacher';
     cfg.followUps = Math.round(num(cfg.followUps, 5, 0, 50));
@@ -591,13 +593,168 @@
       : DEFAULT_RULES.slice();
     return extras(cfg, parsed);
   }
-  /** Owner-facing view: the key itself never leaves the host. */
+  /* ------------------------------------------------ routes and keys
+   * The settings Allie always had (provider, baseUrl, model, apiKey…) are the Primary route, so a
+   * config saved by any earlier version keeps working as it is. `fallbacks` adds more routes in
+   * order. `apiKey` holds one key per line on every route; each (endpoint, model, key) is a slot. */
+  var MAX_FALLBACKS = 5, MAX_KEYS = 10, VISION = ['auto', 'yes', 'no'], EFFORT = ['auto', 'none', 'low', 'medium', 'high'];
+  function splitKeys(text) {
+    var out = [];
+    String(text || '').split(/[\s,;]+/).forEach(function (k) { k = k.slice(0, 400); if (k && out.indexOf(k) === -1) out.push(k); });
+    return out.slice(0, MAX_KEYS);
+  }
+  function keyHint(key) { return key ? '\u2022\u2022\u2022\u2022' + String(key).slice(-4) : ''; }
+  /** Providers sometimes quote the key, or part of it, in an error. */
+  function hideKeys(text, key) {
+    if (key && key.length >= 8) text = text.split(key).join(keyHint(key));
+    return text.replace(/\b(?:sk-|gsk_|AIza|xai-)[\w*.-]{4,}/g, '[key]');
+  }
+  function isMask(key) { return /^\u2022/.test(key); }
+  function cleanUrl(value) {
+    var url = str(value, 300);
+    if (url && !/^https?:\/\/[^\s<>"']+$/i.test(url)) throw Object.assign(new Error('The API base URL must start with https:// (or http:// for a local server).'), { status: 400 });
+    return url.replace(/\/+$/, '');
+  }
+  function originOf(url) { var m = /^https?:\/\/[^/?#]+/i.exec(String(url || '')); return m ? m[0].toLowerCase() : ''; }
+  /** `apiKey` replaces the saved keys, `addKeys` appends, `removeKeys` takes ["0:\u2022\u2022\u2022\u2022abcd"] (position and
+   *  hint, so a stale form never removes another key), `clearKey` removes all. Blank keeps what is saved. */
+  function editKeys(saved, body) {
+    if (body.clearKey) return '';
+    var keys = splitKeys(saved);
+    if (Array.isArray(body.removeKeys)) keys = keys.filter(function (k, i) { return body.removeKeys.indexOf(i + ':' + keyHint(k)) === -1; });
+    var real = function (text) { return splitKeys(typeof text === 'string' ? text : '').filter(function (k) { return !isMask(k); }); };
+    var fresh = real(body.apiKey);
+    if (fresh.length) keys = fresh;
+    return splitKeys(keys.concat(real(body.addKeys)).join('\n')).join('\n');
+  }
+  function readFallbacks(list) {
+    var ids = {};
+    return (Array.isArray(list) ? list : []).filter(function (r) { return r && typeof r === 'object'; }).slice(0, MAX_FALLBACKS).map(function (r, i) {
+      var id = str(r.id, 24).replace(/[^\w-]/g, '');
+      if (!id || ids[id]) id = 'r' + (i + 1) + Math.random().toString(36).slice(2, 7);
+      ids[id] = true;
+      return {
+        id: id, enabled: r.enabled !== false && r.enabled !== 'false' && r.enabled !== '0', provider: r.provider === 'free' ? 'free' : 'custom',
+        baseUrl: str(r.baseUrl, 300).replace(/\/+$/, ''), model: str(r.model, 120),
+        reasoningEffort: EFFORT.indexOf(r.reasoningEffort) !== -1 ? r.reasoningEffort : 'auto', vision: VISION.indexOf(r.vision) !== -1 ? r.vision : 'auto',
+        apiKey: splitKeys(r.apiKey).join('\n'),
+      };
+    });
+  }
+  /** Saved keys follow a route by id, and only while it still points at the same provider. */
+  function mergeFallbacks(saved, list) {
+    return readFallbacks(list.slice(0, MAX_FALLBACKS).map(function (r) {
+      r = r && typeof r === 'object' ? r : {};
+      var url = r.provider === 'free' ? '' : cleanUrl(r.baseUrl);
+      if (r.provider !== 'free' && (!url || !str(r.model, 120))) throw Object.assign(new Error('Every fallback route needs a base URL and a model.'), { status: 400 });
+      var was = saved.filter(function (x) { return x.id === r.id; })[0];
+      return Object.assign({}, r, { baseUrl: url, apiKey: editKeys(was && originOf(was.baseUrl) === originOf(url) ? was.apiKey : '', r) });
+    }));
+  }
+  function isLocalUrl(url) { return /^https?:\/\/(localhost|127\.0\.0\.1)(?=[:/]|$)/i.test(String(url || '')); }
+  /** Can this model read a photo? 'yes', 'no' or 'maybe' for a model this list does not know. */
+  function visionOf(route) {
+    if (route.provider === 'free') return 'no';
+    if (route.vision === 'yes' || route.vision === 'no') return route.vision;
+    var m = String(route.model || '').toLowerCase();
+    if (/vision|(^|[^a-z])vl([^a-z]|$)|gemini|gemma-?[34]|gpt-4o|gpt-4\.1|gpt-5|claude|pixtral|llama-4|qwen3\.[5-9]/.test(m)) return 'yes';
+    if (/gpt-oss|deepseek|llama-?3|mixtral|qwq|qwen-?2\.5|qwen3-|gpt-3\.5/.test(m)) return 'no';
+    return 'maybe';
+  }
+  function routesOf(cfg) {
+    if (cfg.provider === 'library') return [];
+    var all = [{ id: 'primary', label: 'Primary', enabled: true, provider: cfg.provider, baseUrl: cfg.provider === 'custom' ? cfg.baseUrl || PROVIDERS.custom.baseUrl : '', model: cfg.model, reasoningEffort: cfg.reasoningEffort, vision: cfg.vision, apiKey: cfg.apiKey }]
+      .concat((cfg.fallbacks || []).map(function (r, i) { return Object.assign({}, r, { label: 'Fallback ' + (i + 1) }); }));
+    return all.map(function (r) { r.model = modelOf(r); r.sees = visionOf(r); r.keys = r.provider === 'custom' ? splitKeys(r.apiKey) : []; return r; });
+  }
+
+  /* Slot health: which slots are resting and why. Ids carry a one-way fingerprint, never the key.
+   * A browser keeps it for the tab, so moving between the app and Admin does not forget it. */
+  var health = {}, turn = {}, HEALTH_KEY = 'allie.health';
+  function tabStore() { try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null; } catch (e) { return null; } }
+  (function () { var box = tabStore(); if (!box) return; try { health = JSON.parse(box.getItem(HEALTH_KEY)) || {}; } catch (e) { health = {}; } })();
+  function saveHealth() { var box = tabStore(); if (box) { try { box.setItem(HEALTH_KEY, JSON.stringify(health)); } catch (e) { /* full or blocked */ } } }
+  function fingerprint(text) {
+    var a = 0x811c9dc5, b = 0x1b873593;
+    for (var i = 0; i < text.length; i++) { a = Math.imul(a ^ text.charCodeAt(i), 0x01000193) >>> 0; b = Math.imul(b ^ text.charCodeAt(i), 0x85ebca6b) >>> 0; }
+    return (a ^ (b >>> 13)).toString(16);
+  }
+  function restUntil(id) { var h = health[id]; return h && h.until > Date.now() ? h.until : 0; }
+  function rest(id, ms, why) {
+    Object.keys(health).forEach(function (k) { if (health[k].until <= Date.now()) delete health[k]; });
+    if (ms > 0) health[id] = { until: Date.now() + ms, why: why }; else delete health[id];
+    saveHealth();
+  }
+  function resetRouter() { health = {}; turn = {}; saveHealth(); }
+  function slotsOf(cfg, rotate) {
+    var out = [];
+    routesOf(cfg).forEach(function (r) {
+      if (!r.enabled) return;
+      if (r.provider === 'custom' && !r.keys.length && !isLocalUrl(r.baseUrl)) return;
+      var keys = r.keys.length ? r.keys : [''], from = 0, home = (r.baseUrl || r.provider) + '|' + r.model;
+      if (rotate && keys.length > 1) { from = (turn[home] || 0) % keys.length; turn[home] = from + 1; }
+      keys.slice(from).concat(keys.slice(0, from)).forEach(function (key) {
+        out.push({ id: home + '|' + fingerprint(key), route: r.id, label: r.label, model: r.model, sees: r.sees, hint: keyHint(key),
+          cfg: Object.assign({}, cfg, { provider: r.provider, baseUrl: r.baseUrl, model: r.model, reasoningEffort: r.reasoningEffort, apiKey: key }) });
+      });
+    });
+    return out;
+  }
+  /** Owner-facing health of every route and key. Hints only. */
+  function routerStatus(cfg) {
+    var slots = slotsOf(cfg, false);
+    return routesOf(cfg).map(function (r) {
+      return { id: r.id, label: r.label, model: r.model, enabled: r.enabled, vision: r.sees,
+        keys: slots.filter(function (s) { return s.route === r.id; }).map(function (s) { var until = restUntil(s.id); return { hint: s.hint, state: until ? 'resting' : 'ready', retryInSec: until ? Math.ceil((until - Date.now()) / 1000) : 0, why: until ? health[s.id].why : '' }; }) };
+    });
+  }
+  var SECOND = 1000, MINUTE = 60000, HOUR = 3600000;
+  /** "7.66s", "2m59.56s", "120ms", "30" (seconds) or an epoch time -> milliseconds from now. */
+  function waitOf(value) {
+    var s = String(value === undefined || value === null ? '' : value).trim(), m, total = 0, hit = false, re = /(\d+(?:\.\d+)?)\s*(ms|h|m|s)/g;
+    if (!s) return null;
+    if (/^\d+(\.\d+)?$/.test(s)) { var n = Number(s); return Math.max(0, n > 1e12 ? n - Date.now() : n > 1e9 ? n * SECOND - Date.now() : n * SECOND); }
+    if (/^(\s*\d+(?:\.\d+)?\s*(ms|h|m|s))+$/.test(s)) { while ((m = re.exec(s))) { hit = true; total += Number(m[1]) * { ms: 1, s: SECOND, m: MINUTE, h: HOUR }[m[2]]; } return hit ? total : null; }
+    var at = Date.parse(s);
+    return isFinite(at) ? Math.max(0, at - Date.now()) : null;
+  }
+  function hintedWait(headers, raw) {
+    var read = function (name) { try { return headers && headers.get ? headers.get(name) : null; } catch (e) { return null; } };
+    var direct = waitOf(read('retry-after'));
+    if (direct !== null) return direct;
+    // Only a limit that is used up matters: the other counter is often minutes away.
+    var resets = ['-requests', '-tokens', ''].map(function (k) { return { left: read('x-ratelimit-remaining' + k), wait: waitOf(read('x-ratelimit-reset' + k)) }; }).filter(function (r) { return r.wait !== null; });
+    var spent = resets.filter(function (r) { return r.left !== null && Number(r.left) <= 0; });
+    if (spent.length || resets.length) return Math.max.apply(null, (spent.length ? spent : resets).map(function (r) { return r.wait; }));
+    // Browsers hide headers a provider does not expose, so the message itself is the last source.
+    var said = /(?:try again in|retryDelay"?\s*:\s*"?)\s*((?:\d+(?:\.\d+)?\s*(?:ms|h|m|s)\s*)+)/i.exec(String(raw || ''));
+    return said ? waitOf(said[1].trim()) : null;
+  }
+  /** How long a failed slot rests. 0: try another slot now, but this one is not at fault. */
+  function restFor(err) {
+    var code = err.providerStatus || 0, hint = typeof err.wait === 'number' ? err.wait : null;
+    var ms = code === 429 ? (hint === null ? MINUTE : hint) : code === 401 || code === 402 || code === 403 ? 30 * MINUTE : code === 404 ? 5 * MINUTE
+      : code >= 498 ? (hint === null ? 30 * SECOND : hint) : code === 408 || err.timedOut ? 20 * SECOND : err.offline ? 10 * SECOND : 0;
+    return ms ? Math.min(6 * HOUR, Math.max(SECOND, ms)) : 0;
+  }
+  function whyOf(err) {
+    var code = err.providerStatus || 0;
+    return err.imageRejected ? 'No photo support' : code === 429 ? 'Rate limited' : code === 401 || code === 403 ? 'Key rejected' : code === 402 ? 'Out of credit' : code === 404 ? 'Model not found'
+      : code >= 498 ? 'Provider error ' + code : err.timedOut || code === 408 ? 'Timed out' : err.offline ? 'Could not connect' : code ? 'Error ' + code : 'No usable answer';
+  }
+  /** Owner-facing view: the keys themselves never leave the host. */
   function masked(cfg) {
     var out = {};
     for (var k in cfg) out[k] = Array.isArray(cfg[k]) ? cfg[k].slice() : cfg[k];
     out.apiKey = '';
-    out.hasKey = Boolean(cfg.apiKey);
-    out.keyHint = cfg.apiKey ? '\u2022\u2022\u2022\u2022' + cfg.apiKey.slice(-4) : '';
+    var keys = splitKeys(cfg.apiKey);
+    out.hasKey = keys.length > 0;
+    out.keyHint = keyHint(keys[0]);
+    out.keyHints = keys.map(keyHint);
+    out.fallbacks = (cfg.fallbacks || []).map(function (r) {
+      var own = splitKeys(r.apiKey);
+      return Object.assign({}, r, { apiKey: '', hasKey: own.length > 0, keyHints: own.map(keyHint) });
+    });
     return out;
   }
   /** Student-facing view. */
@@ -638,10 +795,24 @@
     if (Array.isArray(body.quickReplies)) cfg.quickReplies = body.quickReplies.map(function (q) { return str(q, 80); }).filter(Boolean).slice(0, 8);
     if (Array.isArray(body.rules)) cfg.rules = body.rules.map(function (r) { return str(r, 140); }).filter(Boolean).slice(0, 8);
     extras(cfg, body);
-    if (body.clearKey) cfg.apiKey = '';
-    else if (typeof body.apiKey === 'string' && body.apiKey.trim()) cfg.apiKey = str(body.apiKey, 400);
+    cfg.apiKey = editKeys(cfg.apiKey, body);
+    if (VISION.indexOf(body.vision) !== -1) cfg.vision = body.vision;
+    if (Array.isArray(body.fallbacks)) cfg.fallbacks = mergeFallbacks(cfg.fallbacks, body.fallbacks);
     if (cfg.provider === 'custom' && !cfg.baseUrl) cfg.baseUrl = PROVIDERS.custom.baseUrl;
     return cfg;
+  }
+  /** Allie settings from a backup file. Saved keys stay, but never follow an imported address to another host. */
+  function importSettings(existing, incoming) {
+    if (typeof incoming === 'string') { try { incoming = JSON.parse(incoming); } catch (e) { incoming = null; } }
+    if (!incoming || typeof incoming !== 'object') return null;
+    var safe = Object.assign({}, incoming), now = read(existing);
+    ['clearKey', 'addKeys', 'removeKeys'].forEach(function (k) { delete safe[k]; });
+    if (!splitKeys(safe.apiKey).filter(function (k) { return !isMask(k); }).length) {
+      delete safe.apiKey;
+      if (safe.baseUrl && originOf(now.baseUrl) !== originOf(safe.baseUrl)) safe.clearKey = true;
+    }
+    if (Array.isArray(safe.fallbacks)) safe.fallbacks = safe.fallbacks.filter(function (r) { return r && typeof r === 'object' && (r.provider === 'free' || (/^https?:\/\//i.test(r.baseUrl) && r.model)); });
+    return merge(existing, safe);
   }
   function profane(text) {
     var words = String(text || '').toLowerCase().split(/[^a-z\u0900-\u097f]+/);
@@ -723,14 +894,11 @@
     return typeof c === 'string' ? c.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^[\s\S]*<\/think>/, '').replace(/<think>[\s\S]*$/, '').trim() : '';
   }
   /** Calls the configured provider with optional Groq reasoning controls, Vision fallback & local tool loop. */
-  function ask(cfg, messages, options) {
+  /** One slot: one endpoint, model and key. Throws with providerStatus/wait/progress for the router. */
+  function askSlot(cfg, messages, options) {
     options = options || {};
     var fetchImpl = options.fetch || (typeof fetch !== 'undefined' ? fetch : null);
-    if (cfg.provider === 'library') return Promise.reject(new Error('Offline library mode has no AI provider.'));
     if (!fetchImpl) return Promise.reject(new Error('This device cannot reach the AI provider.'));
-    if (cfg.provider === 'custom' && !cfg.apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(cfg.baseUrl)) {
-      return Promise.reject(new Error('Add an API key for the OpenAI-compatible provider in Admin \u2192 Allie AI.'));
-    }
     var started = Date.now();
     var url = endpoint(cfg);
     var model = modelOf(cfg);
@@ -751,13 +919,13 @@
     var timer = controller ? setTimeout(function () { controller.abort(); }, options.timeout || (cfg.timeout || 45) * 1000) : null;
 
     var state = {
-      convo: options.imageData && cfg.provider === 'custom' ? attachImage(messages, options.imageData) : (messages || []).slice(),
+      convo: (messages || []).slice(),
       sendReasoning: reasoningOn && (groq || cfg.reasoningEffort !== 'auto'),
       sendReasoningFormat: groq && reasoningOn && !gptOss, // GPT-OSS rejects reasoning_format
       tokenKey: 'max_tokens', sendTemperature: true,
       sendTools: useTools,
-      hasImages: Boolean((options.imageData && cfg.provider === 'custom') || (messages || []).some(function (m) { return m && Array.isArray(m.content); })),
-      toolLog: [],
+      hasImages: hasPhoto(messages),
+      toolLog: (options.toolLog || []).slice(),
     };
 
     function callOnce(allowTools) {
@@ -775,15 +943,21 @@
         return res.text().then(function (raw) {
           var data = null;
           try { data = JSON.parse(raw); } catch (e) { data = null; }
-          if (!res.ok) {
-            var msg = data && data.error ? (data.error.message || data.error) : raw.slice(0, 160);
-            throw Object.assign(new Error('AI provider error ' + res.status + (msg ? ': ' + String(msg).slice(0, 200) : '')), { providerStatus: res.status, providerBody: String(msg || '') });
+          if (Array.isArray(data)) data = data[0] || null; // Gemini wraps its errors in a list
+          // OpenRouter can report an upstream failure inside a 200.
+          var inner = data && data.error && !data.choices ? Number(data.error.code) || 502 : 0;
+          if (!res.ok || inner) {
+            var msg = data && data.error ? (data.error.message || data.error) : raw.slice(0, 160), code = res.ok ? inner : res.status;
+            msg = typeof msg === 'string' ? msg : JSON.stringify(msg);
+            if (code === 400 && /api[ _-]?key/i.test(msg)) code = 401; // Gemini answers 400 to a wrong key
+            throw Object.assign(new Error('AI provider error ' + code + (msg ? ': ' + hideKeys(msg, cfg.apiKey).slice(0, 200) : '')), { providerStatus: code, providerBody: msg, wait: hintedWait(res.headers, raw) });
           }
           return { data: data, raw: raw, sentModel: body.model };
         });
       }).catch(function (err) {
         if (err && err.providerStatus) throw err;
-        throw new Error(err && err.name === 'AbortError' ? 'The AI provider took too long to answer.' : 'Could not reach the AI provider (' + (err && err.message || 'network error') + ').');
+        var slow = Boolean(err && (err.name === 'AbortError' || err.name === 'TimeoutError'));
+        throw Object.assign(new Error(slow ? 'The AI provider took too long to answer.' : 'Could not reach the AI provider (' + (err && err.message || 'network error') + ').'), { timedOut: slow, offline: !slow });
       }).catch(function (err) {
         // Drop only what the provider objected to. The photo goes last: without it the question is lost.
         var code = err && err.providerStatus;
@@ -796,12 +970,12 @@
           if (state.sendReasoning && /reason|effort/.test(b)) { state.sendReasoning = false; return callOnce(allowTools); }
           if (tools && /tool|function/.test(b)) { state.sendTools = false; return callOnce(false); }
           if (state.hasImages && /image|vision|multimodal|media|content.{0,40}(string|array)|(string|array).{0,40}content/.test(b)) {
-            state.convo = stripImages(state.convo); state.hasImages = false; return callOnce(allowTools);
+            throw Object.assign(err, { imageRejected: true });
           }
           if (code === 400 || code === 422) {
             if (state.sendReasoning || state.sendReasoningFormat) { state.sendReasoning = false; state.sendReasoningFormat = false; return callOnce(allowTools); }
             if (tools) { state.sendTools = false; return callOnce(false); }
-            if (state.hasImages) { state.convo = stripImages(state.convo); state.hasImages = false; return callOnce(allowTools); }
+            if (state.hasImages) throw Object.assign(err, { imageRejected: true });
           }
         }
         throw err;
@@ -809,6 +983,7 @@
     }
 
     function step(round) {
+      state.round = round;
       var allowTools = state.sendTools && round < MAX_TOOL_ROUNDS;
       return callOnce(allowTools).then(function (resp) {
         var data = resp.data, raw = resp.raw;
@@ -842,13 +1017,82 @@
       });
     }
 
-    return step(0).then(function (result) {
+    return step(Math.min(MAX_TOOL_ROUNDS, options.round || 0)).then(function (result) {
       if (timer) clearTimeout(timer);
       return result;
     }, function (err) {
       if (timer) clearTimeout(timer);
+      // Tools that already ran are handed to the next slot instead of being run again.
+      err.progress = { convo: state.convo, toolLog: state.toolLog, round: state.round };
       throw err;
     });
+  }
+  function hasPhoto(messages) { return (messages || []).some(function (m) { return m && Array.isArray(m.content); }); }
+  /** Another provider only understands the standard tool-call fields, not one provider's extras. */
+  function portable(messages) {
+    return messages.map(function (m) {
+      return m && m.tool_calls ? Object.assign({}, m, { tool_calls: m.tool_calls.map(function (t) { return { id: t.id, type: 'function', function: { name: t.function && t.function.name, arguments: (t.function && t.function.arguments) || '{}' } }; }) }) : m;
+    });
+  }
+  /** Asks through the routes in order, moving to the next key or route when one fails.
+   *  With a photo: models that can see it, then unknown ones, and only then a text-only answer. */
+  function ask(cfg, messages, options) {
+    options = options || {};
+    if (cfg.provider === 'library') return Promise.reject(new Error('Offline library mode has no AI provider.'));
+    var all = slotsOf(cfg, true);
+    if (!all.length) return Promise.reject(new Error('Add an API key for the OpenAI-compatible provider in Admin \u2192 Allie AI.'));
+    var started = Date.now(), each = options.timeout || (cfg.timeout || 45) * 1000, deadline = started + each * 2;
+    var ready = all.filter(function (s) { return !restUntil(s.id); });
+    var skipped = ready.length === all.length || !ready.length ? [] : all.filter(function (s) { return restUntil(s.id); }).map(function (s) { return { label: s.label, model: s.model, keyHint: s.hint, why: health[s.id].why, restSec: Math.ceil((restUntil(s.id) - Date.now()) / 1000) }; });
+    // Everything is resting: the slot that recovers first still gets one try.
+    if (!ready.length) ready = [all.slice().sort(function (a, b) { return restUntil(a.id) - restUntil(b.id); })[0]];
+    var convo = options.imageData ? attachImage(messages, options.imageData) : (messages || []).slice(), photo = hasPhoto(convo);
+    var of = function (sees) { return ready.filter(function (s) { return s.sees === sees; }); };
+    var queue = photo ? of('yes').concat(of('maybe')).map(function (s) { return { slot: s }; }).concat(ready.map(function (s) { return { slot: s, blind: true }; })) : ready.map(function (s) { return { slot: s }; });
+    var tried = [], failed = {}, toolLog = [], round = 0, last = null;
+    function next() {
+      var job = queue.shift();
+      while (job && failed[job.slot.id]) job = queue.shift();
+      var left = deadline - Date.now();
+      if (!job || (last && left <= 0)) { last.attempts = tried; return Promise.reject(last); }
+      var slot = job.slot;
+      return askSlot(slot.cfg, job.blind ? stripImages(convo) : convo, Object.assign({}, options, { timeout: last ? Math.min(each, left) : each, toolLog: toolLog, round: round })).then(function (result) {
+        rest(slot.id, 0);
+        result.ms = Date.now() - started;
+        result.route = { id: slot.route, label: slot.label, model: slot.model, keyHint: slot.hint, photoDropped: Boolean(job.blind) };
+        if (tried.length) result.attempts = tried;
+        if (skipped.length) result.skipped = skipped;
+        return result;
+      }, function (err) {
+        var ms = err.imageRejected ? 0 : restFor(err);
+        if (!err.imageRejected) failed[slot.id] = true; // a model that refused the photo may still answer the text
+        if (ms) rest(slot.id, ms, whyOf(err));
+        if (err.progress && err.progress.toolLog.length > toolLog.length) { convo = portable(job.blind ? convo.concat(err.progress.convo.slice(convo.length)) : err.progress.convo); toolLog = err.progress.toolLog; round = err.progress.round; }
+        tried.push({ label: slot.label, model: slot.model, keyHint: slot.hint, status: err.providerStatus || 0, why: whyOf(err), restSec: Math.ceil(ms / 1000) });
+        last = err;
+        return next();
+      });
+    }
+    return next();
+  }
+  /** Admin check: asks every key of every route one tiny question and reports each result. */
+  function checkRoutes(cfg, options) {
+    var slots = slotsOf(cfg, false), routes = routesOf(cfg).filter(function (r) { return r.enabled; });
+    return Promise.all(routes.map(function (r) {
+      var mine = slots.filter(function (s) { return s.route === r.id; }), keys = [];
+      var run = mine.reduce(function (wait, s) {
+        return wait.then(function () {
+          var at = Date.now();
+          return askSlot(s.cfg, [{ role: 'user', content: 'Reply with the single word OK.' }], Object.assign({ timeout: 20000, mode: 'short' }, options, { tools: false })).then(function () {
+            rest(s.id, 0); keys.push({ hint: s.hint, ok: true, ms: Date.now() - at });
+          }, function (err) {
+            var ms = restFor(err); if (ms) rest(s.id, ms, whyOf(err));
+            keys.push({ hint: s.hint, ok: false, why: whyOf(err), error: err.message, retryInSec: Math.ceil(ms / 1000) });
+          });
+        });
+      }, Promise.resolve());
+      return run.then(function () { return { id: r.id, label: r.label, model: r.model, vision: r.sees, keys: keys }; });
+    }));
   }
   /** Asks the provider which models the key can use. Resolves an array of model names. */
   function listModels(cfg, options) {
@@ -856,7 +1100,7 @@
     if (cfg.provider === 'library') return Promise.resolve([]);
     if (!fetchImpl) return Promise.reject(new Error('This device cannot reach the AI provider.'));
     var url = cfg.provider === 'free' ? 'https://text.pollinations.ai/models' : endpoint(cfg).replace(/\/chat\/completions$/, '/models');
-    var headers = cfg.provider === 'custom' && cfg.apiKey ? { Authorization: 'Bearer ' + cfg.apiKey } : {};
+    var headers = cfg.provider === 'custom' && cfg.apiKey ? { Authorization: 'Bearer ' + splitKeys(cfg.apiKey)[0] } : {};
     return fetchImpl(url, { headers: headers }).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (data) {
         if (!res.ok) throw new Error('AI provider error ' + res.status + (data && data.error ? ': ' + String(data.error.message || data.error).slice(0, 200) : ''));
@@ -884,18 +1128,19 @@
     };
   }
   /** Removes host-only fields before a doubt is sent to the student. */
+  function ownerView(d) { var out = studentView(d); if (d.lastError) out.lastError = d.lastError; out.summary = summary(d); return out; }
   function studentView(d) {
     var out = {};
-    for (var k in d) if (k !== 'owner') out[k] = d[k];
+    for (var k in d) if (k !== 'owner' && k !== 'lastError') out[k] = d[k]; // provider errors are for the owner
     out.statusLabel = STATUS[d.status] || d.status;
     return out;
   }
   return {
     PROVIDERS: PROVIDERS, LANGUAGES: LANGUAGES, STATUS: STATUS, COPY: COPY, DEFAULTS: DEFAULTS, REASONING_LEVELS: REASONING_LEVELS, TOOL_DEFS: TOOL_DEFS,
-    read: read, masked: masked, publicView: publicView, merge: merge, profane: profane, endpoint: endpoint, modelOf: modelOf,
+    read: read, masked: masked, publicView: publicView, merge: merge, importSettings: importSettings, profane: profane, endpoint: endpoint, modelOf: modelOf,
     systemPrompt: systemPrompt, history: history, attachImage: attachImage, stripImages: stripImages,
     evaluateMath: evaluateMath, solveQuadratic: solveQuadratic, integrateSimpson: integrateSimpson, runLocalTool: runLocalTool,
-    libraryMatches: libraryMatches, libraryAnswer: libraryAnswer, ask: ask, listModels: listModels,
-    message: message, summary: summary, studentView: studentView,
+    libraryMatches: libraryMatches, libraryAnswer: libraryAnswer, ask: ask, listModels: listModels, routerStatus: routerStatus, checkRoutes: checkRoutes, resetRouter: resetRouter, visionOf: visionOf,
+    message: message, summary: summary, studentView: studentView, ownerView: ownerView,
   };
 });

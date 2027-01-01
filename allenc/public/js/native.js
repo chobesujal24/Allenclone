@@ -272,8 +272,13 @@
     adminSession = { ok: false, mustChange: false };
     if (from === to) { metaSet('cloud.scope', scope); return; }
     var saved = metaJson('library.' + to, null), payload = saved || (next ? CORE.blankPayload(next.who || {}) : null);
-    var steps = metaStatements('library.' + from, JSON.stringify(libraryPayload())).concat(metaStatements('cloud.scope', scope));
-    if (payload) steps = steps.concat(libraryStatements(CORE.fromPayload(payload, Boolean(saved) && !window.AllenCatalog.isBlank(saved.settings.workspace))));
+    // AI keys are not part of a library, so each account's own settings wait beside it on this phone.
+    var steps = metaStatements('library.' + from, JSON.stringify(libraryPayload())).concat(metaStatements('allie.' + from, settingsMap().allie), metaStatements('cloud.scope', scope));
+    if (payload) {
+      var state = CORE.fromPayload(payload, Boolean(saved) && !window.AllenCatalog.isBlank(saved.settings.workspace));
+      state.settings.allie = CORE.keepKeys(state.settings.allie, metaGet('allie.' + to));
+      steps = steps.concat(libraryStatements(state));
+    }
     DB.batch(steps);
   }
   /** The first sign-in of ALNC-2026 brings along the library, progress and doubts already on this
@@ -281,6 +286,7 @@
   function adoptLocal(me) {
     var local = metaJson('library.local', null) || libraryPayload(), state = CORE.fromPayload(local, true);
     state.settings.accessCode = CORE.DEFAULT_CODE;
+    state.settings.allie = CORE.keepKeys(state.settings.allie, metaGet('allie.local') || settingsMap().allie);
     var steps = libraryStatements(state), old = CORE.parse(kvGet(STUDENT_KEY) || undefined, null), name = (old && old.name) || 'guest';
     DB.all('SELECT * FROM progress WHERE student = ? OR student = ?', [name, '']).forEach(function (r) {
       steps.push(['INSERT OR IGNORE INTO progress (id, lecture_id, student, percent, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [JSON.stringify([me.id, r.lecture_id]), r.lecture_id, me.id, r.percent, r.seconds, r.updated_at || nowIso()]]);
@@ -374,7 +380,9 @@
         if (CORE.isEmptyPayload(body.payload)) throw fail(400, 'That library is empty.');
         // Someone saved here while the newer copy was on its way: keep that edit and combine again.
         if (body.expect && body.expect !== CORE.mark(libraryPayload())) throw fail(409, 'The library changed in the meantime.');
-        steps = libraryStatements(CORE.fromPayload(body.payload, body.isDefault === true));
+        var incoming = CORE.fromPayload(body.payload, body.isDefault === true);
+        incoming.settings.allie = CORE.keepKeys(incoming.settings.allie, settingsMap().allie);
+        steps = libraryStatements(incoming);
       }
       if (body.base && body.base !== true) steps = steps.concat(metaStatements('cloud.base.' + me.id, JSON.stringify(body.base)));
       if (body.revision !== undefined) steps = steps.concat(metaStatements('cloud.revision.' + me.id, String(int(body.revision, 0))));
@@ -388,7 +396,7 @@
       // The owner deleted this account: its copy, files, lists and sign-in leave the phone too.
       var files = Array.from(ownFiles(me));
       enter(null);
-      DB.batch([['DELETE FROM meta WHERE key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?', ['library.' + me.id + '#%', 'cloud.%.' + me.id + '#%', 'pin.' + me.id + '#%', 'files.' + me.id + '#%']],
+      DB.batch([['DELETE FROM meta WHERE key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?', ['library.' + me.id + '#%', 'allie.' + me.id + '#%', 'cloud.%.' + me.id + '#%', 'pin.' + me.id + '#%', 'files.' + me.id + '#%']],
         ['DELETE FROM settings WHERE key LIKE ? OR key LIKE ?', ['client.allenc.%.' + me.id, 'client.allen.auth.' + me.id + '.%']], ['DELETE FROM progress WHERE student = ?', [me.id]], ['DELETE FROM doubts WHERE student = ?', [me.id]]]);
       if (files.length && typeof bridge.deleteUploads === 'function') bridge.deleteUploads(JSON.stringify(files));
       return { ok: true };
@@ -1278,14 +1286,8 @@
         stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['workspace', JSON.stringify(window.AllenCatalog.adopt(settingsMap().workspace, settingsIn.workspace))]]);
       }
       if (settingsIn.allie !== undefined && window.AllieCore) {
-        var inc = settingsIn.allie;
-        if (typeof inc === 'string') { try { inc = JSON.parse(inc); } catch (_) { inc = null; } }
-        if (inc && typeof inc === 'object') {
-          var safe = Object.assign({}, inc);
-          delete safe.clearKey;
-          if (!safe.apiKey || /^\u2022/.test(String(safe.apiKey))) delete safe.apiKey;
-          stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['allie', JSON.stringify(window.AllieCore.merge(settingsMap().allie, safe))]]);
-        }
+        var imported = window.AllieCore.importSettings(settingsMap().allie, settingsIn.allie);
+        if (imported) stmts.push(['INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['allie', JSON.stringify(imported)]]);
       }
     }
     if (stmts.length) DB.batch(stmts);
@@ -1359,11 +1361,11 @@
       var stamp = nowIso();
       if (pathname.indexOf('/api/admin/') === 0) {
         requireAdmin();
-        if (pathname === '/api/admin/allie' && method === 'GET') return { config: AC.masked(cfg), providers: AC.PROVIDERS, languages: AC.LANGUAGES };
+        if (pathname === '/api/admin/allie' && method === 'GET') return { config: AC.masked(cfg), routes: AC.routerStatus(cfg), providers: AC.PROVIDERS, languages: AC.LANGUAGES };
         if (pathname === '/api/admin/allie' && method === 'POST') {
           var next = AC.merge(set.allie, body);
           setSetting('allie', JSON.stringify(next));
-          return { ok: true, config: AC.masked(next) };
+          return { ok: true, config: AC.masked(next), routes: AC.routerStatus(next) };
         }
         if (pathname === '/api/admin/allie/models' && method === 'POST') {
           return AC.listModels(body.draft ? AC.merge(set.allie, body.draft) : cfg)
@@ -1373,14 +1375,15 @@
           var tcfg = body.draft ? AC.merge(set.allie, body.draft) : cfg;
           var q = str(body.question, 400) || 'In one sentence, what is Newton\u2019s second law?';
           if (tcfg.provider === 'library') return { ok: true, text: AC.libraryAnswer(q, publicContent()), model: 'library', ms: 0 };
+          if (body.check === 'routes') return AC.checkRoutes(tcfg).then(function (routes) { return { ok: true, routes: routes }; });
           var tContent = publicContent();
           return AC.ask(tcfg, [{ role: 'system', content: AC.systemPrompt(tcfg, { appName: set.appName, toolsEnabled: tcfg.provider === 'custom' && tcfg.enableTools !== false }) }, { role: 'user', content: q }], { timeout: 40000, mode: 'short', concise: true, toolContext: nativeToolContext(tContent) })
-            .then(function (r) { return { ok: true, text: r.text, model: r.model, ms: r.ms }; }, function (e) { return { ok: false, error: e.message }; });
+            .then(function (r) { return Object.assign({ ok: true }, r); }, function (e) { return { ok: false, error: e.message, attempts: e.attempts }; });
         }
         if (pathname === '/api/admin/doubts' && method === 'GET') {
           var fb = [];
           try { fb = JSON.parse(set.feedback || '[]'); } catch (_) { fb = []; }
-          return { doubts: listDoubts(account() ? account().id : '').map(function (d) { var v = AC.studentView(d); v.summary = AC.summary(d); return v; }), feedback: Array.isArray(fb) ? fb : [], requests: JSON.parse(set.requests || '[]') };
+          return { doubts: listDoubts(account() ? account().id : '').map(AC.ownerView), feedback: Array.isArray(fb) ? fb : [], requests: JSON.parse(set.requests || '[]') };
         }
         var ad = /^\/api\/admin\/doubts\/([\w-]+)(?:\/(reply|close))?$/.exec(pathname);
         if (ad) {

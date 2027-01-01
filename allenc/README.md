@@ -226,6 +226,14 @@ Phone + OTP, Form ID + password, and a verified manual-token fallback are availa
 
 **Live API limitation:** authentication and the entire private ALLEN API cannot be certified without a valid consenting account and real payloads. The unauthenticated tests endpoint returned HTTP 403 from CloudFront in this environment. See [API-COMPATIBILITY.md](API-COMPATIBILITY.md) and [VERIFICATION.md](VERIFICATION.md).
 
+## 1.7.13 · Older results, syllabus PDFs, AI routes & screen extras
+
+- **Fallback routes.** In **Admin → Allie AI**, add more keys (one per line) and up to five fallback routes. When a key is limited, rejected or the provider is down, Allie moves to the next one in the same answer. *Test connection* shows which route answered; *Check every route* asks each key one short question, which counts against its quota.
+- **Limits are per organisation.** Several keys from one Groq organisation share its limit. Extra keys help only when they come from different organisations.
+- **AI keys stay on each device.** They are no longer synced or backed up, so enter them once on every device that should use them. A key that an earlier version uploaded is removed from Supabase at the next sync. Because it was stored there, consider replacing it.
+- **View Syllabus** opens the PDF from ALLEN while connected, and the saved text otherwise. If it asks you to sign in to ALLEN again, the saved connection has no session: reconnect once in **Admin → ALLEN sync**.
+- **Older tests.** One sync looks up at most 30 reports, so a long history fills in over a few syncs.
+
 ## 1.7.11 · Allie tools and class times
 
 - **Tools.** With an OpenAI-compatible provider, Allie can check calculations and read the library, tests and schedule of the signed-in student. Turn this on or off, and set the reasoning effort, in **Admin → Allie AI**. What a tool returns is sent to the AI provider you chose, as part of the question.

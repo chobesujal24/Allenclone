@@ -201,6 +201,17 @@ vc.on('error', (m) => { if (!/Not implemented/.test(String(m))) errors.push('con
   doc.querySelector('#allie-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(140);
   const allieSaved=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='allie'").get().value);
   check('Allie AI customization persists in SQLite',allieSaved.heroTitle==='Ask Physics Mentor');
+  {
+    // The tab must open with a saved fallback route, not only add one to an open tab.
+    await window.__nativeRequest('/api/admin/allie',{method:'POST',body:{provider:'custom',baseUrl:'https://api.groq.com/openai/v1',model:'qwen/qwen3.8-27b',apiKey:'gsk-admin-one-1',fallbacks:[{id:'f1',baseUrl:'https://openrouter.ai/api/v1',model:'g',addKeys:'sk-admin-two-2\nsk-admin-three-3'}]}});
+    doc.querySelector('.side-btn[data-tab=overview],.side-btn:not([data-tab=allie])').click();await sleep(60);doc.querySelector('.side-btn[data-tab=allie]').click();await sleep(180);
+    const card=doc.querySelector('.route-card');
+    check('Allie tab opens with saved fallback routes and shows keys only as hints',Boolean(card)&&card.querySelectorAll('.key-chip').length===2&&!/admin-(one|two|three)/.test(doc.body.innerHTML));
+    card.querySelector('.key-chip').click();await sleep(20);
+    doc.querySelector('#allie-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await sleep(140);
+    const kept=JSON.parse(db.prepare("SELECT value FROM settings WHERE key='allie'").get().value);
+    check('removing one chip removes one key and a plain save keeps the rest',kept.fallbacks[0].apiKey==='sk-admin-three-3'&&kept.apiKey==='gsk-admin-one-1',kept);
+  }
 
   doc.querySelector('.side-btn[data-tab=settings]').click();await sleep(90);
   doc.querySelector('[data-act="import-json"]').click();await sleep(80);

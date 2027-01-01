@@ -1313,3 +1313,28 @@ tbody tr:hover { background: #fbfaff; }
   .admin-nav {display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;scrollbar-width:none;padding-bottom:2px}
   .admin-nav .side-btn {flex:0 0 auto;width:auto;min-height:35px;padding:8px 11px;white-space:nowrap;font-size:11px}
 }
+
+/* Allie AI: keys and fallback routes */
+.key-chips {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.key-chip {display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:99px;background:var(--canvas);color:var(--ink);font-size:12px;cursor:pointer}
+.key-chip span {font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.key-chip i {font-style:normal;color:var(--muted)}
+.key-chip.gone span {text-decoration:line-through;opacity:.55}
+.key-input {min-height:64px;-webkit-text-security:disc}
+.route-list {display:grid;gap:8px}.route-list[hidden] {display:none}
+.route-head {display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.route-head>div {display:grid;gap:2px;min-width:0}.route-head b {font-size:14px}.route-head .hint {font-size:12px;line-height:1.5;color:var(--muted)}.route-head .btn {flex:none}
+.route-row {display:flex;align-items:center;gap:12px;min-height:46px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px}
+.route-row b {flex:none;font-weight:600}
+.route-row .mono {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2);font-size:12px}
+.route-card {border:1px solid var(--line);border-radius:12px}
+.route-card>summary {border:0;cursor:pointer;list-style:none}.route-card>summary::-webkit-details-marker {display:none}
+.route-card[open]>summary {border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.route-body {display:grid;gap:14px;padding:14px}
+.route-body .row-tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.route-pill {flex:none;padding:3px 9px;border-radius:99px;background:rgba(127,127,127,.16);color:var(--ink-2);font-size:11.5px;font-weight:600;white-space:nowrap}
+.route-pill.ok {background:rgba(46,160,90,.16);color:#1d7a43}.route-pill.wait {background:rgba(214,140,20,.18);color:#8a5600}.route-pill.bad {background:rgba(214,60,60,.14);color:#b3261e}
+[data-theme=dark] .route-pill.ok {color:#5fd693}[data-theme=dark] .route-pill.wait {color:#f0b64d}[data-theme=dark] .route-pill.bad {color:#ff9a92}
+.route-report {display:grid;gap:8px;margin:8px 0 0;padding:0;list-style:none;font-size:13px}
+.route-report .route-pill {margin-right:8px}.route-report .mono {font-size:12px;overflow-wrap:anywhere}.route-report small {display:block;margin-top:2px;opacity:.8;overflow-wrap:anywhere}
+#allie-form .check-option {white-space:normal}

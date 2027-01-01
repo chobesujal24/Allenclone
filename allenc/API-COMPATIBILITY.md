@@ -18,6 +18,7 @@ Therefore **live sign-in, live ranks, and full private API coverage are unverifi
 | --- | --- | --- |
 | Phone sign-in | `/api/v1/auth/sendOtp`, `/api/v1/auth/verifyOtp` | Contract-tested with a mock; live unverified |
 | Form ID sign-in | `/api/v1/auth/username` | Contract-tested with a mock; live unverified |
+| Test syllabus | `POST /api/v1/tests/{id}/syllabus?test_id={id}` with `x-session-id` and `sessionid` | PDF, text and 401 answers mock-tested; live unverified |
 | Session refresh | `/api/v1/auth/authenticate/refresh` | 401 retry tested with a mock; live unverified |
 | Tests and results | `/api/v1/tests/`, `/api/v1/custom-test/practice/v2` | Tests endpoint returned unauthenticated 403; authenticated mapping unverified |
 | Schedule | `/api/v1/cal/`, `/api/v1/meetings/`, `/v1/sessions/`, `/api/v1/pages/getPage` | Mock-tested; live unverified |

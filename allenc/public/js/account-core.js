@@ -97,10 +97,30 @@
       version: 1,
       settings: {
         appName: s(x.appName, 'ALLEN'), tagline: s(x.tagline), support: s(x.support), requireCode: x.requireCode !== false && x.requireCode !== '0', accessCode: s(x.accessCode),
-        workspace: C.read(x.workspace), allie: plain(parse(x.allie, {})) ? parse(x.allie, {}) : {}, feedback: list(parse(x.feedback, [])), requests: list(parse(x.requests, [])),
+        workspace: C.read(x.workspace), allie: withoutKeys(parse(x.allie, {})), feedback: list(parse(x.feedback, [])), requests: list(parse(x.requests, [])),
       },
       ...Object.fromEntries(TABLES.map(kind => [kind, rows(kind, state[kind])])),
     };
+  }
+  /** AI keys stay on the device that saved them: the synced library, exports and the cloud never hold one. */
+  function withoutKeys(allie) {
+    if (!plain(allie)) return {};
+    const { apiKey, ...out } = allie;
+    if (Array.isArray(out.fallbacks)) out.fallbacks = out.fallbacks.filter(plain).map(({ apiKey: _, ...route }) => route);
+    return out;
+  }
+  const holdsKeys = payload => { const allie = parse(payload?.settings?.allie, {}); return plain(allie) && Boolean(allie.apiKey || list(allie.fallbacks).some(r => r?.apiKey)); };
+  const origin = url => (/^https?:\/\/[^/?#]+/i.exec(String(url || '')) || [''])[0].toLowerCase();
+  /** Puts this device's keys back into Allie settings that arrived without them. A key only returns to
+      the provider it was saved for. A key an older version did upload is adopted if there is none here. */
+  function keepKeys(incoming, local) {
+    const next = parse(incoming, {}), mine = parse(local, {});
+    if (!plain(next) || !Object.keys(next).length) return incoming || '';
+    const own = plain(mine) ? mine : {};
+    const give = (route, saved) => { const key = saved && saved.apiKey && origin(saved.baseUrl) === origin(route.baseUrl) ? saved.apiKey : route.apiKey || ''; return { ...route, apiKey: key }; };
+    const out = give(next, own);
+    if (Array.isArray(next.fallbacks)) out.fallbacks = next.fallbacks.filter(plain).map(r => give(r, list(own.fallbacks).find(x => x && x.id === r.id)));
+    return JSON.stringify(out);
   }
   /** `isDefault` comes from the account, never from the document, so a clean account stays clean. */
   function fromPayload(payload, isDefault) {
@@ -458,5 +478,5 @@
     };
   }
 
-  return { DEFAULT_CODE, CLASSES, KNOWN, text, parse, plain, stable, same, mark, countOf, isSecretKey, isDefaultCode, newCode, subjectIdsFor, knownSubject, blankPayload, toPayload, fromPayload, isEmptyPayload, filesIn, merge3, mergeAttempts, readImport, planImport, timetableClasses, sampleTemplate };
+  return { DEFAULT_CODE, CLASSES, KNOWN, text, parse, plain, stable, same, mark, countOf, isSecretKey, isDefaultCode, newCode, subjectIdsFor, knownSubject, blankPayload, toPayload, fromPayload, withoutKeys, keepKeys, holdsKeys, isEmptyPayload, filesIn, merge3, mergeAttempts, readImport, planImport, timetableClasses, sampleTemplate };
 });

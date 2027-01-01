@@ -11,7 +11,7 @@ This repository uses a **single-codebase Web/PWA + zero-dependency Android WebVi
 * **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the Admin Panel (`/admin` and `/admin.html`).
 * **Android APK (`allenc/android/`):** Pure Java Android `WebView` + local loopback server (`LocalServer.java`) + on-device SQLite (`Db.java`) + native file/permission bridge (`Bridge.java`, `MainActivity.java`).
   * `allenc/android/app/build.gradle` automatically copies `allenc/public/` → `assets/www` and `allenc/lib/schema.sql` → `assets/schema.sql` via the `syncWebApp` task.
-  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.7.11"`, `versionCode 20`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
+  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.7.13"`, `versionCode 22`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
   * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.7-debug.apk` and `ALLEN-1.7-preview.apk`.
 * **Accounts and cloud sync (Supabase):** everyone signs in and owns one private library. SQLite stays the instant, offline copy on each device; `public/js/cloud.js` syncs it with Supabase using plain `fetch` (Auth, PostgREST, Storage) and the publishable key only. `supabase/schema.sql` holds the tables, Row Level Security and the private bucket. With an empty `public/js/supabase-config.js` (or `SUPABASE_URL=`) the app runs on its local library, exactly as in 1.5. Setup steps: `allenc/README.md` → *Supabase Setup Guide*.
 * **Sandbox preview (not deployed, never committed):** A Next.js host in `src/` starts `allenc/server.js` from `src/instrumentation.ts` and passes every route except `/api/health` to it through a fallback rewrite, so the preview is the real Node app (runtime data in the OS temp folder). Production remains `allenc/server.js` and the Java Android shell.
@@ -167,6 +167,19 @@ Allenclone/
 * **Screens:** Order details (batches, subjects), My leaves (summary, classes on that day), Help & Support (mentor, more questions), Report an issue (shows exactly what is sent) and the empty Improvement Book (practice so far). They use saved data and existing components only; the reference-matched screens were not touched.
 * **Zip:** its `package-lock.json` said 1.7.0 and was not used. All archives are out of git again.
 * **Not verified:** a live ALLEN account, a paid AI key and a physical phone. Those paths are covered by mocks, and the packaged APK UI by Chromium.
+
+### v1.7.12 — Screen extras & far-future test guard (versionCode 21, merged into 1.7.13)
+* **Far-ahead upcoming tests (`allen-adapter.js`, `allen-sync.js`, `catalog.js`):** tests parsed by the current adapter carry `dateChecked: true` (stripped from student payloads) so real tests scheduled 5+ months ahead stay under Upcoming instead of rolling back a year.
+* **Screen extras (`study.js`, `screens.js`):** course progress bar on My subjects & My library, In progress list, Available to save notes on empty Downloads, Coming up classes on What's New, and More `<subject>` lessons on empty chapters.
+
+### v1.7.13 — Older results, live syllabus PDFs, AI fallback router & key-leak fixes (versionCode 22, DONE)
+* **"Result awaited" on older tests** (`allen-sync.js`): only page 1 of the test list was read; the 25 report lookups per run always went to the same tests; a stored test that left ALLEN's lists was never asked for again; and when two endpoints named one test, the last answer won. Now every page is followed (12 at most, stops at a repeat), lookups go to the tests asked longest ago, stored awaiting tests are looked up by id, and `mergeTests()` in `allen-adapter.js` keeps the fuller value of each field. A pending result is never turned into 0 marks. Edited tests are never touched or requested.
+* **Catalog limit:** it keeps 120 tests, and new ones were the ones dropped. The oldest imported tests now make room.
+* **Syllabus:** requests carry the session from sign-in (`x-session-id`, `sessionid`). `AllenSync.fetchSyllabus(id)` asks on every tap because the PDF address expires; it is never stored. Students receive `syllabusId` and `testWindow`, no other sync data. A syllabus the owner wrote wins over the PDF.
+* **Sessions:** requests that expire together share one refresh; a new sign-in drops the previous session; our own server's 401 no longer marks ALLEN as disconnected.
+* **Allie routes** (`allie-core.js`): the existing settings are the Primary route, `fallbacks[]` adds up to five, and `apiKey` holds one key per line. Each (endpoint, model, key) rests on its own after 401/402/403/404/429/5xx, a timeout or a lost connection. Finished tool results are handed to the next route, not run again. Photos go to models that can see them first.
+* **Key leaks closed:** the Allie key was part of the library uploaded to Supabase, and of the Android backup file written without an account (with the Admin password hash). Students could read raw provider errors. `toPayload()` now strips keys, `keepKeys()` puts this device's own back after a pull, and a key already in the cloud is removed at the next sync. **Each device now needs its own AI key.**
+
 
 ---
 

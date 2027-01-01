@@ -9,9 +9,12 @@
   const title = id => state.ui.tools.find(t=>t.id===id)?.title || 'Practice';
   const ids=()=>new Set(lectures().map(l=>l.id));
   const color=s=>/^#[0-9a-f]{6}$/i.test(s?.color)?s.color:'#206ed1';
-  function courseSubject(s) {
-    const count=lectures().filter(l=>l.subjectId===s.id).length;
-    return `<button class="subject-card" data-go="#/subject/${esc(s.id)}"><span class="subject-pic" style="--hue:${color(s)}">${subjectMark(s)}</span><span><b>${esc(s.name)}</b><small>${count} ${count===1?'lecture':'lectures'}</small></span>${icon('ic_chevron_left','next')}</button>`;
+  /* Progress across the whole course, and the classes still ahead, nearest first. */
+  const progressPanel=()=>{const all=lectures(),done=all.filter(l=>app.watched(l.id)).length;return `<section class="panel intro"><small>YOUR PROGRESS</small><h2>${done} of ${all.length} lectures completed</h2><progress max="${all.length||1}" value="${done}" aria-label="Course progress"></progress>${done&&all.length?`<p>${Math.round(done/all.length*100)}% of your course is done.</p>`:''}</section>`;};
+  function comingUp(limit=3){const start=new Date();start.setHours(0,0,0,0);return lectures().filter(l=>l.scheduledAt&&Date.parse(l.scheduledAt)>=start.getTime()).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt)).slice(0,limit);}
+  function courseSubject(s, withDone) {
+    const mine=lectures().filter(l=>l.subjectId===s.id), count=mine.length, done=withDone===true?mine.filter(l=>app.watched(l.id)).length:0;
+    return `<button class="subject-card" data-go="#/subject/${esc(s.id)}"><span class="subject-pic" style="--hue:${color(s)}">${subjectMark(s)}</span><span><b>${esc(s.name)}</b><small>${count} ${count===1?'lecture':'lectures'}${done?` · ${done} completed`:''}</small></span>${icon('ic_chevron_left','next')}</button>`;
   }
   function lesson(l) {
     const percent=state.progress[l.id]?.percent;
@@ -67,19 +70,24 @@
     const resources=lectures().filter(l=>l.description || l.notesUrl || (l.sourceType==='pdf' && l.sourceUrl));
     const rows=downloads ? Object.values(saved) : resources;
     const local=lectures().filter(l=>/^\/uploads\//.test(l.sourceUrl)||/^\/uploads\//.test(l.notesUrl));
+    const canSave=downloads&&!rows.length?resources.slice(0,3):[];
     return page(downloads?'Downloads':title('notes'),`${downloads?'<p class="copy">Saved notes are kept on this device. External files may need a connection.</p>':''}
       ${rows.map(old=>note(lecture(old.id)||old,!!saved[old.id],!lecture(old.id))).join('')}
       ${downloads && local.length ? `<h2>${app.native?'On this phone':'Course files'}</h2>${lessonList(local)}` : ''}
-      ${!rows.length && !(downloads&&local.length)?empty(downloads?'No saved notes yet.':'No notes shared yet.',downloads?'Browse notes':'All lectures',downloads?'#/notes':'#/lectures'):''}`);
+      ${!rows.length && !(downloads&&local.length)?empty(downloads?'No saved notes yet.':'No notes shared yet.',downloads?'Browse notes':'All lectures',downloads?'#/notes':'#/lectures'):''}
+      ${canSave.length?`<h2>Available to save</h2>${canSave.map(l=>note(l,false)).join('')}`:''}`);
   }
   function library() {
     const done=lectures().filter(l=>app.watched(l.id));
-    return page('My library',`<div class="button-grid">${button('Subjects','#/subjects',false)}${button('All lectures','#/lectures',false)}${button('Saved notes','#/downloads',false)}${button('Revision Notes','#/notes',false)}</div>
+    const started=lectures().filter(l=>!app.watched(l.id) && state.progress[l.id]?.percent>0);
+    return page('My library',`${progressPanel()}<div class="button-grid">${button('Subjects','#/subjects',false)}${button('All lectures','#/lectures',false)}${button('Saved notes','#/downloads',false)}${button('Revision Notes','#/notes',false)}</div>
+      ${started.length?`<h2>In progress</h2>${lessonList(started)}`:''}
       <h2>Completed lectures</h2>${done.length?lessonList(done):app.empty('Mark a lesson complete to see it here.')}`);
   }
   function announcements(name) {
-    const news=state.content.announcements;
-    return page(name,news.length?news.map(item=>`<article class="panel"><small>${item.createdAt?esc(new Date(item.createdAt).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})):''}</small><h2>${esc(item.title)}</h2><p>${esc(item.body)}</p></article>`).join(''):app.empty('No new announcements.'));
+    const news=state.content.announcements, next=comingUp();
+    const more=`${next.length?`<h2>Coming up</h2>${lessonList(next)}`:''}<div class="button-grid">${button('Study Planner','#/planner',false)}${button('Your tests','#/your-tests',false)}</div>`;
+    return page(name,(news.length?news.map(item=>`<article class="panel"><small>${item.createdAt?esc(new Date(item.createdAt).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})):''}</small><h2>${esc(item.title)}</h2><p>${esc(item.body)}</p></article>`).join(''):app.empty('No new announcements.'))+more);
   }
 
   // Practice, mini tests, review, and flashcards all use the same question bank.
@@ -289,7 +297,7 @@
     switch(id) {
       case 'notes':case 'downloads':return notes(id==='downloads');
       case 'library':return library();
-      case 'subjects':return page('My subjects',`<div class="subjects">${subjects().map(courseSubject).join('')}</div>`);
+      case 'subjects':return page('My subjects',`${progressPanel()}<div class="subjects">${subjects().map(s=>courseSubject(s,true)).join('')}</div>${button('Open my library','#/library',false)}`);
       case 'subject':return subjectScreen(key);
       case 'search':case 'lectures':case 'buddy':return search(id==='buddy');
       case 'practice':case 'improvement':case 'booster':case 'tests':case 'pyq':case 'flashcards':return practice(id);
