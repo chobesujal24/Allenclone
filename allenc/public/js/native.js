@@ -1300,7 +1300,20 @@
       },
     };
   }
-  function nativeAnswer(set, doubt) {
+  function nativeMistakes() {
+    // Same key as app.js `scoped()`: the account id, or the student's name without accounts.
+    // Never another person's list, and never an unscoped one.
+    var acc = account(), who = readStudent();
+    var raw = kvGet('allenc.mistakes.' + ((acc && acc.id) || (who && who.name) || 'guest'));
+    try { var parsed = JSON.parse(raw || '[]'); return Array.isArray(parsed) ? parsed : []; } catch (_) { return []; }
+  }
+  function nativeToolContext(content) {
+    var ws = {};
+    try { ws = JSON.parse((content && content.settings && content.settings.workspace) || '{}'); } catch (_) { ws = {}; }
+    return { content: content, workspace: ws, mistakes: nativeMistakes() };
+  }
+  function nativeAnswer(set, doubt, opts) {
+    opts = opts || {};
     var AC = window.AllieCore, cfg = AC.read(set.allie), content = publicContent();
     var question = doubt.messages.filter(function (m) { return m.role === 'student'; }).map(function (m) { return m.text; }).join('\n');
     if (cfg.provider === 'library') {
@@ -1309,9 +1322,12 @@
       return Promise.resolve();
     }
     var hits = AC.libraryMatches(question, content, 3, doubt.subjectId);
-    var system = AC.systemPrompt(cfg, { appName: set.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise, guided: doubt.mode === 'guided',
+    var toolsEnabled = cfg.provider === 'custom' && cfg.enableTools !== false;
+    var system = AC.systemPrompt(cfg, { appName: set.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise, guided: doubt.mode === 'guided', toolsEnabled: toolsEnabled,
       library: hits.map(function (h) { return '- ' + h.title + ' (' + [h.subject, h.chapter].filter(Boolean).join(', ') + ')'; }).join('\n') });
-    return AC.ask(cfg, [{ role: 'system', content: system }].concat(AC.history(doubt))).then(function (result) {
+    var msgs = [{ role: 'system', content: system }].concat(AC.history(doubt));
+    var reqOpts = { mode: doubt.mode, concise: doubt.concise, imageData: opts.imageData || '', toolContext: nativeToolContext(content) };
+    return AC.ask(cfg, msgs, reqOpts).then(function (result) {
       doubt.messages.push(AC.message('allie', result.text, { model: result.model }));
       doubt.status = 'answered';
       delete doubt.lastError;
@@ -1357,7 +1373,8 @@
           var tcfg = body.draft ? AC.merge(set.allie, body.draft) : cfg;
           var q = str(body.question, 400) || 'In one sentence, what is Newton\u2019s second law?';
           if (tcfg.provider === 'library') return { ok: true, text: AC.libraryAnswer(q, publicContent()), model: 'library', ms: 0 };
-          return AC.ask(tcfg, [{ role: 'system', content: AC.systemPrompt(tcfg, { appName: set.appName }) }, { role: 'user', content: q }], { timeout: 40000 })
+          var tContent = publicContent();
+          return AC.ask(tcfg, [{ role: 'system', content: AC.systemPrompt(tcfg, { appName: set.appName, toolsEnabled: tcfg.provider === 'custom' && tcfg.enableTools !== false }) }, { role: 'user', content: q }], { timeout: 40000, mode: 'short', concise: true, toolContext: nativeToolContext(tContent) })
             .then(function (r) { return { ok: true, text: r.text, model: r.model, ms: r.ms }; }, function (e) { return { ok: false, error: e.message }; });
         }
         if (pathname === '/api/admin/doubts' && method === 'GET') {
@@ -1402,7 +1419,8 @@
       if (pathname === '/api/doubts' && method === 'POST') {
         if (!cfg.enabled) throw fail(403, AC.COPY.disabled);
         var text = str(body.text, 1500);
-        var image = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? keepPhoto(body.image) : '';
+        var rawImg = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? body.image : '';
+        var image = rawImg ? keepPhoto(rawImg) : '';
         if (!text && !image) throw fail(400, 'Explain your question clearly so we can give a better answer');
         if (AC.profane(text)) throw fail(400, AC.COPY.profanity);
         var subject = subjectsQuery(false).filter(function (s) { return s.id === body.subjectId; })[0];
@@ -1410,7 +1428,7 @@
           subjectId: subject ? subject.id : '', subject: subject ? subject.name : '', language: AC.LANGUAGES.indexOf(body.language) !== -1 ? body.language : 'English',
           course: str(body.course, 120), concise: body.mode === 'short' || body.mode === 'concise', mode: body.mode === 'guided' ? 'guided' : body.mode === 'short' || body.mode === 'concise' ? 'short' : 'detailed', status: 'thinking', followUps: 0, createdAt: stamp, updatedAt: stamp,
           messages: [AC.message('student', text, image ? { image: image } : null)] };
-        return nativeAnswer(set, doubt).then(function () { doubt.updatedAt = nowIso(); saveDoubt(doubt); return { doubt: AC.studentView(doubt) }; });
+        return nativeAnswer(set, doubt, { imageData: rawImg }).then(function () { doubt.updatedAt = nowIso(); saveDoubt(doubt); return { doubt: AC.studentView(doubt) }; });
       }
       var one = /^\/api\/doubts\/([\w-]+)(?:\/(messages|resolve|escalate))?$/.exec(pathname);
       if (!one) throw fail(404, 'Unknown API route.');
@@ -1419,15 +1437,16 @@
       if (!one[2] && method === 'GET') return { doubt: AC.studentView(d) };
       if (one[2] === 'messages' && method === 'POST') {
         var msg = str(body.text, 1500);
-        if (!msg) throw fail(400, 'Type your message first.');
+        var fimgRaw = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? body.image : '';
+        if (!msg && !fimgRaw) throw fail(400, 'Type your message first.');
         if (d.status === 'replied') throw fail(409, AC.COPY.followUpClosed);
         if (d.status === 'resolved' || d.status === 'closed') throw fail(409, AC.COPY.replyNotAllowed);
         if ((d.followUps || 0) >= cfg.followUps) throw fail(429, AC.COPY.followUpLimit);
         if (AC.profane(msg)) throw fail(400, AC.COPY.profanity);
-        var fimg = cfg.allowImages && typeof body.image === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(body.image) && body.image.length < 6000000 ? keepPhoto(body.image) : '';
+        var fimg = fimgRaw ? keepPhoto(fimgRaw) : '';
         d.messages.push(AC.message('student', msg, fimg ? { image: fimg } : null));
         d.followUps = (d.followUps || 0) + 1;
-        var wait = d.status === 'sent' ? Promise.resolve() : nativeAnswer(set, d);
+        var wait = d.status === 'sent' ? Promise.resolve() : nativeAnswer(set, d, { imageData: fimgRaw });
         return wait.then(function () { d.updatedAt = nowIso(); saveDoubt(d); return { doubt: AC.studentView(d) }; });
       }
       if (one[2] === 'resolve' && method === 'POST') {

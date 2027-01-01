@@ -79,6 +79,7 @@ form.panel {gap:1.6rem}
 .note-foot .ico {width:1.6rem;height:1.6rem}
 .list-line {display:flex;align-items:center;justify-content:space-between;gap:2rem;font-size:1.3rem;padding:.9rem 0}
 .list-line small {flex:none}
+.list-line.fact span {text-align:right;font-weight:500;min-width:0}
 .list-line+.list-line {border-top:.1rem solid var(--edge)}
 .intro {padding:2.2rem;gap:1.2rem}
 .intro>small,.note>small {color:var(--action);font-weight:700}

@@ -270,9 +270,44 @@ const call = async (p, method = 'GET', body) =>
   onDisk.close();
 
   /* Allie settings, ratings and requests saved on the phone must be read back. */
-  await call('/api/admin/allie', 'POST', { provider: 'custom', apiKey: 'sk-native-4321', teacher: 'Neeraj', followUps: 3 });
+  await call('/api/admin/allie', 'POST', { provider: 'custom', baseUrl: 'https://api.groq.com/openai/v1', model: 'qwen/qwen3.8-27b', apiKey: 'sk-native-4321', teacher: 'Neeraj', followUps: 3, reasoningEffort: 'high', enableTools: true });
   const nativeCfg = (await call('/api/admin/allie')).config;
-  check('native: Allie provider, key and teacher survive a reload', nativeCfg.provider === 'custom' && nativeCfg.hasKey && nativeCfg.teacher === 'Neeraj' && nativeCfg.followUps === 3, nativeCfg);
+  check('native: Allie provider, key, teacher, reasoningEffort and enableTools survive a reload', nativeCfg.provider === 'custom' && nativeCfg.hasKey && nativeCfg.teacher === 'Neeraj' && nativeCfg.followUps === 3 && nativeCfg.reasoningEffort === 'high' && nativeCfg.enableTools === true, nativeCfg);
+  {
+    const prevFetch = win.fetch;
+    const seenBodies = [];
+    win.fetch = async (url, opts) => {
+      if (String(url).includes('api.groq.com')) {
+        const b = JSON.parse(opts.body);
+        seenBodies.push(b);
+        return { ok: true, status: 200, text: async () => JSON.stringify({ model: 'qwen/qwen3.8-27b', choices: [{ message: { content: 'Native vision + tools reply.' } }] }) };
+      }
+      return prevFetch(url, opts);
+    };
+    const imgB64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0eQAAAAASUVORK5CYII=';
+    const askedImg = await call('/api/doubts', 'POST', { text: '', image: imgB64, mode: 'detailed' });
+    win.fetch = prevFetch;
+    const userMsg = seenBodies[0]?.messages?.find((m) => m.role === 'user');
+    const followBodies = [];
+    win.fetch = async (url, opts) => {
+      if (String(url).includes('api.groq.com')) { followBodies.push(JSON.parse(opts.body)); return { ok: true, status: 200, text: async () => JSON.stringify({ model: 'qwen/qwen3.8-27b', choices: [{ message: { content: 'Photo follow-up answered.' } }] }) }; }
+      return prevFetch(url, opts);
+    };
+    const followImg = askedImg.doubt ? await call('/api/doubts/' + askedImg.doubt.id + '/messages', 'POST', { text: '', image: imgB64 }) : {};
+    win.fetch = prevFetch;
+    const followUser = followBodies[0]?.messages?.filter((m) => m.role === 'user').pop();
+    check('native: a photo-only follow-up is accepted and sent to the model as image_url',
+      followImg.doubt?.status === 'answered' && followImg.doubt.messages.filter((m) => m.role === 'student').length === 2
+      && Array.isArray(followUser?.content) && followUser.content.some((p) => p.type === 'image_url'),
+      { status: followImg.doubt?.status, error: followImg.error });
+    check('native: Android APK forwards attached photo as image_url with Groq reasoning & tools',
+      askedImg.doubt?.status === 'answered'
+      && Array.isArray(userMsg?.content) && userMsg.content.some((p) => p.type === 'image_url' && p.image_url.url === imgB64)
+      && seenBodies[0]?.reasoning_format === 'parsed'
+      && seenBodies[0]?.reasoning_effort === 'high'
+      && Array.isArray(seenBodies[0]?.tools) && seenBodies[0].tools.length === 4,
+      { status: askedImg.doubt?.status, bodyKeys: seenBodies[0] ? Object.keys(seenBodies[0]) : [] });
+  }
   check('native: students see the saved Allie limits', (await call('/api/content')).allie.followUps === 3);
   const adminJson = JSON.stringify([await call('/api/admin/data'), await call('/api/admin/settings', 'POST', { tagline: 'Again' })]);
   check('native: API key is never returned', !adminJson.includes('sk-native-4321'));
@@ -286,6 +321,13 @@ const call = async (p, method = 'GET', body) =>
   check('native: a handled request is removed', (await call('/api/admin/doubts')).requests.length === 1);
 
   await require('./partial-put')(check);
+  {
+    // Allie's tools read this student's Improvement Book and nobody else's.
+    const code = fs.readFileSync(path.join(APP, 'public/js/native.js'), 'utf8');
+    const body = code.slice(code.indexOf('function nativeMistakes()'), code.indexOf('function nativeToolContext('));
+    const read = (who, acc) => new Function('account', 'readStudent', 'kvGet', body + '; return nativeMistakes();')(() => acc, () => who, k => ({ 'allenc.mistakes.Asha': '["a1"]', 'allenc.mistakes.u-1': '["b1","b2"]', 'allenc.mistakes': '["old"]' })[k] || null);
+    check('native: Allie counts only the current student\'s mistakes', read({ name: 'Asha' }, null).join() === 'a1' && read({ name: 'Asha' }, { id: 'u-1' }).length === 2 && read({ name: 'Asha' }, { id: 'u-2' }).length === 0);
+  }
   await require('./owner-tools')(check);
   await require('./cloud-sync')(check);
 

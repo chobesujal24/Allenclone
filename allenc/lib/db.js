@@ -31,8 +31,18 @@ const SETTING_DEFAULTS = {
 const bool = (v) => v === true || v === 1 || v === '1';
 const int = (v) => (bool(v) ? 1 : 0);
 
+function loadSqlite() {
+  try { return require('node:sqlite'); } catch (err) {
+    if (err && err.code === 'ERR_UNKNOWN_BUILTIN_MODULE') {
+      const e = new Error(`node:sqlite is not available in Node ${process.versions.node}. ALLEN needs Node 22.13 or newer (on 22.5–22.12 start with --experimental-sqlite).`);
+      e.code = 'ERR_SQLITE_UNAVAILABLE';
+      throw e;
+    }
+    throw err;
+  }
+}
 function openDb(file = DB_FILE) {
-  const { DatabaseSync } = require('node:sqlite');
+  const { DatabaseSync } = loadSqlite();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL;');

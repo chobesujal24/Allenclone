@@ -35,7 +35,7 @@ function transact(cmd, args) {
       case 'hasAdminPassword':return password?'1':'0';
       case 'setAdminPassword':password=sql;db.prepare("INSERT OR REPLACE INTO admin (id,salt,hash) VALUES (1,'test','test')").run();break;
       case 'checkAdminPassword':return password && password===sql?'1':'0';
-      case 'appInfo':return JSON.stringify({versionName:'1.7.9',versionCode:18});
+      case 'appInfo':return JSON.stringify({versionName:'1.7.11',versionCode:20});
       case 'dbInfo':return JSON.stringify({file:'allenc.db',sizeBytes:4096});
       case 'exportBackup':return JSON.stringify({ok:true,path:'/storage/emulated/0/Android/data/com.allenc.study/files/allen-backup.json'});
       case 'saveUpload':return JSON.stringify({ok:true,url:'/uploads/apk-test.mp3',size:16});

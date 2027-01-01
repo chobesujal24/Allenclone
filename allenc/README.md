@@ -225,3 +225,10 @@ Admin's **Ranking source & options** explains provenance and lets you import an 
 Phone + OTP, Form ID + password, and a verified manual-token fallback are available only in Admin. Credentials remain device-local, per Supabase account, and outside cloud payloads and backups (including Android's `client.` KV prefix). Passwords/OTPs are never persisted. Each import records endpoint HTTP status, rows received, and rows parsed. API-provided next-page URLs are followed within limits; undocumented endpoint names are not invented. Chapters import only when the subject matches. Edited lecture writes are protected at the backend as well as in the editor.
 
 **Live API limitation:** authentication and the entire private ALLEN API cannot be certified without a valid consenting account and real payloads. The unauthenticated tests endpoint returned HTTP 403 from CloudFront in this environment. See [API-COMPATIBILITY.md](API-COMPATIBILITY.md) and [VERIFICATION.md](VERIFICATION.md).
+
+## 1.7.11 · Allie tools and class times
+
+- **Tools.** With an OpenAI-compatible provider, Allie can check calculations and read the library, tests and schedule of the signed-in student. Turn this on or off, and set the reasoning effort, in **Admin → Allie AI**. What a tool returns is sent to the AI provider you chose, as part of the question.
+- **Class times.** The web server reads class times out in Indian time. Set `ALLENC_TIME_ZONE` (for example `Asia/Dubai`) if your classes follow another zone. The Android app uses the phone's own zone.
+- **Retired models.** Providers switch models off. If Allie reports an unknown model, choose a preset again and save.
+- **Checks that need a server.** `node tools/with-server.js verify-blueprint.js` starts a fresh one with a throwaway database and removes it afterwards.

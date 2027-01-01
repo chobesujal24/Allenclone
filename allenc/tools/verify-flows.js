@@ -150,6 +150,12 @@ async function run() {
     for(const h of ['study','subjects','subject/sub_physics','library','whats-new','notifications','noticeboard','personal-details','help-support','my-leaves','report-an-issue','order-details','settings','pyq','booster','your-tests','test-result/test_minor_nov30','break']) {
       await go(h);await snap(h.replace('/','-'),'.page-head,.subject-bar,.card-bar,.list-head,.res-bar,.study,.break-home');
     }
+    await go('order-details');assert.match(await page.locator('#view').innerText(),/Your batches[\s\S]*Valid till/);
+    await go('my-leaves');await page.fill('#leave-form [name=reason]','Fever');await tap('#leave-form button');await snap('leave-saved','.fact');
+    assert.match(await page.locator('#view').innerText(),/Leaves recorded\s*1[\s\S]*3 classes on this day/);await tap('[data-action=delete-leave]');
+    await go('help-support');assert.match(await page.locator('#view').innerText(),/Your Personal Mentor[\s\S]*Common questions/);
+    await go('report-an-issue');assert.match(await page.locator('#view').innerText(),/Sent with your report[\s\S]*App version/);
+    console.log('PASS: order, leave, help and report details');
     await go('profile');await page.locator('.app-version').scrollIntoViewIfNeeded();await snap('profile-bottom');
     await go('settings');await page.locator('[data-action=admin]').scrollIntoViewIfNeeded();
     await tap('[data-action=admin]');await snap('admin-login','#login-form');
