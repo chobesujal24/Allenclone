@@ -318,6 +318,11 @@ function allenResponseHeaders(headers) {
   return forwarded;
 }
 
+// Class times Allie reads out. Hosts usually run in UTC; the classes follow Indian time.
+const TIME_ZONE = (() => {
+  const zone = process.env.ALLENC_TIME_ZONE || 'Asia/Kolkata';
+  try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return zone; } catch { console.warn(`ALLENC_TIME_ZONE "${zone}" is not a time zone; using Asia/Kolkata.`); return 'Asia/Kolkata'; }
+})();
 const SOURCE_TYPES = new Set(['none', 'youtube', 'mp4', 'hls', 'link', 'pdf']);
 
 function recordLectureChange(db, id, body) {
@@ -966,10 +971,10 @@ async function dispatch(req, store) {
       if (allieLimited(owner)) return reject(429, 'You have asked a lot of doubts in the last hour. Please try again a little later.');
       const body = await req.read(6 * 1024 * 1024);
       const text = str(body.text, 1500);
+      if (allie.profane(text)) return reject(400, allie.COPY.profanity);
       const { image, imageData, error } = await doubtImage(body, cfg, store);
       if (error) return reject(...error);
       if (!text && !image) return reject(400, 'Explain your question clearly so we can give a better answer');
-      if (allie.profane(text)) return reject(400, allie.COPY.profanity);
       const subject = db.subjects.find((s) => s.id === body.subjectId && s.visible !== false);
       const student = studentFromReq(req, db);
       const stamp = store.now();
@@ -993,7 +998,6 @@ async function dispatch(req, store) {
     if (one[2] === 'messages') {
       const body = await req.read(6 * 1024 * 1024);
       const text = str(body.text, 1500);
-      if (!text) return reject(400, 'Type your message first.');
       if (doubt.status === 'replied') return reject(409, allie.COPY.followUpClosed);
       if (doubt.status === 'resolved' || doubt.status === 'closed') return reject(409, allie.COPY.replyNotAllowed);
       if ((doubt.followUps || 0) >= cfg.followUps) return reject(429, allie.COPY.followUpLimit);
@@ -1001,6 +1005,7 @@ async function dispatch(req, store) {
       if (doubt.status !== 'sent' && allieLimited(owner)) return reject(429, 'You have asked a lot of doubts in the last hour. Please try again a little later.');
       const { image, imageData, error } = await doubtImage(body, cfg, store);
       if (error) return reject(...error);
+      if (!text && !image) return reject(400, 'Type your message first.');
       doubt.messages.push(allie.message('student', text, image ? { image } : null));
       doubt.followUps = (doubt.followUps || 0) + 1;
       if (doubt.status !== 'sent') await allieAnswer(db, doubt, { imageData });
@@ -1092,7 +1097,9 @@ async function dispatch(req, store) {
       const question = str(body.question, 400) || 'In one sentence, what is Newton\u2019s second law?';
       if (cfg.provider === 'library') return reply(200, { ok: true, text: allie.libraryAnswer(question, publicContent(db)), model: 'library', ms: 0 });
       try {
-        const result = await allie.ask(cfg, [{ role: 'system', content: allie.systemPrompt(cfg, { appName: db.settings.appName }) }, { role: 'user', content: question }], { timeout: 40000 });
+        const pub = publicContent(db);
+        let ws = {}; try { ws = JSON.parse(pub.settings?.workspace || '{}'); } catch { ws = {}; }
+        const result = await allie.ask(cfg, [{ role: 'system', content: allie.systemPrompt(cfg, { appName: db.settings.appName, toolsEnabled: cfg.provider === 'custom' && cfg.enableTools !== false }) }, { role: 'user', content: question }], { timeout: 40000, mode: 'short', concise: true, toolContext: { content: pub, workspace: ws, timeZone: TIME_ZONE } });
         return reply(200, { ok: true, ...result });
       } catch (error) {
         return reply(200, { ok: false, error: error.message });
@@ -1620,24 +1627,22 @@ async function allieAnswer(db, doubt, opts) {
     return;
   }
   const hits = allie.libraryMatches(question, content, 3, doubt.subjectId);
+  const toolsEnabled = cfg.provider === 'custom' && cfg.enableTools !== false;
   const system = allie.systemPrompt(cfg, {
-    appName: db.settings.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise, guided: doubt.mode === 'guided',
+    appName: db.settings.appName, course: doubt.course, subject: doubt.subject, language: doubt.language, concise: doubt.concise, guided: doubt.mode === 'guided', toolsEnabled,
     library: hits.map((h) => `- ${h.title} (${[h.subject, h.chapter].filter(Boolean).join(', ')})`).join('\n'),
   });
   const messages = [{ role: 'system', content: system }, ...allie.history(doubt)];
-  let withImage = messages;
-  if (opts.imageData && cfg.provider === 'custom') {
-    const last = messages[messages.length - 1];
-    withImage = [...messages.slice(0, -1), { role: 'user', content: [{ type: 'text', text: last.content }, { type: 'image_url', image_url: { url: opts.imageData } }] }];
-  }
+  let ws = {};
+  try { ws = JSON.parse(content.settings?.workspace || '{}'); } catch { ws = {}; }
   try {
-    let result;
-    try {
-      result = await allie.ask(cfg, withImage, { timeout: cfg.timeout * 1000 });
-    } catch (error) {
-      if (withImage === messages || !(error.providerStatus >= 400 && error.providerStatus < 500)) throw error;
-      result = await allie.ask(cfg, messages, { timeout: cfg.timeout * 1000 });
-    }
+    const result = await allie.ask(cfg, messages, {
+      timeout: cfg.timeout * 1000,
+      mode: doubt.mode,
+      concise: doubt.concise,
+      imageData: opts.imageData || '',
+      toolContext: { content, workspace: ws, timeZone: TIME_ZONE },
+    });
     doubt.messages.push(allie.message('allie', result.text, { model: result.model }));
     doubt.status = 'answered';
     delete doubt.lastError;

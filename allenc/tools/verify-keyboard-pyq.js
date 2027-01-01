@@ -39,7 +39,9 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2
   const enter = async () => { await s.goto(BASE + '/'); await s.waitForSelector('.qa-grid,.gate form'); if (await s.$('.gate form')) { await s.fill('[name=name]', 'Verify Student'); if (await s.$('[name=code]')) await s.fill('[name=code]', process.env.STUDENT_CODE || 'ALNC-2026'); await s.click('.gate button[type=submit]'); await s.waitForSelector('.qa-grid'); } await s.waitForTimeout(500); };
   const theme = async want => { await go('#/profile'); if (await s.evaluate(() => document.documentElement.dataset.theme) !== want) { await s.locator('[data-action=theme]').first().click(); await s.waitForTimeout(300); } return s.evaluate(() => document.documentElement.dataset.theme); };
   const bar = () => s.evaluate(() => { const n = document.querySelector('.nav'); if (!n) return { there: false }; const r = n.querySelector('.nav-pill').getBoundingClientRect(); return { there: true, shown: getComputedStyle(n).display !== 'none' && r.height > 0, bottom: Math.round(r.bottom), flag: document.documentElement.hasAttribute('data-keyboard'), vh: innerHeight }; });
-  const keyboard = async open => { await s.setViewportSize({ width: W, height: open ? H - KEYBOARD : H }); await s.waitForTimeout(250); };
+  // The bar slides in when it returns: measure where it rests, not a frame on the way.
+  const settled = () => s.evaluate(() => { const n = document.querySelector('.nav'); return n ? Promise.race([Promise.allSettled(n.getAnimations().map(x => x.finished)), new Promise(r => setTimeout(r, 1000))]).then(() => true) : true; });
+  const keyboard = async open => { await s.setViewportSize({ width: W, height: open ? H - KEYBOARD : H }); await s.waitForTimeout(250); await settled(); };
   const atBottom = b => b.shown && !b.flag && b.bottom <= H && b.bottom > H - 60;
 
   await enter();

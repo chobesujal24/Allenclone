@@ -84,6 +84,7 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   check('ordinary manual save still changes a protected row', C.merge(backend, { testsCatalog: [manual2] }).testsCatalog[0].score === 95);
 
   const seen = [];
+  const pastIso = new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10);
   const upstream = http.createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : {};
@@ -96,8 +97,10 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
     if (req.url === '/needs-refresh') return send(req.headers['x-access-token'] === 'token-2' ? 200 : 401, { data: [] });
     if (req.headers['x-access-token'] === 'bad') return send(401, { message: 'Bad token' });
     if (req.url === '/api/v1/user/profile') return send(200, { data: { id: 'u1', first_name: 'Student' } });
+    if (req.url === '/api/v1/tests/T-5/result-insights?attempt=0') return send(200, { data: [] });
     if (req.url.startsWith('/api/v1/tests/student-tests:byCompletionStatus')) return req.url.includes('status=all') ? send(200, { data: { tests: [
       { testId: 'T-1', title: 'Edited Test', date: '2027-01-01', marks: 50, maxMarks: 100, status: 'completed', rank: 4, totalStudents: 6, percentile: 50, scoreDistribution: distribution },
+      { testId: 'T-5', title: 'Marks In The List Only', date: pastIso, marks: 41, maxMarks: 300, mode: 'Offline', status: 'completed', rank: 3, totalStudents: 6, percentile: 20, scoreDistribution: { ...distribution, testId: 'T-5' } },
       { testId: 'T-2', title: 'New Test', date: '2027-02-01', marks: 70, maxMarks: 100, status: 'completed', rank: 2, totalStudents: 6, percentile: 83.3 },
     ] } }) : send(400, { message: 'bad request' });
     if (req.url === '/api/v1/pages/getPage' && req.method === 'POST') return send(200, {
@@ -215,6 +218,8 @@ const distribution = { testId: 'T-1', label: 'Test Rank', total: 6, complete: tr
   const imported = await sync.run({ tests: true, schedule: true, chapters: true, notices: true });
   check('sync preserves every field of the edited test', Account.same(beforeProtected, doc.testsCatalog.find(t => t.id === 'local1')));
   check('sync still inserts new tests and official ranks', doc.testsCatalog.some(t => t.sourceId === 'T-2' && t.ranks[0].rank === 2));
+  const t5 = doc.testsCatalog.find(t => t.sourceId === 'T-5');
+  check('an empty result-insights reply never removes marks, rank, cohort or published state', seen.some(c => c.path === '/api/v1/tests/T-5/result-insights?attempt=0') && t5?.score === 41 && t5.resultsOut === true && t5.ranks[0].rank === 3 && t5.rankStatus === 'published' && t5.mode === 'Offline' && doc.allenEvidence['T-5']?.length === 1, t5);
   check('new cohort evidence is stored separately from protected edits', doc.allenEvidence['T-1'][0].complete);
   check('schedule subject mapping is explicit', library.lectures[0]?.subjectId === 'physics');
   check('chapters are really imported, not just inspected', library.chapters[0]?.title === 'Kinematics');

@@ -92,10 +92,21 @@
     const wrong=mistakes();
     return questions().filter(q=>kind==='improvement'?wrong.includes(q.id):kind==='pyq'?q.exam:true);
   }
+  /* Label and value rows inside a panel. Rows without a value are left out, never filled in. */
+  const facts=rows=>rows.filter(([,v])=>v!==undefined && v!==null && v!=='').map(([k,v])=>`<div class="list-line fact"><small>${esc(k)}</small><span>${esc(v)}</span></div>`).join('');
+  const count=(n,one)=>`${n} ${one}${n===1?'':one.endsWith('s')?'es':'s'}`;
+  const longDay=value=>{const d=new Date(`${value}T12:00:00`);return Number.isFinite(d.getTime())?d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}):String(value||'');};
+  function noMistakes() {
+    const done=stats(), right=done.filter(a=>a.ok).length, fixed=new Set(done.filter(a=>!a.ok).map(a=>a.id)).size;
+    return page(title('improvement'),`${empty('No missed questions to review. Incorrect answers will appear here.','Custom Practice','#/practice')}
+      ${done.length?`<div class="panel"><h2>Your practice so far</h2><div>${facts([['Questions answered',done.length],['Answered correctly',`${right} (${Math.round(right/done.length*100)}%)`],['Mistakes resolved',fixed||''],['This week',`${weekly()} / ${state.ui.goal}`]])}</div></div>`:''}
+      <div class="panel"><h2>How it works</h2><p>1. A question you miss in practice, a test or flashcards is added here.\n2. Try it again whenever you like.\n3. Answer it correctly once and it leaves the list.</p></div>`);
+  }
   function practice(kind) {
     const bank=choices(kind), week=weekly();
+    if (!bank.length && kind==='improvement') return noMistakes();
     if (!bank.length) {
-      const message=kind==='improvement'?'No missed questions to review. Incorrect answers will appear here.':kind==='pyq'?'No previous-year questions have been added to this course.':'No questions available for this course yet.';
+      const message=kind==='pyq'?'No previous-year questions have been added to this course.':'No questions available for this course yet.';
       return page(title(kind),empty(message,kind==='practice'?'My library':'Custom Practice',kind==='practice'?'#/library':'#/practice'));
     }
     const goal=state.ui.goal;
@@ -219,8 +230,8 @@
       const body=String(new FormData(report).get('description')).trim();
       if (!body) return;
       store('reports',[{body,when:dayKey(new Date())},...load('reports',[])].slice(0,20));
-      if (supportEmail()) location.href=mail('Study app issue',body);
-      else share('Report an issue',body);
+      if (supportEmail()) location.href=mail('Study app issue',withFacts(body));
+      else share('Report an issue',withFacts(body));
       app.render();
     };
   }
@@ -231,22 +242,39 @@
     const rows=[['Name',p.name],['Phone',p.phone],['Email',p.email],['Course',p.batch],['Mode',course().mode]];
     return page('Personal details',`<div class="panel">${rows.filter(([,v])=>v).map(([k,v])=>`<div class="list-line"><small>${k}</small><span>${esc(v)}</span></div>`).join('')}</div><button class="secondary" data-action="change-course">Change course</button>`,'#/profile');
   }
+  // What was planned on a day, so a leave record says what there is to catch up on.
+  const classesOn=value=>{const d=new Date(`${value}T12:00:00`);return Number.isFinite(d.getTime())?app.scheduled(d):[];};
   function leaves() {
+    const list=load('leaves',[]), month=dayKey(new Date()).slice(0,7);
     return page('My leaves',`<form class="panel" id="leave-form"><h2>Record a leave</h2><p>${esc(state.ui.leaveNote || 'Keep a personal record on this device. Contact your mentor for approval.')}</p>
       <label>Date<input name="date" type="date" value="${dayKey(new Date())}" required></label>
       <label>Reason<input name="reason" maxlength="160" required></label><button type="submit" class="primary">Save leave</button></form>
-      ${load('leaves',[]).map((l,i)=>`<div class="panel"><div class="list-line"><b>${esc(l.date)}</b><button data-action="delete-leave" data-index="${i}">Remove</button></div><p>${esc(l.reason)}</p>${supportEmail()?`<a class="text-button" href="${esc(mail('Leave request',l.date+' · '+l.reason))}">Email mentor</a>`:''}</div>`).join('')}`,'#/profile');
+      ${list.length?`<div class="panel"><h2>Summary</h2><div>${facts([['Leaves recorded',list.length],['This month',list.filter(l=>String(l.date).startsWith(month)).length]])}</div></div>`:''}
+      ${list.map((l,i)=>{const missed=classesOn(l.date);return `<div class="panel"><div class="list-line"><b>${esc(longDay(l.date))}</b><button data-action="delete-leave" data-index="${i}">Remove</button></div><p>${esc(l.reason)}</p>${missed.length?`<small>${count(missed.length,'class')} on this day: ${esc([...new Set(missed.map(subjectName))].join(', '))}</small><button class="text-button" data-go="#/planner?date=${esc(l.date)}">Open this day</button>`:''}${supportEmail()?`<a class="text-button" href="${esc(mail('Leave request',l.date+' · '+l.reason))}">Email mentor</a>`:''}</div>`;}).join('')}`,'#/profile');
   }
   function help() {
-    const faqs = state.ui.faqs || [];
+    const faqs = state.ui.faqs || [], w = state.ui.wellbeing || {}, phone = String(w.mentorPhone || '').replace(/[^+\d]/g,'');
     return page('Help & Support',`<div class="panel"><p>${esc(state.content.settings.support || 'Contact your mentor for course support.')}</p>
       ${supportEmail()?`<a class="text-button" href="${esc(mail('Study help',''))}">${esc(supportEmail())}</a>`:''}</div>
+      ${w.mentorName?`<div class="panel"><small>${esc(w.mentorRole || 'Your mentor')}</small><h2>${esc(w.mentorName)}</h2>${w.mentorNote?`<p>${esc(w.mentorNote)}</p>`:''}${phone?`<a class="text-button" href="tel:${esc(phone)}">Call ${esc(w.mentorName)}</a>`:''}</div>`:''}
+      ${faqs.length?'<h2>Common questions</h2>':''}
       ${faqs.map(f=>`<details class="panel"><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
-      ${button('Report an issue','#/report-an-issue',false)}`,'#/profile');
+      ${button('Ask Allie a doubt','#/doubts')}${button('Report an issue','#/report-an-issue',false)}`,'#/profile');
   }
+  function orders() {
+    const batches=state.ui.personalDetails?.batches || [], names=subjects().map(s=>s.name).join(', ');
+    return page('Order details',`<div class="panel"><small>${esc(state.ui.enrolledBadge || 'ENROLLED STUDENT')}</small><h2>${esc(profile().batch)}</h2><p>${esc(course().mode)}</p><p>${esc(state.ui.order || 'There are no orders on file for this course.')}</p>${names?`<div>${facts([['Subjects',names]])}</div>`:''}</div>
+      ${batches.length?'<h2>Your batches</h2>':''}
+      ${batches.map(b=>`<div class="panel"><small>${esc(b.tag)}</small><h2>${esc(b.program)}</h2><div>${facts([['Batch name',b.batchName],['Batch timing',b.timing],['Valid till',b.validTill],['Form ID',b.formId]])}</div></div>`).join('')}
+      ${button('Personal details','#/personal-details',false)}${button('Help & Support','#/help-support',false)}`,'#/profile');
+  }
+  /* Facts a mentor needs to look into a problem. The screen lists them before anything is shared. */
+  const reportFacts=()=>[['App version',state.ui.appVersion],['Course',profile().batch],['Device',/Android [\d.]+|iPhone OS [\d_]+|Windows|Mac OS X|Linux/.exec(navigator.userAgent)?.[0].replace(/_/g,'.')],['Screen',`${window.innerWidth} × ${window.innerHeight}, ${state.theme} theme`]];
+  const withFacts=body=>`${body}\n\n${reportFacts().filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`).join('\n')}`;
   function report() {
     return page('Report an issue',`<form class="panel" id="report-form"><label>What went wrong?<textarea name="description" rows="5" maxlength="1200" required></textarea></label>
       <p>Save a copy here and ${supportEmail()?'open your email app to contact support':'share the report with your mentor'}.</p><button class="primary">Save &amp; ${supportEmail()?'email':'share'}</button></form>
+      <div class="panel"><h2>Sent with your report</h2><div>${facts(reportFacts())}</div><p>Nothing else is added. Your answers, doubts and files are never included.</p></div>
       ${load('reports',[]).map((r,i)=>`<div class="panel"><small>${esc(r.when)} · Saved report</small><p>${esc(r.body)}</p><button class="text-button" data-action="share-report" data-index="${i}">Share</button></div>`).join('')}`,'#/profile');
   }
   async function share(title,text) {
@@ -272,7 +300,7 @@
       case 'noticeboard':return announcements('Noticeboard');
       case 'personal-details':return personal();
       case 'my-leaves':return leaves();
-      case 'order-details':return page('Order details',`<div class="panel"><small>${esc(state.ui.enrolledBadge || 'ENROLLED STUDENT')}</small><h2>${esc(profile().batch)}</h2><p>${esc(course().mode)}</p><p>${esc(state.ui.order || 'There are no orders on file for this course.')}</p></div>${button('Help & Support','#/help-support',false)}`,'#/profile');
+      case 'order-details':return orders();
       case 'report-an-issue':return report();
       case 'help-support':return help();
       default:return page('Page unavailable',button('Return home','#/home'));
@@ -296,7 +324,7 @@
       case 'duration':case 'restart':case 'run-timer':timerAction(action,btn);break;
       case 'focus':if (state.ui.focusUrl) {if(!app.external(state.ui.focusUrl)) window.open(state.ui.focusUrl,'_blank','noopener');} else app.go('#/focus');break;
       case 'delete-leave':store('leaves',load('leaves',[]).filter((_,i)=>i!==Number(btn.dataset.index)));app.render();break;
-      case 'share-report':return share('Report an issue',load('reports',[])[Number(btn.dataset.index)].body);
+      case 'share-report':return share('Report an issue',withFacts(load('reports',[])[Number(btn.dataset.index)].body));
       case 'refer':return share('Refer a Friend',state.ui.referMessage || `Join my ${course().exam} course on ${state.content.settings.appName}. ${!app.native?location.origin+'/':state.session?.account?'Ask me for the app, then create your own account.':'Ask your mentor for the app and access code.'}`);
     }
   }

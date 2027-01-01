@@ -328,7 +328,7 @@
   async function sendReply(text) {
     const d = current;
     if (!d) return;
-    if (!text.trim()) return toast('Type your message first.');
+    if (!text.trim() && !draft.image) return toast('Type your message first.');
     if (view.querySelector('#convo-pending')?.children.length) return;
     const image = draft.image, typed = draft.text;
     const box = view.querySelector('#convo-pending'), form = view.querySelector('#reply-form'), field = form?.querySelector('textarea');

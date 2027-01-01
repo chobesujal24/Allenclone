@@ -11,7 +11,7 @@ This repository uses a **single-codebase Web/PWA + zero-dependency Android WebVi
 * **Web / PWA (`allenc/server.js` + `allenc/public/`):** Standalone Node 22+ server with built-in SQLite (`node:sqlite`, zero runtime npm dependencies) serving both the student app (`/`) and the Admin Panel (`/admin` and `/admin.html`).
 * **Android APK (`allenc/android/`):** Pure Java Android `WebView` + local loopback server (`LocalServer.java`) + on-device SQLite (`Db.java`) + native file/permission bridge (`Bridge.java`, `MainActivity.java`).
   * `allenc/android/app/build.gradle` automatically copies `allenc/public/` → `assets/www` and `allenc/lib/schema.sql` → `assets/schema.sql` via the `syncWebApp` task.
-  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.7.6"`, `versionCode 15`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
+  * Package ID: `com.allenc.study` (or `com.allenc.study.preview` with `-PsideBySide=true`), `versionName "1.7.11"`, `versionCode 20`, `compileSdk 34`, `minSdk 23`, `targetSdk 34`.
   * **Zero third-party Gradle dependencies** — compiles fast on GitHub Actions via `.github/workflows/build-apk.yml` into `ALLEN-1.7-debug.apk` and `ALLEN-1.7-preview.apk`.
 * **Accounts and cloud sync (Supabase):** everyone signs in and owns one private library. SQLite stays the instant, offline copy on each device; `public/js/cloud.js` syncs it with Supabase using plain `fetch` (Auth, PostgREST, Storage) and the publishable key only. `supabase/schema.sql` holds the tables, Row Level Security and the private bucket. With an empty `public/js/supabase-config.js` (or `SUPABASE_URL=`) the app runs on its local library, exactly as in 1.5. Setup steps: `allenc/README.md` → *Supabase Setup Guide*.
 * **Sandbox preview (not deployed, never committed):** A Next.js host in `src/` starts `allenc/server.js` from `src/instrumentation.ts` and passes every route except `/api/health` to it through a fallback rewrite, so the preview is the real Node app (runtime data in the OS temp folder). Production remains `allenc/server.js` and the Java Android shell.
@@ -52,7 +52,7 @@ Allenclone/
     │       ├── ui/                    # 23 core nav/UI SVGs
     │       └── lessons/               # 5 sample lesson files (units.mp4/pdf/png, functions.mp4, backbonding.mp4)
     ├── tests/                         # native-backend.js, native-ui.js, native-admin.js, partial-put.js, owner-tools.js, cloud-sync.js (with phone.js, mock-supabase.js)
-    └── tools/                         # verify-cloud.js, verify-flows.js, verify-apk.js, verify-admin.js, verify-blueprint.js, verify-keyboard-pyq.js, capture-screens.js
+    └── tools/                         # verify-cloud.js, verify-flows.js, verify-apk.js, verify-admin.js, verify-blueprint.js, verify-keyboard-pyq.js, verify-result-flow.js, verify-v176-ui.js, with-server.js (starts a server for a check), capture-screens.js
 ```
 
 ---
@@ -149,6 +149,27 @@ Allenclone/
 
 ---
 
+### v1.7.7 – v1.7.9 — Live SDUI shapes (versionCode 16–18, DONE)
+* **1.7.7:** SDUI text objects are unwrapped, containers always descend, pagination is also read from the active tab, and the inspector starts with `_widgets_summary`.
+* **1.7.8:** live `SCHEDULE_TAB` cards (`sub_text`, `meeting_id`, `topic`) and numeric day pills in `SCHEDULE_CALENDAR` resolve to real dates across month and year ends. `/calendar` is part of the schedule sync.
+* **1.7.9:** full `result-insights` (marks, subjects, question report, chapters, syllabus), `is_missed_test` wins over `CUMULATED`, and ALLEN may only refresh a lecture it created itself. CI commits APKs on `main` only. `setChromeState` updates the Android theme, surface and status-bar tint atomically.
+
+### v1.7.10 — Allie tools, reasoning and photos (versionCode 19, shipped inside 1.7.11)
+* With an OpenAI-compatible provider, Allie can call four local tools (`allie-core.js`): `calculate_math` (own parser, no `eval`), `search_library`, `get_my_tests`, `get_my_schedule`. Switch and reasoning effort: **Admin → Allie AI**. The free and offline modes do not use tools.
+* Photos are sent to vision models on the phone as well, and a follow-up may be a photo without text.
+
+### v1.7.11 — Audit of 1.7.10 and richer utility screens (versionCode 20, DONE)
+* **Calculator:** constants below 1e-13 (h, qe, photon energies) came out as 0; `tan 90°` gave 1.6e16; `C` was read as the speed of light; `rad()` converted the wrong way for most models and is now refused (`radians()`, `degrees()`, `sind()`). Noise is judged relative to the numbers, never by a fixed limit. Uncertain integrals say so.
+* **Provider calls:** only what a provider objected to is dropped, and the photo last; GPT-OSS no longer gets `reasoning_format` (its effort setting was silently lost); tool results survive when tools fail half-way; `max_completion_tokens` models work; cut-off `<think>` text is never shown; a model without vision is told not to guess the photo.
+* **Student data:** the newest tests come first, an unpublished rank is not "rank 0", long results lose whole rows instead of being cut mid-JSON, and mistakes are read from the current student's own list only. On the web server they are left out because it does not hold them. Class times use `ALLENC_TIME_ZONE` (default `Asia/Kolkata`) instead of the server's zone.
+* **Presets:** Llama 3.1 8B (Groq), Gemini 2.0 Flash and Llama 3.3 `:free` (OpenRouter) have been retired by their providers. Replaced by GPT-OSS 20B, Gemini 3.6 Flash and Gemma 4 31B. Models saved earlier are not changed: pick a preset again if Allie reports an unknown model.
+* **ALLEN sync:** an empty or partial `result-insights` reply could wipe marks, rank evidence and the published state the test list had already given (1.7.9). `enrich()` in `allen-sync.js` only ever adds. Affected tests repair themselves on the next import.
+* **Screens:** Order details (batches, subjects), My leaves (summary, classes on that day), Help & Support (mentor, more questions), Report an issue (shows exactly what is sent) and the empty Improvement Book (practice so far). They use saved data and existing components only; the reference-matched screens were not touched.
+* **Zip:** its `package-lock.json` said 1.7.0 and was not used. All archives are out of git again.
+* **Not verified:** a live ALLEN account, a paid AI key and a physical phone. Those paths are covered by mocks, and the packaged APK UI by Chromium.
+
+---
+
 ## 4. Strict Guardrails for AI Agents (Do Not Break)
 
 1. **Do NOT treat archived blueprint prompts as open TODOs:** Both `allenclone_1to1_blueprint` (v1.4) and `allenclone_v15_animations_and_missed_screens` (v1.5) are complete.
@@ -161,6 +182,7 @@ Allenclone/
 8. **PYQ zone shows papers, not a quiz.** Never seed or label a question with an exam and year unless it is from that paper. Only add default `pyqFiles` addresses from official sources, and only after fetching each one and confirming it is the PDF or page it claims to be.
 9. **Keep accounts apart.** Never let a clean account fall back to `catalog.defaults`: use `catalog.adopt()` / `merge()` and the `blank` mark. Never add a policy with `USING (true)`, and never put an `sb_secret_…` or `service_role` key in any file. A new `/api/cloud/*` route must be added to both `server.js` and `native.js`.
 10. **Local first.** Every write goes to SQLite first and must work without a network. Never let a screen wait for Supabase.
+11. **Never add a ready-to-build zip to the repo.** Commit the files. If you must build one, take `package-lock.json` from the repo and keep its version equal to `package.json`.
 
 ---
 
@@ -182,6 +204,9 @@ node tools/verify-allen-ui.js  # v1.7 login flow, clean student UI, Admin ALLEN 
 node tools/verify-result-flow.js  # ALLEN connect, edit lock, Supabase session restore, compact cards, Home Schedule, Allie paint
 node tools/verify-flows.js        # access-code library, playback, offline notes, admin, six widths
 node tools/verify-admin.js        # owner panel edits reach students (starts its own server.js)
+node tools/verify-v176-ui.js      # Allie paint, schedule pills, clean student screens
+node tools/with-server.js verify-blueprint.js      # checks that need a fresh server.js
+node tools/with-server.js verify-keyboard-pyq.js
 node tools/verify-apk.js android/app/build/outputs/apk/debug/app-debug.apk  # packaged APK UI + SQL
 
 # Build Android APKs (JDK 17 + Gradle 8.7 + Android SDK 34)

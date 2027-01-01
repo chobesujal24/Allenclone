@@ -81,3 +81,19 @@ Environment: Node 22.23, Chromium 161 (Playwright), OpenJDK 17, Gradle 8.7, Andr
 | `tools/verify-apk.js` on both APKs | screens, permission bridge and both admin routes pass |
 
 `tests/phone.js` is the phone factory used by `cloud-sync.js` and has no checks of its own. The 53 binary assets (34 art, 4 fonts, 5 icon PNGs, 5 lesson files, 5 launcher PNGs) and the adaptive icon XMLs are byte-identical to `main`; the three lesson MP4s are H.264 (`avc1`).
+
+## v1.7.11 run (1 Jan 2027)
+
+Environment: Node 22.23, Chromium 161 (Playwright), OpenJDK 17, Gradle 8.7, Android SDK 34.
+
+| Check | Result |
+|---|---|
+| `npm test` | 117 + 245 + 110 + 58 passed, 0 failed |
+| `cloud-sync`, `owner-tools`, `partial-put`, `phone` | 102, 43, 30 and 7 passed |
+| `verify-result-flow`, `verify-cloud`, `verify-whats-new`, `verify-admin`, `verify-v176-ui` | 68, 105, 82, 32 and 34 passed |
+| `verify-flows` | all 8 stages |
+| `with-server.js verify-blueprint.js`, `verify-keyboard-pyq.js` | 48 and 45 passed |
+| Both debug APKs | versionCode 20, 1.7.11 and 1.7.11-preview; `verify-apk.js` passes on both |
+| 34 screens, dark and light | no page errors, overflow, broken images or `undefined` text |
+
+On the unmodified 1.7.10 zip, `verify-result-flow` crashed (marks wiped by an empty `result-insights` reply) and the new Allie and sync tests fail. `verify-keyboard-pyq` sometimes failed by 1 px because it measured the bar during its animation; it now waits for the animation.

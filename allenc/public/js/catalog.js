@@ -30,6 +30,9 @@
   const defaultFaqs = [
     { q: 'Where are my classes?', a: 'Tap the calendar beside Schedule, then select a day or use the arrows to move between weeks.' },
     { q: 'How do I save a note?', a: 'Open Revision Notes, tap Save note and find it in Downloads. Linked videos and remote PDFs still require a connection.' },
+    { q: 'How do I ask a doubt?', a: 'Tap Allie in the middle of the bottom bar, then type, scan or speak your question. If the answer does not help, send the doubt to your teacher from the same chat.' },
+    { q: 'What works without internet?', a: 'Saved notes, practice, flashcards, your schedule and your results stay on this device. Allie, linked videos and remote PDFs need a connection.' },
+    { q: 'Why does a rank say it is being calculated?', a: 'Marks can come out before ranks. The rank appears on the same result screen once it has been published.' },
     { q: 'Why is a recording missing?', a: 'Offline classes show the recording only after it is attached to the class by the course owner.' },
   ];
 

@@ -3,12 +3,21 @@
  * doubt inbox and student ratings. Uses the panel's own api/toast/esc. */
 (function () {
   const PRESETS = [
-    ['', 'Choose a preset…', '', ''],
-    ['openai', 'OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'],
-    ['groq', 'Groq (free tier)', 'https://api.groq.com/openai/v1', 'llama-3.1-8b-instant'],
-    ['openrouter', 'OpenRouter (free models)', 'https://openrouter.ai/api/v1', 'meta-llama/llama-3.3-70b-instruct:free'],
-    ['gemini', 'Google Gemini (free tier)', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.0-flash'],
-    ['ollama', 'Ollama on this computer', 'http://localhost:11434/v1', 'llama3.1'],
+    ['', 'Choose a preset…', '', '', null],
+    ['groq-qwen', 'Groq · Qwen 3.8 27B (vision + reasoning, fast)', 'https://api.groq.com/openai/v1', 'qwen/qwen3.8-27b', { maxTokens: 3500, temperature: 0.7, reasoningEffort: 'auto', enableTools: true }],
+    ['groq-oss', 'Groq · GPT-OSS 120B (reasoning)', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-120b', { maxTokens: 3500, temperature: 0.7, reasoningEffort: 'auto', enableTools: true }],
+    ['groq', 'Groq · GPT-OSS 20B (fastest, no vision)', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-20b', { maxTokens: 3500, temperature: 0.7, reasoningEffort: 'auto', enableTools: true }],
+    ['openai', 'OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini', null],
+    ['openrouter', 'OpenRouter · Gemma 4 31B (free, vision)', 'https://openrouter.ai/api/v1', 'google/gemma-4-31b-it:free', null],
+    ['gemini', 'Google Gemini 3.6 Flash (vision)', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-3.6-flash', null],
+    ['ollama', 'Ollama on this computer', 'http://localhost:11434/v1', 'llama3.1', null],
+  ];
+  const EFFORTS = [
+    ['auto', 'Auto (Short → low, Detailed/Guided → medium)'],
+    ['none', 'Off (none — fastest dialogue)'],
+    ['low', 'Low reasoning'],
+    ['medium', 'Medium reasoning (recommended)'],
+    ['high', 'High reasoning (hardest PCM problems)'],
   ];
   const STATUS = { thinking: 'Submitted', answered: 'Answered by Allie', sent: 'Waiting for teacher', replied: 'Teacher replied', resolved: 'Resolved', closed: 'Closed' };
   const local = { config: null, providers: {}, doubts: [], feedback: [], requests: [], filter: 'sent', open: '', modules: [], modDirty: false };
@@ -56,6 +65,10 @@
             <div class="field"><label for="allie-key">API key</label><input class="input mono" id="allie-key" type="password" autocomplete="off" placeholder="${c.hasKey ? `Saved ${esc(c.keyHint)} · leave blank to keep` : 'sk-…'}" maxlength="400"/>
               <span class="hint">Stored only in this installation’s database. It is never sent to students or included in backups.</span>
               ${c.hasKey ? '<label class="check-option" style="margin-top:8px"><input type="checkbox" id="allie-clear"/> Remove the saved key</label>' : ''}</div>
+            <div class="field-row">
+              <div class="field"><label for="allie-reasoning">Reasoning effort (Groq Qwen / GPT-OSS · GPT-OSS uses Low instead of Off)</label><select class="select" id="allie-reasoning">${EFFORTS.map(([v, l]) => `<option value="${v}" ${(c.reasoningEffort || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+              <div class="field" style="justify-content:flex-end"><label class="check-option"><input type="checkbox" id="allie-tools" ${c.enableTools !== false ? 'checked' : ''}/> Enable Allie tools (math/physics calculator, library, tests &amp; schedule)</label></div>
+            </div>
           </div>
           <div id="free-fields" ${c.provider === 'free' ? '' : 'hidden'} class="field"><label for="allie-free-model">Free model (optional)</label><input class="input mono" id="allie-free-model" value="${esc(c.provider === 'free' ? c.model : '')}" placeholder="openai" maxlength="120"/></div>
           <div class="field-row-3">
@@ -173,7 +186,12 @@
         moduleTip: q('#allie-tip').checked, moduleTipTitle: q('#allie-tip-title').value, moduleTipText: q('#allie-tip-text').value,
         moduleSearch: q('#allie-modules').checked, morph: q('#allie-morph').checked,
       };
-      if (provider === 'custom') { body.baseUrl = q('#allie-url').value.trim(); body.model = q('#allie-model').value.trim(); body.apiKey = q('#allie-key').value.trim(); body.clearKey = !!q('#allie-clear')?.checked; }
+      if (provider === 'custom') {
+        body.baseUrl = q('#allie-url').value.trim(); body.model = q('#allie-model').value.trim();
+        body.apiKey = q('#allie-key').value.trim(); body.clearKey = !!q('#allie-clear')?.checked;
+        body.reasoningEffort = q('#allie-reasoning')?.value || 'auto';
+        body.enableTools = q('#allie-tools') ? q('#allie-tools').checked : true;
+      }
       if (provider === 'free') body.model = q('#allie-free-model').value.trim();
       return body;
     }
@@ -186,9 +204,17 @@
           content.querySelector('#free-fields').hidden = e.target.value !== 'free';
         }
         if (e.target.id === 'allie-preset' && e.target.value) {
-          const opt = e.target.selectedOptions[0];
-          content.querySelector('#allie-url').value = opt.dataset.url;
-          content.querySelector('#allie-model').value = opt.dataset.model;
+          const preset = PRESETS.find(p => p[0] === e.target.value);
+          if (preset) {
+            content.querySelector('#allie-url').value = preset[2];
+            content.querySelector('#allie-model').value = preset[3];
+            if (preset[4]) {
+              if (preset[4].maxTokens) content.querySelector('#allie-tokens').value = preset[4].maxTokens;
+              if (preset[4].temperature !== undefined) content.querySelector('#allie-temp').value = preset[4].temperature;
+              if (preset[4].reasoningEffort && content.querySelector('#allie-reasoning')) content.querySelector('#allie-reasoning').value = preset[4].reasoningEffort;
+              if (preset[4].enableTools !== undefined && content.querySelector('#allie-tools')) content.querySelector('#allie-tools').checked = preset[4].enableTools;
+            }
+          }
         }
       });
       content.querySelector('#allie-enabled').addEventListener('change', async e => {

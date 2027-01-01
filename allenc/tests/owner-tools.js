@@ -51,6 +51,123 @@ module.exports = async function runOwnerTools(check) {
   const denied = await allie.listModels(own, { fetch: fake({ error: { message: 'bad key' } }, false) }).catch((e) => e.message);
   check('a rejected key is explained', /401.*bad key/.test(denied), denied);
 
+  /* ---- Allie v1.7.10: pure-JS math engine, Groq Qwen reasoning controls, 4 local tools & Vision */
+  check('calculate_math evaluates trig degrees, physics constants, nCr, factorial & rejects unsafe code',
+    allie.evaluateMath('nCr(6, 2) + sind(30) * 10') === 20
+    && allie.evaluateMath('5!') === 120
+    && Math.abs(allie.evaluateMath('0.5 * g * 4^2') - 78.4) < 1e-9
+    && (() => { try { allie.evaluateMath('process.exit(1)'); return false; } catch { return true; } })());
+  const quadR = allie.solveQuadratic(1, -5, 6), quadC = allie.solveQuadratic(1, 0, 4);
+  check('quadratic solver & Simpson definite integral work accurately',
+    quadR.roots[0] === 3 && quadR.roots[1] === 2 && quadC.nature === 'complex_conjugate'
+    && Math.abs(allie.integrateSimpson('x^2', 0, 3) - 9) < 1e-6);
+
+  /* ---- v1.7.11: the faults found while auditing 1.7.10 */
+  const fails = (fn) => { try { fn(); return false; } catch { return true; } };
+  const near = (a, b) => Math.abs(a / b - 1) < 1e-9;
+  check('tiny physics constants are never rounded to zero', near(allie.evaluateMath('h'), 6.62607015e-34) && near(allie.evaluateMath('h*c/(500e-9)'), 3.972891714298e-19) && near(allie.evaluateMath('qe'), 1.602176634e-19));
+  check('floating-point noise is still cleaned', allie.evaluateMath('sin(pi)') === 0 && allie.evaluateMath('cosd(90)') === 0 && allie.evaluateMath('0.1+0.2-0.3') === 0 && allie.evaluateMath('sin(radians(30))') === 0.5);
+  check('ambiguous or undefined input is refused, not answered wrongly', ['tand(90)', 'tan(pi/2)', 'rad(30)', 'C*2', 'H', 'constructor(5)', 'toString(2)'].every((e) => fails(() => allie.evaluateMath(e))) && allie.evaluateMath('NCR(5,2)') === 10);
+  const tinyRoots = allie.solveQuadratic(1, -3e-10, 2e-20).roots, wideRoots = allie.solveQuadratic(1, 1e9, 1).roots;
+  check('quadratic roots stay exact for very small and very uneven coefficients', near(tinyRoots[0], 2e-10) && near(tinyRoots[1], 1e-10) && near(wideRoots[0], -1e-9) && near(wideRoots[1], -1e9), [tinyRoots, wideRoots]);
+  const tool = (name, args, ctx) => allie.runLocalTool(name, args, ctx);
+  check('integral bounds accept pi, and an uncertain estimate says so', Math.abs(tool('calculate_math', { integrate: { fn: 'sin(x)', a: 0, b: 'pi' } }).integral - 2) < 1e-6 && /estimate/.test(tool('calculate_math', { integrate: { fn: 'sqrt(x)', a: 0, b: 1 } }).integral_note || ''));
+  const list = tool('get_my_tests', {}, { workspace: { testsCatalog: [
+    { title: 'Old', date: '2026-01-05', status: 'attempted', ranks: [{ label: 'Test Rank', rank: 0, total: 0 }] }, { title: 'Undated', status: 'attempted', resultsOut: false }, { title: 'New', date: '2026-12-05', status: 'attempted' }] } });
+  check('tests are newest first, an unpublished rank is not rank 0, and unknown mistakes are not "0"', list.tests.map((t) => t.title).join() === 'New,Old,Undated' && !list.tests[1].ranks && list.tests[1].rankStatus === 'not published yet' && list.tests[2].result === 'not published yet' && !('mistakesSaved' in list), list);
+  const class8 = new Date(Date.now() + 86400000); class8.setUTCHours(2, 30, 0, 0);
+  const ist = tool('get_my_schedule', {}, { timeZone: 'Asia/Kolkata', content: { lectures: [{ title: 'Early', scheduledAt: class8.toISOString() }] } });
+  check('class times are read in Indian time even on a UTC server', ist.classes[0]?.startTime === '8:00 AM', ist);
+  const reply = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
+  const say = (content, extra) => reply(200, { choices: [{ message: { content }, ...extra }] });
+  const talk = async (cfg, handler, opts) => { const sent = []; const fetch = async (url, o) => { const b = JSON.parse(o.body); sent.push(b); return handler(b, sent.length); }; const out = await allie.ask(allie.merge('', { provider: 'custom', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'k', model: 'm', ...cfg }), [{ role: 'user', content: 'q' }], { fetch, toolContext: {}, ...opts }).catch((e) => ({ error: e.message })); return { out, sent }; };
+  let t = await talk({ model: 'openai/gpt-oss-120b', reasoningEffort: 'high' }, () => say('ok'));
+  check('GPT-OSS gets its reasoning effort without the unsupported reasoning_format', t.sent.length === 1 && t.sent[0].reasoning_effort === 'high' && !('reasoning_format' in t.sent[0]));
+  t = await talk({ model: 'openai/gpt-oss-120b', reasoningEffort: 'none' }, () => say('ok'));
+  check('"Off (none)" maps to low on GPT-OSS instead of failing with 400', t.sent.length === 1 && t.sent[0].reasoning_effort === 'low' && !('reasoning_format' in t.sent[0]));
+  t = await talk({ model: 'qwen/qwen3.8-27b', reasoningEffort: 'medium' }, (b) => ('reasoning_format' in b ? reply(400, { error: { message: 'Unknown parameter: reasoning_format' } }) : say('ok')));
+  check('a 400 naming only reasoning_format keeps reasoning_effort on retry', t.sent.length === 2 && !('reasoning_format' in t.sent[1]) && t.sent[1].reasoning_effort === 'medium' && t.out.text === 'ok');
+  t = await talk({}, (b) => (b.tools ? reply(400, { error: { message: 'tool call validation failed: content did not match' } }) : say('ok')), { imageData: 'data:image/png;base64,AA' });
+  check('a tool error never costs the student the photo', t.out.text === 'ok' && Array.isArray(t.sent.at(-1).messages[0].content));
+  t = await talk({}, (b) => (Array.isArray(b.messages[0].content) ? reply(404, { error: { message: 'No endpoints found that support image input' } }) : say('ok')), { imageData: 'data:image/png;base64,AA' });
+  check('a model without vision is told it cannot see the photo', t.out.text === 'ok' && /could not be opened/.test(t.sent.at(-1).messages[0].content));
+  t = await talk({}, (b, n) => (n === 1 ? say('', { message: { tool_calls: [{ function: { name: 'calculate_math', arguments: '{"expression":"6*7"}' } }] } }) : n === 2 ? reply(400, { error: { message: 'tool_use_failed' } }) : say('42')));
+  check('tools failing half-way keep their results and still answer', t.out.text === '42' && t.sent[1].messages[2].tool_call_id === t.sent[1].messages[1].tool_calls[0].id && !t.sent[2].tools && !t.sent[2].messages.some((m) => m.role === 'tool' || m.tool_calls) && /42/.test(t.sent[2].messages.at(-1).content), t);
+  t = await talk({}, (b) => (b.max_tokens ? reply(400, { error: { message: "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead." } }) : say('fine')));
+  check('models that need max_completion_tokens work', t.out.text === 'fine' && t.sent.at(-1).max_completion_tokens > 0);
+  t = await talk({}, () => say('<think>private reasoning that ran out', { finish_reason: 'length' }));
+  check('cut-off reasoning is never shown to the student', /token limit/.test(t.out.error || '') && !/private/.test(JSON.stringify(t.out)), t.out);
+  const manyTests = Array.from({ length: 12 }, (_, i) => ({ title: 'T' + i, date: `2026-${String(i + 1).padStart(2, '0')}-01`, status: 'attempted', syllabus: 'x'.repeat(320), subjects: [1, 2, 3].map(() => ({ label: 'Physics', lowTopics: Array(5).fill({ name: 'A long chapter name', scored: 1, max: 9 }) })) }));
+  t = await talk({}, (b, n) => (n === 1 ? say('', { message: { tool_calls: [{ id: 'x', function: { name: 'get_my_tests', arguments: '{}' } }] } }) : say('ok')), { toolContext: { workspace: { testsCatalog: manyTests } } });
+  const sentTests = JSON.parse(t.sent[1].messages.at(-1).content);
+  check('a long tool result loses whole rows, never half of one', sentTests.tests.length >= 3 && sentTests.omitted > 0 && sentTests.tests[0].title === 'T11', sentTests.tests.length);
+
+  const groqCfg = allie.merge('', { provider: 'custom', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'gsk-test', model: 'qwen/qwen3.8-27b', maxTokens: 900, reasoningEffort: 'auto', enableTools: true });
+  const toolCtx = {
+    content: {
+      subjects: [{ id: 'sub_phy', name: 'Physics' }, { id: 'sub_math', name: 'Maths' }],
+      chapters: [{ id: 'ch_1', subjectId: 'sub_phy', title: 'Rotational Motion', description: 'Torque and inertia' }],
+      lectures: [{ id: 'l_1', subjectId: 'sub_phy', chapterId: 'ch_1', title: 'OFFLINE PHYSICS CLASS', classType: 'offline', scheduledAt: new Date(Date.now() + 86400000).toISOString(), durationMin: 90 }],
+    },
+    workspace: {
+      modules: [{ code: 'PHY-11-01', title: 'Torque sheet', answer: 'tau = I * alpha' }],
+      testsCatalog: [{ id: 't1', title: 'MINOR TEST', date: '2026-11-30', dateLabel: '30 Nov', status: 'attempted', resultsOut: true, visible: true, score: 2, maxScore: 300, classAvg: 40, accuracy: 9, ranks: [{ label: 'Test Rank', rank: 212, total: 219, percentile: '3.65' }], subjects: [{ name: 'PHYSICS', label: 'Physics', score: 9, maxScore: 100, lowTopics: [{ name: 'Optics', scored: 0, max: 48 }] }], syllabus: 'Physics: Optics' }],
+    },
+    mistakes: ['q1', 'q2'],
+  };
+  const groqCalls = [];
+  const groqFetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    groqCalls.push(body);
+    if (groqCalls.length === 1) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ model: 'qwen/qwen3.8-27b', choices: [{ message: { role: 'assistant', content: '', reasoning: 'internal thought', tool_calls: [
+        { id: 'c1', type: 'function', function: { name: 'calculate_math', arguments: JSON.stringify({ expression: '0.5 * g * 10^2' }) } },
+        { id: 'c2', type: 'function', function: { name: 'get_my_tests', arguments: JSON.stringify({ status: 'attempted' }) } },
+        { id: 'c3', type: 'function', function: { name: 'search_library', arguments: JSON.stringify({ query: 'PHY-11-01' }) } },
+        { id: 'c4', type: 'function', function: { name: 'get_my_schedule', arguments: JSON.stringify({ days_ahead: 3 }) } },
+      ] } }] }) };
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ model: 'qwen/qwen3.8-27b', choices: [{ message: { role: 'assistant', content: 'Verified result is **490 m** and your 30 Nov Physics score was 9/100.' } }] }) };
+  };
+  const PNG_DATA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0eQAAAAASUVORK5CYII=';
+  const imgHistory = allie.history({ messages: [{ role: 'student', text: '', image: '/uploads/x.png' }] });
+  check('image-only doubt stays in conversation history', imgHistory.length === 1 && imgHistory[0].role === 'user');
+  const toolRes = await allie.ask(groqCfg, [{ role: 'system', content: allie.systemPrompt(groqCfg, { toolsEnabled: true }) }, ...imgHistory], { fetch: groqFetch, mode: 'detailed', imageData: PNG_DATA, toolContext: toolCtx });
+  const toolPayloads = groqCalls[1].messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
+  check('Groq Qwen sends parsed reasoning_format, medium effort, bumped max_tokens, image_url & executes all 4 tools',
+    groqCalls.length === 2
+    && groqCalls[0].reasoning_format === 'parsed'
+    && groqCalls[0].reasoning_effort === 'medium'
+    && groqCalls[0].max_tokens >= 3072
+    && Array.isArray(groqCalls[0].messages[1].content) && groqCalls[0].messages[1].content[1].type === 'image_url'
+    && toolPayloads[0].result === 490
+    && toolPayloads[1].tests[0].score === 2 && toolPayloads[1].mistakesSaved === 2
+    && toolPayloads[2].modules[0].code === 'PHY-11-01'
+    && toolPayloads[3].classes[0].title === 'OFFLINE PHYSICS CLASS'
+    && !groqCalls[1].messages.some((m) => 'reasoning' in m)
+    && toolRes.text.includes('490 m'),
+    { calls: groqCalls.length, toolPayloads, text: toolRes.text });
+
+  const shortCalls = [];
+  await allie.ask(groqCfg, [{ role: 'user', content: 'Define inertia' }], {
+    concise: true, mode: 'short',
+    fetch: async (_u, o) => { shortCalls.push(JSON.parse(o.body)); return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'Resistance to change in motion.' } }] }) }; },
+  });
+  check('Short mode automatically lowers Groq reasoning_effort to low', shortCalls[0].reasoning_effort === 'low');
+
+  let fallbackAttempts = 0;
+  const fallbackRes = await allie.ask(groqCfg, [{ role: 'user', content: 'Solve photo' }], {
+    imageData: PNG_DATA, toolContext: toolCtx,
+    fetch: async (_u, o) => {
+      fallbackAttempts += 1;
+      const b = JSON.parse(o.body);
+      if (Array.isArray(b.messages[0].content)) return { ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'Model does not support image_url' } }) };
+      if (b.reasoning_effort) return { ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'Unsupported reasoning_effort' } }) };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'Text fallback succeeded.' } }] }) };
+    },
+  });
+  check('ask() gracefully degrades on 400 for non-vision or non-reasoning models', fallbackAttempts === 3 && fallbackRes.text === 'Text fallback succeeded.');
+
   /* ---- real server */
   const port = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allen-owner-'));

@@ -287,6 +287,22 @@
     if (queue.length > 30) coverage.push({ path: 'pagination', group, status: 0, ok: false, count: 0, at: stamp(), message: 'Pagination safety limit reached; more data may exist.' });
     return { result, coverage };
   }
+  /** Adds the detailed report to a listed test. An empty or partial report never takes away what the
+      list already gave: marks, published state, ranks, cohort data or the missed/attempted status. */
+  function enrich(listed, rich) {
+    const out = { ...listed };
+    for (const [k, v] of Object.entries(rich)) {
+      if (['sourceId', 'title', 'status', 'resultsOut', 'durationMin', 'rankStatus', 'rankMessage'].includes(k)) continue;
+      if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue;
+      out[k] = v;
+    }
+    out.durationMin = listed.durationMin || rich.durationMin;
+    if (listed.mode === 'Offline') out.mode = 'Offline'; // "Online" is only the fallback when a report names no mode
+    out.resultsOut = Boolean(listed.resultsOut || rich.resultsOut);
+    if (rich.status === 'missed') { out.status = 'missed'; out.resultsOut = false; }
+    if (out.ranks.length) { out.rankStatus = 'published'; delete out.rankMessage; }
+    return out;
+  }
   const uniq = rows => [...new Map(rows.filter(Boolean).map(r => [r.sourceId || `${r.title}|${r.date || r.scheduledAt}`, r])).values()];
   async function run(only) {
     const ctx = context();
@@ -321,16 +337,7 @@
             const det = await authorized('GET', `/api/v1/tests/${encodeURIComponent(incoming.sourceId)}/result-insights?attempt=0`); guard(ctx);
             if (!det.error && det.status >= 200 && det.status < 300) {
               const rich = A.test({ ...bodyOf(det), testId: incoming.sourceId, title: incoming.title, date: incoming.date || undefined });
-              if (rich) {
-                incoming = {
-                  ...incoming, ...rich,
-                  date: rich.date || incoming.date,
-                  durationMin: incoming.durationMin || rich.durationMin,
-                  mode: rich.mode || incoming.mode,
-                  ranks: rich.ranks?.length ? rich.ranks : incoming.ranks,
-                  subjects: rich.subjects?.length ? rich.subjects : incoming.subjects,
-                };
-              }
+              if (rich) incoming = enrich(incoming, rich);
             }
           }
           evidence[incoming.sourceId] = incoming.rankEvidence;
